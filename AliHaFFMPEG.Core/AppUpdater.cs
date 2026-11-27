@@ -2,7 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AliHaFFMPEG.Core
@@ -34,10 +38,13 @@ namespace AliHaFFMPEG.Core
 
     /// <summary>
     /// Applies a downloaded update by writing a small script that waits for this process to exit,
-    /// replaces the files and restarts the app (works for a portable single-folder install).
+    /// replaces the files, restarts the app, and cleans itself up (works for a portable single-folder install).
     /// </summary>
     public static class AppUpdater
     {
+        private static readonly char[] UnsafeBatchChars =
+            { '%', '!', '^', '&', '|', '<', '>', '"', '`', '\r', '\n', '\0' };
+
         public static bool CanWriteToInstallDirectory(string installDirectory)
         {
             try
@@ -54,7 +61,8 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>Builds the updater script and returns its path.</summary>
-        public static string CreateApplyScript(string downloadedFile, string installDirectory, string exeName)
+        public static string CreateApplyScript(
+            string downloadedFile, string installDirectory, string exeName, int? waitForPid = null)
         {
             if (string.IsNullOrWhiteSpace(downloadedFile) || string.IsNullOrWhiteSpace(installDirectory) ||
                 string.IsNullOrWhiteSpace(exeName))
@@ -66,31 +74,50 @@ namespace AliHaFFMPEG.Core
             {
                 throw new ArgumentException("Invalid exe name: " + exeName);
             }
+
+            ValidateBatchSafePath(downloadedFile);
+            ValidateBatchSafePath(installDirectory);
+            ValidateBatchSafePath(exeName);
+
             var script = Path.Combine(Path.GetTempPath(), "aliha_update_" + Guid.NewGuid().ToString("N") + ".bat");
             var exeFullPath = Path.Combine(installDirectory, exeName);
+            ValidateBatchSafePath(exeFullPath);
+
             var lines = new List<string>
             {
                 "@echo off",
                 "setlocal",
-                "echo Updating " + exeName + " ...",
-                "timeout /t 3 /nobreak > nul"
+                "echo Updating " + exeName + " ..."
             };
+
+            // timeout.exe exits immediately without waiting when spawned from a GUI app with no console.
+            // Wait-Process blocks until the exact parent PID exits (or Start-Sleep when no PID is passed).
+            if (waitForPid.HasValue && waitForPid.Value > 0)
+            {
+                lines.Add($"powershell -NoProfile -ExecutionPolicy Bypass -Command \"Wait-Process -Id {waitForPid.Value} -Timeout 30 -ErrorAction SilentlyContinue\"");
+            }
+            else
+            {
+                lines.Add("powershell -NoProfile -ExecutionPolicy Bypass -Command \"Start-Sleep -Seconds 3\"");
+            }
 
             if (downloadedFile.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
                 var extractDir = Path.Combine(Path.GetTempPath(), "aliha_update_" + Guid.NewGuid().ToString("N"));
+                ValidateBatchSafePath(extractDir);
                 lines.Add("powershell -NoProfile -ExecutionPolicy Bypass -Command \"Expand-Archive -LiteralPath '" +
-                          EscapeBatchSingleQuote(downloadedFile) + "' -DestinationPath '" + EscapeBatchSingleQuote(extractDir) + "' -Force\"");
+                          EscapePowerShellSingleQuote(downloadedFile) + "' -DestinationPath '" +
+                          EscapePowerShellSingleQuote(extractDir) + "' -Force\"");
+                lines.Add("if errorlevel 1 goto :cleanup");
                 lines.Add("xcopy /E /Y /I \"" + extractDir + "\\*\" \"" + installDirectory + "\\\" > nul");
-                // Remove the downloaded zip after a successful copy so updates don't pile up.
-                // "if not errorlevel 1" means the xcopy exit code was 0 (success); on failure the zip is kept for diagnosis.
                 lines.Add("if not errorlevel 1 del /F /Q \"" + downloadedFile + "\" > nul");
-                lines.Add("rmdir /S /Q \"" + extractDir + "\" > nul");
+                lines.Add(":cleanup");
+                lines.Add("if exist \"" + extractDir + "\" rmdir /S /Q \"" + extractDir + "\" > nul");
             }
             else
             {
                 lines.Add("copy /Y \"" + downloadedFile + "\" \"" + exeFullPath + "\" > nul");
-                // Same guard for the single-file case, but never delete when source and destination are the same file.
+                // Never delete when source and destination are the same file.
                 if (!string.Equals(
                         Path.GetFullPath(downloadedFile),
                         Path.GetFullPath(exeFullPath),
@@ -102,20 +129,23 @@ namespace AliHaFFMPEG.Core
 
             lines.Add("start \"\" \"" + exeFullPath + "\"");
             lines.Add("endlocal");
+            lines.Add("(goto) 2>nul & del /F /Q \"%~f0\"");
 
             File.WriteAllLines(script, lines);
             return script;
         }
 
-        private static string EscapeBatchSingleQuote(string value)
+        private static void ValidateBatchSafePath(string value)
         {
-            // Inside a single-quoted PowerShell string, '' is an escaped quote.
-            // Batch % and ! are expanded by cmd.exe around the call, so refuse
-            // rather than emit a script that would expand them.
-            if (value.IndexOfAny(new[] { '%', '!', '`' }) >= 0)
+            if (value.IndexOfAny(UnsafeBatchChars) >= 0)
             {
-                throw new ArgumentException("Updater path contains characters that cannot be quoted safely: " + value);
+                throw new ArgumentException("Updater path contains characters that cannot be safely used in a batch script: " + value);
             }
+        }
+
+        private static string EscapePowerShellSingleQuote(string value)
+        {
+            ValidateBatchSafePath(value);
             return value.Replace("'", "''");
         }
 
@@ -152,7 +182,7 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>Resolves a "url:&lt;...&gt;" SHA256SUMS marker into the real hex hash.</summary>
-        public static async Task<string> ResolveSha256Async(UpdateInfo info, System.Threading.CancellationToken ct)
+        public static async Task<string> ResolveSha256Async(UpdateInfo info, CancellationToken ct)
         {
             if (info == null || string.IsNullOrEmpty(info.ExpectedSha256) ||
                 !info.ExpectedSha256.StartsWith("url:", StringComparison.OrdinalIgnoreCase))
@@ -160,36 +190,67 @@ namespace AliHaFFMPEG.Core
                 return info?.ExpectedSha256;
             }
             var sumsUrl = info.ExpectedSha256.Substring(4);
-            if (!Uri.TryCreate(sumsUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            return await ResolveSha256FromUrlAsync(sumsUrl, info.AssetName, ct).ConfigureAwait(false);
+        }
+
+        /// <summary>Fetches a SHA256SUMS file over HTTPS and returns the 64-hex digest matching <paramref name="assetName"/>.</summary>
+        public static async Task<string> ResolveSha256FromUrlAsync(string sumsUrl, string assetName, CancellationToken ct)
+        {
+            if (string.IsNullOrEmpty(sumsUrl) || string.IsNullOrEmpty(assetName) ||
+                !Uri.TryCreate(sumsUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             {
                 return null;
             }
             try
             {
-                using (var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) })
+                using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
-                    var text = await client.GetStringAsync(sumsUrl).ConfigureAwait(false);
-                    foreach (var line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        var parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                        if (parts.Length >= 2 && parts[1].TrimStart('*').Equals(info.AssetName, StringComparison.OrdinalIgnoreCase) &&
-                            System.Text.RegularExpressions.Regex.IsMatch(parts[0], @"\A[0-9a-fA-F]{64}\z"))
-                        {
-                            return parts[0].ToLowerInvariant();
-                        }
-                    }
+                    var text = await client.GetStringAsync(sumsUrl, ct).ConfigureAwait(false);
+                    return ParseSha256Sums(text, assetName);
                 }
             }
             catch
             {
+                return null;
             }
+        }
+
+        /// <summary>Parses a sha256sum-format text file ("&lt;hex&gt;  [*][./]filename") for <paramref name="assetName"/>.</summary>
+        public static string ParseSha256Sums(string text, string assetName)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(assetName))
+            {
+                return null;
+            }
+
+            foreach (var rawLine in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = rawLine.Trim();
+                var split = line.IndexOfAny(new[] { ' ', '\t' });
+                if (split != 64)
+                {
+                    continue;
+                }
+                var hash = line.Substring(0, 64);
+                if (!Regex.IsMatch(hash, @"\A[0-9a-fA-F]{64}\z"))
+                {
+                    continue;
+                }
+                var fileToken = line.Substring(split).Trim().TrimStart('*');
+                var entryName = Path.GetFileName(fileToken.Replace('/', Path.DirectorySeparatorChar));
+                if (string.Equals(entryName, assetName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return hash.ToLowerInvariant();
+                }
+            }
+
             return null;
         }
 
         public static string ComputeSha256(string path)
         {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
+            using (var sha = SHA256.Create())
             using (var stream = File.OpenRead(path))
             {
                 var hash = sha.ComputeHash(stream);

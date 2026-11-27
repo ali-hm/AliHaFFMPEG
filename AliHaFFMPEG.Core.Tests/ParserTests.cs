@@ -101,10 +101,47 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.NotNull(info);
             Assert.Equal("h264", info.VideoCodec);
             Assert.Equal("aac", info.AudioCodec);
+            Assert.Equal(128.0, info.AudioBitrateKbps.Value, 3);
+            Assert.Equal(0, info.SubtitleCount);
             Assert.Equal(1920, info.Width.Value);
             Assert.Equal(1080, info.Height.Value);
             Assert.Equal(123.456, info.DurationSeconds.Value, 3);
             Assert.Equal("4.2 Mb/s", info.Bitrate);
+        }
+
+        [Fact]
+        public void Json_IgnoresAttachedCoverArt_AndCountsSubtitles()
+        {
+            var json = @"{
+  ""streams"": [
+    { ""codec_type"": ""video"", ""codec_name"": ""mjpeg"", ""width"": 500, ""height"": 500, ""disposition"": { ""attached_pic"": 1 } },
+    { ""codec_type"": ""audio"", ""codec_name"": ""mp3"", ""bit_rate"": ""320000"" },
+    { ""codec_type"": ""subtitle"", ""codec_name"": ""subrip"" },
+    { ""codec_type"": ""subtitle"", ""codec_name"": ""ass"" }
+  ],
+  ""format"": { ""duration"": ""200.0"" }
+}";
+            var info = MediaInfoReader.ParseMediaInfoJson(json);
+            Assert.NotNull(info);
+            Assert.Null(info.VideoCodec);
+            Assert.Null(info.Width);
+            Assert.Equal("mp3", info.AudioCodec);
+            Assert.Equal(320.0, info.AudioBitrateKbps.Value, 3);
+            Assert.Equal(2, info.SubtitleCount);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ProcessRunner_HonorsCancellationTokenPromptly()
+        {
+            using var cts = new System.Threading.CancellationTokenSource(150);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var result = await ProcessRunner.CaptureAsync(
+                "cmd.exe", new[] { "/c", "ping -n 20 127.0.0.1 > nul" }, timeoutMs: 15000, cts.Token);
+            sw.Stop();
+            Assert.NotNull(result);
+            Assert.True(result.Canceled);
+            Assert.False(result.TimedOut);
+            Assert.True(sw.ElapsedMilliseconds < 4000, $"Expected fast cancel, took {sw.ElapsedMilliseconds}ms");
         }
 
         [Theory]

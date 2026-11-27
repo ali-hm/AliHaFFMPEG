@@ -135,8 +135,8 @@ namespace AliHaFFMPEG.Core.Tests
             };
             var args = CommandBuilder.Build(s, "in.mp4", "out.mp4");
             Assert.Equal(
-                "-i \"in.mp4\" -map 0 -map -0:s? -c:v libx264 -crf 20 -preset medium -pix_fmt yuv420p " +
-                "-profile:v high -level:v 4.1 -vf scale=-2:1080 -r 30 -c:a aac -b:a 192k -c:s mov_text \"out.mp4\"",
+                "-i \"in.mp4\" -map 0 -c:v libx264 -crf 20 -preset medium -pix_fmt yuv420p " +
+                "-profile:v high -level:v 4.1 -vf scale=-2:1080 -r 30 -c:a aac -b:a 192k -c:s mov_text -movflags +faststart \"out.mp4\"",
                 args);
         }
 
@@ -153,7 +153,46 @@ namespace AliHaFFMPEG.Core.Tests
                 EncoderPreset = "slow"
             };
             var args = CommandBuilder.Build(s, "in.mp4", "out.mkv");
-            Assert.Equal("-i \"in.mp4\" -map 0 -map -0:s? -c:v copy -c:a copy -c:s copy \"out.mkv\"", args);
+            Assert.Equal("-i \"in.mp4\" -map 0 -c:v copy -c:a copy -c:s copy \"out.mkv\"", args);
+        }
+
+        [Fact]
+        public void CopyCodec_OmitsScaleAndFpsFilters()
+        {
+            var s = new ConversionSettings
+            {
+                VideoCodec = "copy",
+                ScaleHeight = "720",
+                Fps = "30",
+                Format = "mkv"
+            };
+            var args = CommandBuilder.Build(s, "in.mp4", "out.mkv");
+            Assert.DoesNotContain("-vf", args);
+            Assert.DoesNotContain("-r ", args);
+        }
+
+        [Fact]
+        public void ScaleAndExtraVf_AreChainedIntoSingleFilterGraph()
+        {
+            var s = new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                ScaleHeight = "720",
+                ExtraArgs = "-vf yadif",
+                Format = "mkv"
+            };
+            var list = CommandBuilder.BuildArguments(s, "in.mp4", "out.mkv");
+            Assert.Equal(1, list.Count(a => a == "-vf"));
+            var vfIndex = list.IndexOf("-vf");
+            Assert.Equal("yadif,scale=-2:720", list[vfIndex + 1]);
+        }
+
+        [Fact]
+        public void Av1HardwareEncoders_UseVendorQualityFlags()
+        {
+            Assert.Contains("-rc vbr -cq 28 ", CommandBuilder.Build(new ConversionSettings { VideoCodec = "av1_nvenc", Crf = 28 }, "a", "b.mkv"));
+            Assert.Contains("-global_quality 28 ", CommandBuilder.Build(new ConversionSettings { VideoCodec = "av1_qsv", Crf = 28 }, "a", "b.mkv"));
+            Assert.Contains("-rc cqp -qp_i 28 -qp_p 28 ", CommandBuilder.Build(new ConversionSettings { VideoCodec = "av1_amf", Crf = 28 }, "a", "b.mkv"));
         }
 
         [Fact]

@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 
 namespace AliHaFFMPEG.Core
 {
@@ -75,34 +78,45 @@ namespace AliHaFFMPEG.Core
 
             try
             {
-                var root = JObject.Parse(json);
-                if (root["message"] != null || root["tag_name"] == null)
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    root.TryGetProperty("message", out _) ||
+                    !root.TryGetProperty("tag_name", out var tagProp) ||
+                    tagProp.ValueKind != JsonValueKind.String)
                 {
                     // GitHub error payload (404 / 403 / rate limited)
                     return null;
                 }
 
-                var tagName = (string)root["tag_name"];
+                var tagName = tagProp.GetString();
                 var info = new UpdateInfo
                 {
                     TagName = tagName,
                     Version = ParseVersionFromTag(tagName),
-                    ReleaseName = (string)root["name"],
-                    Notes = (string)root["body"],
-                    HtmlUrl = (string)root["html_url"]
+                    ReleaseName = GetString(root, "name"),
+                    Notes = GetString(root, "body"),
+                    HtmlUrl = GetString(root, "html_url")
                 };
 
-                if (root["assets"] is JArray assets)
+                if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
                 {
-                    var asset = assets.FirstOrDefault(a => IsPreferredAsset(a, "win-x64", ".zip"))
-                                ?? assets.FirstOrDefault(a => IsPreferredAsset(a, null, ".zip"))
-                                ?? assets.FirstOrDefault(a => IsPreferredAsset(a, null, ".exe"));
-
-                    if (asset != null)
+                    var assets = new List<JsonElement>();
+                    foreach (var a in assetsProp.EnumerateArray())
                     {
-                        info.AssetName = (string)asset["name"];
-                        info.AssetUrl = (string)asset["browser_download_url"];
-                        info.AssetSize = (long?)asset["size"] ?? 0;
+                        assets.Add(a);
+                    }
+
+                    JsonElement? picked = FindPreferredAsset(assets, "win-x64", ".zip")
+                                          ?? FindPreferredAsset(assets, null, ".zip")
+                                          ?? FindPreferredAsset(assets, null, ".exe");
+
+                    if (picked.HasValue)
+                    {
+                        var asset = picked.Value;
+                        info.AssetName = GetString(asset, "name");
+                        info.AssetUrl = GetString(asset, "browser_download_url");
+                        info.AssetSize = GetLong(asset, "size");
                         info.ExpectedSha256 = FindSha256ForAsset(root, info.AssetName);
                     }
                 }
@@ -116,37 +130,42 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Best-effort SHA256 lookup: the release publishes SHA256SUMS.txt
-        /// (release workflow) and embeds the hash in the notes. Returns null
-        /// when no hash is published - the caller then refuses auto-install
-        /// but still offers the manual download page.
+        /// Looks up the SHA256 paired with <paramref name="assetName"/> in release notes
+        /// (same line as the asset name) or falls back to a SHA256SUMS.txt asset marker
+        /// ("url:&lt;...&gt;"). Returns null when no hash is published.
         /// </summary>
-        public static string FindSha256ForAsset(JObject root, string assetName)
+        public static string FindSha256ForAsset(JsonElement root, string assetName)
         {
-            if (root == null || string.IsNullOrEmpty(assetName))
+            if (root.ValueKind != JsonValueKind.Object || string.IsNullOrEmpty(assetName))
             {
                 return null;
             }
+
             try
             {
-                var notes = (string)root["body"];
+                var notes = GetString(root, "body");
                 if (!string.IsNullOrEmpty(notes))
                 {
-                    var match = System.Text.RegularExpressions.Regex.Match(
-                        notes, @"\b[0-9a-fA-F]{64}\b");
-                    if (match.Success)
+                    var hashFromNotes = ExtractSha256ForAssetFromText(notes, assetName);
+                    if (hashFromNotes != null)
                     {
-                        return match.Value.ToLowerInvariant();
+                        return hashFromNotes;
                     }
                 }
-                var sumsAsset = (root["assets"] as JArray)?
-                    .FirstOrDefault(a => string.Equals((string)a["name"], "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
-                var sumsUrl = (string)sumsAsset?["browser_download_url"];
-                if (!string.IsNullOrEmpty(sumsUrl))
+
+                if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 {
-                    // Marker only: the downloader fetches it lazily. Returned
-                    // as "url:<...>" so VerifyDownloadedFile knows to fetch.
-                    return "url:" + sumsUrl;
+                    foreach (var asset in assets.EnumerateArray())
+                    {
+                        if (string.Equals(GetString(asset, "name"), "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var sumsUrl = GetString(asset, "browser_download_url");
+                            if (!string.IsNullOrEmpty(sumsUrl))
+                            {
+                                return "url:" + sumsUrl;
+                            }
+                        }
+                    }
                 }
             }
             catch
@@ -155,9 +174,49 @@ namespace AliHaFFMPEG.Core
             return null;
         }
 
-        private static bool IsPreferredAsset(JToken asset, string namePart, string extension)
+        /// <summary>
+        /// Extracts a 64-hex SHA256 from release notes only from a line that explicitly names
+        /// <paramref name="assetName"/> (e.g. "SHA256 (AliHaFFMPEG-win-x64.zip): &lt;hex&gt;" or
+        /// "&lt;hex&gt;  AliHaFFMPEG-win-x64.zip"), preventing mismatching hashes from other assets.
+        /// </summary>
+        public static string ExtractSha256ForAssetFromText(string text, string assetName)
         {
-            var name = (string)asset["name"];
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(assetName))
+            {
+                return null;
+            }
+
+            foreach (var line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (line.IndexOf(assetName, StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+                var match = Regex.Match(line, @"\b[0-9a-fA-F]{64}\b");
+                if (match.Success)
+                {
+                    return match.Value.ToLowerInvariant();
+                }
+            }
+
+            return null;
+        }
+
+        private static JsonElement? FindPreferredAsset(List<JsonElement> assets, string namePart, string extension)
+        {
+            foreach (var asset in assets)
+            {
+                if (IsPreferredAsset(asset, namePart, extension))
+                {
+                    return asset;
+                }
+            }
+            return null;
+        }
+
+        private static bool IsPreferredAsset(JsonElement asset, string namePart, string extension)
+        {
+            var name = GetString(asset, "name");
             if (string.IsNullOrEmpty(name) || !name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -166,8 +225,24 @@ namespace AliHaFFMPEG.Core
             return namePart == null || name.IndexOf(namePart, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        private static string GetString(JsonElement obj, string name)
+        {
+            return obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+                ? prop.GetString()
+                : null;
+        }
+
+        private static long GetLong(JsonElement obj, string name)
+        {
+            return obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number &&
+                   prop.TryGetInt64(out var val)
+                ? val
+                : 0;
+        }
+
         /// <summary>Returns the newer release, or null when up to date / unreachable.</summary>
-        public static async Task<UpdateInfo> CheckForUpdateAsync(string repository, Version currentVersion)
+        public static async Task<UpdateInfo> CheckForUpdateAsync(
+            string repository, Version currentVersion, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(repository))
             {
@@ -176,7 +251,7 @@ namespace AliHaFFMPEG.Core
 
             using (var client = CreateClient())
             {
-                var json = await client.GetStringAsync(BuildApiUrl(repository)).ConfigureAwait(false);
+                var json = await client.GetStringAsync(BuildApiUrl(repository), cancellationToken).ConfigureAwait(false);
                 var info = ParseLatestRelease(json);
                 if (info?.Version == null)
                 {

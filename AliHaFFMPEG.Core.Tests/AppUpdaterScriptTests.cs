@@ -54,12 +54,47 @@ namespace AliHaFFMPEG.Core.Tests
             try
             {
                 var content = File.ReadAllText(script);
-                Assert.DoesNotContain("del /F /Q", content);
+                Assert.DoesNotContain(@"del /F /Q ""C:\app\AliHaFFMPEG.exe""", content);
+                Assert.Contains("del /F /Q \"%~f0\"", content);
             }
             finally
             {
                 try { File.Delete(script); } catch { }
             }
+        }
+
+        [Fact]
+        public void ApplyScript_UsesWaitProcessWhenPidSupplied_AndChecksExpandErrors()
+        {
+            var script = AppUpdater.CreateApplyScript(@"C:\temp\AliHaFFMPEG-win-x64.zip", @"C:\app", "AliHaFFMPEG.exe", waitForPid: 4242);
+            try
+            {
+                var content = File.ReadAllText(script);
+                Assert.Contains("Wait-Process -Id 4242", content);
+                Assert.DoesNotContain("timeout /t", content);
+                Assert.Contains("if errorlevel 1 goto :cleanup", content);
+            }
+            finally
+            {
+                try { File.Delete(script); } catch { }
+            }
+        }
+
+        [Theory]
+        [InlineData(@"C:\temp\a%PATH%.exe", @"C:\app")]
+        [InlineData(@"C:\temp\app.exe", @"C:\app&calc")]
+        [InlineData(@"C:\temp\app.zip", @"C:\app!bad")]
+        public void ApplyScript_RejectsBatchUnsafePaths(string downloaded, string installDir)
+        {
+            Assert.Throws<ArgumentException>(() => AppUpdater.CreateApplyScript(downloaded, installDir, "AliHaFFMPEG.exe"));
+        }
+
+        [Fact]
+        public void ParseSha256Sums_HandlesPrefixesAsterisksAndSpaces()
+        {
+            var hash = new string('a', 64);
+            var sums = hash + "  *./release/My App.zip\n";
+            Assert.Equal(hash, AppUpdater.ParseSha256Sums(sums, "My App.zip"));
         }
     }
 }

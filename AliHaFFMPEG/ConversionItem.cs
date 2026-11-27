@@ -15,5 +15,7 @@ namespace AliHaFFMPEG
         public string OutputPath { get; set; }
         public QueueStatus Status { get; set; }
         public double? TotalSeconds { get; set; }
+        public double? AudioBitrateKbps { get; set; }
+        public string Error { get; set; }
     }
 }

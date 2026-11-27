@@ -67,12 +67,14 @@ namespace AliHaFFMPEG.Core.Tests
         [Fact]
         public void Gif_UsesPaletteFilterAndNoAudio()
         {
-            var s = new ConversionSettings { Format = "gif" };
+            var s = new ConversionSettings { Format = "gif", AudioCodec = "aac", AudioBitrate = "192k", ScaleHeight = "360" };
             var args = CommandBuilder.Build(s, "in.mp4", "out.gif");
-            Assert.Contains("-vf \"fps=10,scale=-2:480:flags=lanczos", args);
+            Assert.Contains("-vf \"fps=10,scale=-2:360:flags=lanczos", args);
             Assert.Contains("palettegen", args);
             Assert.Contains("-an -loop 0 ", args);
             Assert.DoesNotContain("-c:v", args);
+            Assert.DoesNotContain("-c:a", args);
+            Assert.DoesNotContain("-b:a", args);
         }
 
         [Fact]
@@ -81,6 +83,55 @@ namespace AliHaFFMPEG.Core.Tests
             var s = new ConversionSettings { TrimStartSeconds = 90, TrimEndSeconds = 510 };
             var args = CommandBuilder.Build(s, "in.mp4", "out.mkv", 600);
             Assert.StartsWith("-ss 90 -i \"in.mp4\" -t 420 ", args);
+
+            // Works identically even when totalDurationSeconds is unknown (null)
+            var withoutDuration = CommandBuilder.Build(s, "in.mp4", "out.mkv", null);
+            Assert.StartsWith("-ss 90 -i \"in.mp4\" -t 420 ", withoutDuration);
+        }
+
+        [Fact]
+        public void TargetSize_UsesTrimmedDurationAndSourceAudioBitrate()
+        {
+            var s = new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                QualityMode = QualityMode.TargetSizeMb,
+                TargetSizeMb = 10,
+                AudioCodec = "copy",
+                TrimStartSeconds = 60,
+                TrimEndSeconds = 120
+            };
+            // 10 MB over 60s = 1365.3 kbps total - 256 kbps copied audio = 1109 kbps
+            var kbps = CommandBuilder.ComputeTargetBitrate(s, totalDurationSeconds: 7200, sourceAudioKbps: 256);
+            Assert.Equal(1109, kbps);
+        }
+
+        [Fact]
+        public void TwoPass_BuildsNullPass1AndOutputPass2()
+        {
+            var s = new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                QualityMode = QualityMode.TargetSizeMb,
+                TargetSizeMb = 25,
+                AudioCodec = "aac",
+                AudioBitrate = "128k",
+                Format = "mp4"
+            };
+            var p1 = CommandBuilder.BuildArguments(s, "in.mp4", "out.mp4", 600, pass: 1, passLogFile: "C:\\tmp\\log");
+            Assert.Contains("-pass", p1);
+            Assert.Contains("1", p1);
+            Assert.Contains("-passlogfile", p1);
+            Assert.Contains("-an", p1);
+            Assert.Contains("null", p1);
+            Assert.DoesNotContain("out.mp4", p1);
+
+            var p2 = CommandBuilder.BuildArguments(s, "in.mp4", "out.mp4", 600, pass: 2, passLogFile: "C:\\tmp\\log");
+            Assert.Contains("-pass", p2);
+            Assert.Contains("2", p2);
+            Assert.Contains("-c:a", p2);
+            Assert.Contains("-movflags", p2);
+            Assert.Equal("out.mp4", p2[p2.Count - 1]);
         }
 
         [Fact]

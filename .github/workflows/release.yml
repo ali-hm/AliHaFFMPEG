@@ -32,7 +32,28 @@ jobs:
           "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "Releasing $tag"
 
+      - name: Check if release asset already exists
+        id: check_existing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.tag.outputs.tag }}"
+          $skip = "false"
+          if ("${{ github.event_name }}" -ne "workflow_dispatch") {
+            $json = gh release view $tag --json assets 2>$null
+            if ($LASTEXITCODE -eq 0 -and $json) {
+              $data = $json | ConvertFrom-Json
+              if ($data.assets | Where-Object { $_.name -eq "AliHaFFMPEG-win-x64.zip" }) {
+                Write-Host "Release $tag already has AliHaFFMPEG-win-x64.zip (published locally) - skipping duplicate build."
+                $skip = "true"
+              }
+            }
+          }
+          "skip=$skip" >> $env:GITHUB_OUTPUT
+
       - uses: actions/checkout@v4
+        if: steps.check_existing.outputs.skip != 'true'
         with:
           ref: ${{ steps.tag.outputs.tag }}
           # full history AND tags, otherwise Get-ReleaseNotes.ps1 cannot find the
@@ -41,11 +62,13 @@ jobs:
           fetch-tags: true
 
       - name: Set up .NET 10
+        if: steps.check_existing.outputs.skip != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
 
       - name: Verify tag matches <Version>
+        if: steps.check_existing.outputs.skip != 'true'
         shell: pwsh
         run: |
           [xml]$xml = Get-Content "AliHaFFMPEG/AliHaFFMPEG.csproj"
@@ -58,6 +81,7 @@ jobs:
           Write-Host "Tag and <Version> agree: $expected"
 
       - name: Build and test
+        if: steps.check_existing.outputs.skip != 'true'
         shell: pwsh
         run: |
           dotnet build AliHaFFMPEG.sln -c Release
@@ -66,6 +90,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tests failed" }
 
       - name: Publish (single-file, self-contained, win-x64)
+        if: steps.check_existing.outputs.skip != 'true'
         shell: pwsh
         run: |
           dotnet publish AliHaFFMPEG/AliHaFFMPEG.csproj -c Release -r win-x64 `
@@ -78,6 +103,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "publish failed" }
 
       - name: Zip and checksum
+        if: steps.check_existing.outputs.skip != 'true'
         id: package
         shell: pwsh
         run: |
@@ -90,6 +116,7 @@ jobs:
           Write-Host "SHA256: $hash"
 
       - name: Create or update GitHub release
+        if: steps.check_existing.outputs.skip != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}

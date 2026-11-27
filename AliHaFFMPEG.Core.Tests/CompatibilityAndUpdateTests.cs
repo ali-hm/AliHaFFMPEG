@@ -26,8 +26,26 @@ namespace AliHaFFMPEG.Core.Tests
         [Fact]
         public void Webm_IsHappyWithVp9AndOpus()
         {
-            var s = new ConversionSettings { VideoCodec = "libvpx-vp9", AudioCodec = "opus", Format = "webm" };
-            Assert.Empty(CompatibilityChecker.Validate(s, "webm"));
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libvpx-vp9", AudioCodec = "opus", Format = "webm" }, "webm"));
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libvpx-vp9", AudioCodec = "libopus", Format = "webm" }, "webm"));
+        }
+
+        [Fact]
+        public void ProRes_IsValidInMov_AndWarnsInMp4()
+        {
+            Assert.Empty(CompatibilityChecker.Validate(new ConversionSettings { VideoCodec = "prores" }, "mov"));
+            Assert.Contains(CompatibilityChecker.Validate(new ConversionSettings { VideoCodec = "prores" }, "mp4"),
+                w => w.Contains("prores"));
+        }
+
+        [Fact]
+        public void CopyVideo_WithScale_WarnsIgnored()
+        {
+            var warnings = CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "copy", ScaleHeight = "720" }, "mkv");
+            Assert.Contains(warnings, w => w.Contains("stream copy"));
         }
 
         [Fact]
@@ -140,6 +158,35 @@ namespace AliHaFFMPEG.Core.Tests
         {
             Assert.Equal("https://api.github.com/repos/AliHamidi/AliHaFFMPEG/releases/latest",
                 UpdateChecker.BuildApiUrl("AliHamidi/AliHaFFMPEG"));
+        }
+
+        [Fact]
+        public void ParseLatestRelease_MatchesSha256OnlyForSelectedAsset()
+        {
+            var otherHash = new string('1', 64);
+            var zipHash = new string('a', 64);
+            var json = @"{
+  ""tag_name"": ""v2.3.0"",
+  ""body"": ""SHA256 (other.exe): " + otherHash + @"\nSHA256 (AliHaFFMPEG-win-x64.zip): " + zipHash + @""",
+  ""assets"": [
+    { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 },
+    { ""name"": ""SHA256SUMS.txt"", ""browser_download_url"": ""https://example.com/SHA256SUMS.txt"", ""size"": 80 }
+  ]
+}";
+            var info = UpdateChecker.ParseLatestRelease(json);
+            Assert.Equal(zipHash, info.ExpectedSha256);
+
+            // When notes only have an unrelated 64-hex string, fall back to SHA256SUMS.txt URL
+            var unrelatedJson = @"{
+  ""tag_name"": ""v2.3.0"",
+  ""body"": ""Commit " + otherHash + @""",
+  ""assets"": [
+    { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 },
+    { ""name"": ""SHA256SUMS.txt"", ""browser_download_url"": ""https://example.com/SHA256SUMS.txt"", ""size"": 80 }
+  ]
+}";
+            var info2 = UpdateChecker.ParseLatestRelease(unrelatedJson);
+            Assert.Equal("url:https://example.com/SHA256SUMS.txt", info2.ExpectedSha256);
         }
     }
 }

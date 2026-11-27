@@ -54,6 +54,7 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal("https://example.com/n90", asset.Url);
             Assert.Equal(6, asset.Size);
             Assert.Equal(new Version(9, 0), asset.Version);
+            Assert.Equal("https://example.com/sums", asset.ChecksumsUrl);
         }
 
         [Fact]
@@ -133,6 +134,42 @@ namespace AliHaFFMPEG.Core.Tests
         {
             Assert.Contains("not found", FfmpegManager.InstallFromArchive(
                 Path.Combine(Path.GetTempPath(), "no_such_file.zip"), Path.GetTempPath()));
+        }
+
+        [Fact]
+        public void InstallFromArchive_EnforcesActualDecompressedByteCap_AndPrunesStaleFfmpegDlls()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "aliha_test_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var payload = Path.Combine(root, "payload", "bin");
+                Directory.CreateDirectory(payload);
+                File.WriteAllText(Path.Combine(payload, "ffmpeg.exe"), new string('x', 2048));
+                File.WriteAllText(Path.Combine(payload, "avcodec-62.dll"), "new");
+
+                var archivePath = Path.Combine(root, "ffmpeg.zip");
+                ZipFile.CreateFromDirectory(Path.Combine(root, "payload"), archivePath);
+
+                var target = Path.Combine(root, "install");
+                Directory.CreateDirectory(target);
+                File.WriteAllText(Path.Combine(target, "avcodec-61.dll"), "stale");
+                File.WriteAllText(Path.Combine(target, "unrelated.dll"), "keep");
+
+                // Cap smaller than actual decompressed payload must reject extraction
+                var capError = FfmpegManager.InstallFromArchive(archivePath, target, maxExtractedBytes: 512);
+                Assert.Contains("safety cap", capError);
+
+                // With sufficient cap, installs new DLLs and prunes stale old FFmpeg DLLs while keeping unrelated DLLs
+                var report = FfmpegManager.InstallFromArchive(archivePath, target);
+                Assert.Contains("Installed", report);
+                Assert.True(File.Exists(Path.Combine(target, "avcodec-62.dll")));
+                Assert.False(File.Exists(Path.Combine(target, "avcodec-61.dll")));
+                Assert.True(File.Exists(Path.Combine(target, "unrelated.dll")));
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
         }
     }
 }

@@ -108,5 +108,20 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.True(BuiltInPresets.All.Count >= 18,
                 $"Only {BuiltInPresets.All.Count} built-in presets found");
         }
+
+        [Fact]
+        public void EveryPreset_AudioCodecMatchesEncoderCatalogName()
+        {
+            // Prevents UI SelectCombo misses like "mp3" vs "libmp3lame" that drop audio bitrate.
+            foreach (var pair in BuiltInPresets.All)
+            {
+                var audio = pair.Value.AudioCodec;
+                if (string.IsNullOrEmpty(audio) || audio == "copy")
+                {
+                    continue;
+                }
+                Assert.Equal(CommandBuilder.NormalizeAudioCodec(audio), audio);
+            }
+        }
     }
 }

@@ -6,9 +6,10 @@
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                _cts.Dispose();
+                components?.Dispose();
             }
 
             base.Dispose(disposing);

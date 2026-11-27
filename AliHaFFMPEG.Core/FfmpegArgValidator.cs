@@ -1,16 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace AliHaFFMPEG.Core
 {
     /// <summary>
     /// Guards every free-text value that ends up on the ffmpeg command line.
-    /// Design: allowlist the FUTURE, blocklist only the genuinely dangerous.
-    /// ffmpeg runs with UseShellExecute=false so there is no shell - the only
-    /// real injection is breaking out of an argument (quote / CR / LF / NUL).
-    /// Unknown flags, new encoders, future filters etc. must PASS: at worst a
-    /// typo makes ffmpeg exit non-zero, which is not a security hole.
-    /// Shape checks (bitrate/fps/height/...) only catch typos, never attacks.
+    /// Execution uses ProcessStartInfo.ArgumentList (no shell), so properly
+    /// tokenized ExtraArgs can safely include quoted values and Windows paths
+    /// while single-token option fields still forbid spaces, quotes and control chars.
     /// </summary>
     public static class FfmpegArgValidator
     {
@@ -22,10 +22,9 @@ namespace AliHaFFMPEG.Core
             new Regex(@"^\d{1,5}$", RegexOptions.Compiled);
 
         /// <summary>
-        /// Rejects only values that can break out of their argument:
-        /// quotes, backslash, control chars, NUL. Everything printable
-        /// passes - including future ffmpeg flags/encoders/filters.
-        /// Throws ArgumentException on the dangerous ones.
+        /// Rejects values that could break out of a single option token:
+        /// quotes, backslash, control chars, NUL, and spaces/= for single-token options.
+        /// Throws ArgumentException on invalid input.
         /// </summary>
         public static void RequireSafeOption(string option, string value)
         {
@@ -44,8 +43,6 @@ namespace AliHaFFMPEG.Core
                     throw new ArgumentException(option + " must not contain control characters.");
                 }
             }
-            // Flags written verbatim after an option name must stay a single
-            // token (whitespace/= would smuggle a second option in).
             if (option == "Tune" || option == "EncoderPreset" || option == "PixFormat" ||
                 option == "Profile" || option == "Level" || option == "Subtitles" ||
                 option == "Format" || option == "VideoCodec" || option == "AudioCodec")
@@ -58,39 +55,78 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Validates the free-text Extra Args box: rejects argument breakouts
-        /// (quotes/backslash/control chars) and the app's own progress flag.
-        /// Every other current or future ffmpeg flag passes. Returns the
-        /// trimmed value, or throws ArgumentException.
+        /// Tokenizes the free-text Extra Args box into individual argv elements
+        /// for ProcessStartInfo.ArgumentList. Supports balanced single or double
+        /// quotes (e.g. -metadata title="My Video") and Windows paths while
+        /// rejecting control chars, NUL, line breaks, unbalanced quotes and
+        /// the reserved -progress flag.
         /// </summary>
-        public static string SanitizeExtraArgs(string extraArgs)
+        public static List<string> TokenizeExtraArgs(string extraArgs)
         {
+            var tokens = new List<string>();
             if (string.IsNullOrWhiteSpace(extraArgs))
             {
-                return null;
+                return tokens;
             }
-            var trimmed = extraArgs.Trim();
-            RequireSafeOption("ExtraArgs", trimmed);
-            RejectReservedFlags(trimmed);
-            return trimmed;
-        }
 
-        /// <summary>
-        /// Only ONE flag is reserved: "-progress". The app appends its own
-        /// "-progress pipe:1" and parses that pipe, so a second -progress in
-        /// ExtraArgs would silently redirect it and freeze the progress bar.
-        /// Everything else - including -i, -ss, -t, -to, -y, -filter_complex,
-        /// future flags and future filters - passes, because a duplicate or a
-        /// typo is ffmpeg's business, not a security problem: ffmpeg runs as
-        /// the same user with no shell involved.
-        /// </summary>
-        private static void RejectReservedFlags(string extraArgs)
-        {
-            if (string.IsNullOrEmpty(extraArgs))
+            foreach (var ch in extraArgs)
             {
-                return;
+                if (ch == '\r' || ch == '\n' || ch == '\0' || (char.IsControl(ch) && ch != '\t'))
+                {
+                    throw new ArgumentException("ExtraArgs must not contain control characters or line breaks.");
+                }
             }
-            foreach (var token in extraArgs.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries))
+
+            var current = new StringBuilder();
+            var hasToken = false;
+            char quote = '\0';
+
+            for (var i = 0; i < extraArgs.Length; i++)
+            {
+                var ch = extraArgs[i];
+                if (quote != '\0')
+                {
+                    if (ch == quote)
+                    {
+                        quote = '\0';
+                    }
+                    else
+                    {
+                        current.Append(ch);
+                    }
+                }
+                else if (ch == '"' || ch == '\'')
+                {
+                    quote = ch;
+                    hasToken = true;
+                }
+                else if (ch == ' ' || ch == '\t')
+                {
+                    if (hasToken)
+                    {
+                        tokens.Add(current.ToString());
+                        current.Clear();
+                        hasToken = false;
+                    }
+                }
+                else
+                {
+                    current.Append(ch);
+                    hasToken = true;
+                }
+            }
+
+            if (quote != '\0')
+            {
+                throw new ArgumentException("ExtraArgs has an unclosed quote.");
+            }
+
+            if (hasToken)
+            {
+                tokens.Add(current.ToString());
+            }
+
+            foreach (var token in tokens)
             {
                 var bare = token.Split(new[] { '=', ':' }, 2)[0];
                 if (string.Equals(bare, "-progress", StringComparison.OrdinalIgnoreCase))
@@ -100,6 +136,23 @@ namespace AliHaFFMPEG.Core
                         "Remove it from Extra Args.");
                 }
             }
+
+            return tokens;
+        }
+
+        /// <summary>
+        /// Validates the free-text Extra Args box and returns the trimmed string,
+        /// or throws ArgumentException on control chars, unbalanced quotes or -progress.
+        /// </summary>
+        public static string SanitizeExtraArgs(string extraArgs)
+        {
+            if (string.IsNullOrWhiteSpace(extraArgs))
+            {
+                return null;
+            }
+            var trimmed = extraArgs.Trim();
+            TokenizeExtraArgs(trimmed);
+            return trimmed;
         }
 
         public static void RequireSafeBitrate(string option, string value)
@@ -108,7 +161,8 @@ namespace AliHaFFMPEG.Core
             {
                 return;
             }
-            if (!SafeBitrate.IsMatch(value.Trim()))
+            var trimmed = value.Trim();
+            if (!SafeBitrate.IsMatch(trimmed) || !TryParseBitrateKbps(trimmed, out _))
             {
                 throw new ArgumentException(option + " is not a valid bitrate (e.g. 128k, 1.5M): " + value);
             }
@@ -116,17 +170,39 @@ namespace AliHaFFMPEG.Core
 
         public static void RequireSafeFps(string value)
         {
-            if (!string.IsNullOrEmpty(value) && !SafeFps.IsMatch(value.Trim()))
+            if (string.IsNullOrEmpty(value))
+            {
+                return;
+            }
+            var trimmed = value.Trim();
+            if (!SafeFps.IsMatch(trimmed))
             {
                 throw new ArgumentException("Fps is not valid: " + value);
+            }
+
+            var parts = trimmed.Split('/');
+            foreach (var part in parts)
+            {
+                if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ||
+                    !double.IsFinite(n) || n <= 0)
+                {
+                    throw new ArgumentException("Fps must be greater than zero: " + value);
+                }
             }
         }
 
         public static void RequireSafeScaleHeight(string value)
         {
-            if (!string.IsNullOrEmpty(value) && !SafeHeight.IsMatch(value.Trim()))
+            if (string.IsNullOrEmpty(value))
             {
-                throw new ArgumentException("Scale height must be a plain pixel number: " + value);
+                return;
+            }
+            var trimmed = value.Trim();
+            if (!SafeHeight.IsMatch(trimmed) ||
+                !int.TryParse(trimmed, NumberStyles.None, CultureInfo.InvariantCulture, out var px) ||
+                px <= 0)
+            {
+                throw new ArgumentException("Scale height must be a positive pixel number: " + value);
             }
         }
 
@@ -167,7 +243,7 @@ namespace AliHaFFMPEG.Core
             }
         }
 
-        /// <summary>Parses "128k"/"1.5M"/"128000"(bps)/"192kbps" into kbps.</summary>
+        /// <summary>Parses "128k"/"1.5M"/"1.5Mbps"/"128000"(bps)/"192kbps" into kbps.</summary>
         public static bool TryParseBitrateKbps(string text, out double kbps)
         {
             kbps = 0;
@@ -178,7 +254,12 @@ namespace AliHaFFMPEG.Core
             var raw = text.Trim();
             var t = raw.ToLowerInvariant();
             double multiplier = 1.0;
-            if (t.EndsWith("kbps"))
+            if (t.EndsWith("mbps"))
+            {
+                t = t.Substring(0, t.Length - 4).Trim();
+                multiplier = 1000.0;
+            }
+            else if (t.EndsWith("kbps"))
             {
                 t = t.Substring(0, t.Length - 4).Trim();
                 multiplier = 1.0;
@@ -197,8 +278,8 @@ namespace AliHaFFMPEG.Core
                 t = t.Substring(0, t.Length - 3).Trim();
                 multiplier = 1.0 / 1000.0;
             }
-            if (!double.TryParse(t, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var number) || number <= 0)
+            if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
+                !double.IsFinite(number) || number <= 0)
             {
                 return false;
             }
@@ -208,7 +289,7 @@ namespace AliHaFFMPEG.Core
                 number /= 1000.0;
             }
             kbps = number * multiplier;
-            return kbps > 0 && kbps < 1000000;
+            return double.IsFinite(kbps) && kbps > 0 && kbps < 1000000;
         }
     }
 }

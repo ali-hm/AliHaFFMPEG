@@ -1,4 +1,4 @@
-<# Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
+# Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
 <#
 .SYNOPSIS
     Release a new version. Two modes: Local (zip built here) or Remote (zip built by CI).
@@ -291,18 +291,18 @@ else
         return
     }
 
-    # Create the release shell (no assets - the workflow attaches the zip).
-    gh release create $Tag --repo $repoSlug `
-        --title "AliHa FFMPEG $Tag" --notes-file $notesPath --latest
-    if ($LASTEXITCODE -ne 0)
+    # Create the release shell only if the workflow has not already created it.
+    # Never overwrite notes on an existing release, because CI appends the SHA256 line.
+    gh release view $Tag --repo $repoSlug *> $null
+    if ($LASTEXITCODE -eq 0)
     {
-        # The workflow may have won the race and created it already.
-        gh release edit $Tag --repo $repoSlug --notes-file $notesPath
-        if ($LASTEXITCODE -ne 0) { throw "could not create or edit the release for $Tag" }
-        Write-Host "Release $Tag already existed (workflow created it) - notes refreshed." -ForegroundColor Yellow
+        Write-Host "Release $Tag already exists (workflow created it) - keeping its assets and notes." -ForegroundColor Yellow
     }
     else
     {
+        gh release create $Tag --repo $repoSlug `
+            --title "AliHa FFMPEG $Tag" --notes-file $notesPath --latest
+        if ($LASTEXITCODE -ne 0) { throw "could not create release for $Tag" }
         Write-Host "Created release $Tag - the workflow will attach the zip + checksums." -ForegroundColor Green
     }
 }

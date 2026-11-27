@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AliHaFFMPEG.Core;
@@ -10,43 +11,41 @@ namespace AliHaFFMPEG
     /// <summary>About box: version, author, ffmpeg info, update check and ffmpeg download.</summary>
     public partial class AboutForm : Form
     {
-        private readonly string _ffmpegPath;
         private readonly string _installDirectory;
         private readonly string _repository;
         private readonly Action _onToolsChanged;
+        private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
         private UpdateInfo _update;
+        private bool _busy;
 
         public AboutForm(string ffmpegPath, string installDirectory, string repository, Action onToolsChanged = null)
         {
             InitializeComponent();
             AppIcon.Apply(this);
 
-            _ffmpegPath = ffmpegPath;
             _installDirectory = installDirectory;
             _repository = string.IsNullOrWhiteSpace(repository)
                 ? UpdateChecker.DefaultRepository
                 : repository.Trim();
             _onToolsChanged = onToolsChanged;
 
-            // Any text change can change a wrapped label's height, so re-flow the
-            // stack whenever it happens. Without this the buttons/links below stay
-            // put and a longer path or status ends up drawn over them.
             lblFfmpeg.TextChanged += OnStackedTextChanged;
             lblStatus.TextChanged += OnStackedTextChanged;
 
             StackAboutContent();
         }
 
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            try { _cts.Cancel(); } catch { }
+            base.OnFormClosing(e);
+        }
+
         private bool _stacking;
 
         private void OnStackedTextChanged(object sender, EventArgs e)
         {
-            // TextChanged fires *before* the label's AutoSize has re-measured its
-            // wrapped height, so stacking right now would use the old height.
-            // Force the layout, stack, then stack once more after the pending
-            // layout pass so a height that settles later still pushes the
-            // controls below it instead of overlapping them.
             var label = sender as Label;
             label?.PerformLayout();
 
@@ -67,7 +66,7 @@ namespace AliHaFFMPEG
         /// </summary>
         private void StackAboutContent()
         {
-            if (_stacking) { return; }
+            if (_stacking || IsDisposed) { return; }
             _stacking = true;
             try
             {
@@ -103,66 +102,115 @@ namespace AliHaFFMPEG
             lblVersion.Text = AppVersion.GetTitle();
             lblAuthor.Text = "Author: Ali Hamidi";
             Text = AppVersion.GetTitle();
-            RefreshFfmpegInfo();
-            StackAboutContent();
             lnkReleases.Text = "github.com/" + _repository + "/releases";
             lnkGithub.Text = "github.com/" + _repository;
             lblStatus.Text = "Ready.";
+            StackAboutContent();
 
-            // silent check when the dialog opens
-            var unused = CheckForUpdatesAsync(true);
+            _ = RefreshFfmpegInfoAsync();
+            _ = CheckForUpdatesAsync(true);
         }
 
-        private void RefreshFfmpegInfo()
+        private async Task RefreshFfmpegInfoAsync()
         {
-            var path = string.IsNullOrEmpty(_ffmpegPath) ? FfmpegLocator.FindTool("ffmpeg.exe") : _ffmpegPath;
+            // Always re-resolve so a newly downloaded local ffmpeg supersedes an older PATH copy.
+            var path = FfmpegLocator.FindTool("ffmpeg.exe");
             if (string.IsNullOrEmpty(path))
             {
-                lblFfmpeg.Text = "ffmpeg: NOT FOUND" + Environment.NewLine +
-                                 "   use 'Download ffmpeg' below to install it";
+                if (!IsDisposed)
+                {
+                    lblFfmpeg.Text = "ffmpeg: NOT FOUND" + Environment.NewLine +
+                                     "   use 'Download ffmpeg' below to install it";
+                    StackAboutContent();
+                }
                 return;
             }
 
-            var version = FfmpegManager.GetVersion(path);
+            if (!IsDisposed)
+            {
+                lblFfmpeg.Text = "ffmpeg: checking version..." + Environment.NewLine + "   " + path;
+                StackAboutContent();
+            }
 
-            // The path goes on its own line and the label now auto-sizes with a
-            // wrapping width, so a long path wraps instead of being clipped away.
+            string version = null;
+            try
+            {
+                version = await FfmpegManager.GetVersionAsync(path, _cts.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                version = null;
+            }
+
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
             lblFfmpeg.Text = "ffmpeg: " + (version ?? "unknown version") + Environment.NewLine +
                              "   " + path;
-
             StackAboutContent();
+        }
+
+        private void SetActionButtonsEnabled(bool enabled)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            btnCheckUpdate.Enabled = enabled;
+            btnDownloadFfmpeg.Enabled = enabled;
+            btnInstallUpdate.Enabled = enabled && _update != null && !string.IsNullOrEmpty(_update.AssetUrl);
         }
 
         private async Task CheckForUpdatesAsync(bool silent)
         {
             try
             {
-                if (!silent)
+                if (!silent && !IsDisposed)
                 {
                     lblStatus.Text = "Checking GitHub for updates...";
                 }
 
-                var info = await UpdateChecker.CheckForUpdateAsync(_repository, AppVersion.Get()).ConfigureAwait(true);
+                var info = await UpdateChecker.CheckForUpdateAsync(_repository, AppVersion.Get(), _cts.Token).ConfigureAwait(true);
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
+
                 if (info == null)
                 {
                     lblStatus.Text = silent
                         ? "Up to date (checked silently)."
                         : "You are running the newest version.";
+                    _update = null;
                     btnInstallUpdate.Enabled = false;
                     return;
                 }
 
                 _update = info;
-                btnInstallUpdate.Enabled = true;
+                var hasAsset = !string.IsNullOrEmpty(info.AssetUrl);
+                btnInstallUpdate.Enabled = !_busy && hasAsset;
                 btnInstallUpdate.Text = "Install " + (info.TagName ?? info.Version.ToString());
                 lblStatus.Text = "Update available: " + (info.ReleaseName ?? info.TagName) +
-                                 (string.IsNullOrEmpty(info.AssetName)
+                                 (string.IsNullOrEmpty(info.AssetName) || !hasAsset
                                      ? "  (no downloadable asset in the release)"
                                      : "  (" + info.AssetName + ")");
                 StackAboutContent();
             }
+            catch (OperationCanceledException)
+            {
+            }
             catch (Exception ex)
             {
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
                 lblStatus.Text = silent
                     ? "Update check failed (offline, or the repository is not published yet)."
                     : "Update check failed: " + ex.Message;
@@ -173,11 +221,19 @@ namespace AliHaFFMPEG
 
         private async void btnCheckUpdate_Click(object sender, EventArgs e)
         {
+            if (_busy)
+            {
+                return;
+            }
             await CheckForUpdatesAsync(false).ConfigureAwait(true);
         }
 
         private async void btnInstallUpdate_Click(object sender, EventArgs e)
         {
+            if (_busy)
+            {
+                return;
+            }
             if (_update == null || string.IsNullOrEmpty(_update.AssetUrl))
             {
                 lblStatus.Text = "This release has no downloadable asset.";
@@ -192,15 +248,27 @@ namespace AliHaFFMPEG
             }
 
             string target = null;
+            _busy = true;
+            SetActionButtonsEnabled(false);
             try
             {
-                btnInstallUpdate.Enabled = false;
-                var progress = new Progress<int>(p => progressBar1.Value = Math.Min(100, Math.Max(0, p)));
+                var progress = new Progress<int>(p =>
+                {
+                    if (!IsDisposed && !Disposing)
+                    {
+                        progressBar1.Value = Math.Min(100, Math.Max(0, p));
+                    }
+                });
                 var safeName = AppUpdater.SanitizeAssetName(_update.AssetName);
-                target = Path.Combine(_installDirectory, safeName);
+                // Stage in TEMP so a bare .exe asset never collides with the running exe in _installDirectory.
+                target = Path.Combine(Path.GetTempPath(), "aliha_update_" + Guid.NewGuid().ToString("N") + "_" + safeName);
 
                 lblStatus.Text = "Resolving checksum...";
-                var resolved = await AppUpdater.ResolveSha256Async(_update, default(System.Threading.CancellationToken)).ConfigureAwait(true);
+                var resolved = await AppUpdater.ResolveSha256Async(_update, _cts.Token).ConfigureAwait(true);
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
                 if (!string.IsNullOrEmpty(resolved) && !resolved.StartsWith("url:", StringComparison.OrdinalIgnoreCase))
                 {
                     _update.ExpectedSha256 = resolved;
@@ -208,12 +276,16 @@ namespace AliHaFFMPEG
 
                 lblStatus.Text = "Downloading " + safeName + "...";
                 await Downloader.DownloadFileAsync(_update.AssetUrl, target, progress,
-                    default(System.Threading.CancellationToken), _update.AssetSize > 0 ? _update.AssetSize : (long?)null).ConfigureAwait(true);
+                    _cts.Token, _update.AssetSize > 0 ? _update.AssetSize : (long?)null).ConfigureAwait(true);
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
 
                 lblStatus.Text = "Verifying checksum...";
                 AppUpdater.VerifyDownloadedFile(target, _update);
 
-                var script = AppUpdater.CreateApplyScript(target, _installDirectory, "AliHaFFMPEG.exe");
+                var script = AppUpdater.CreateApplyScript(target, _installDirectory, "AliHaFFMPEG.exe", Environment.ProcessId);
                 lblStatus.Text = "Installing - the app will close and restart automatically.";
 
                 if (AppUpdater.TryStartApplier(script, out var error))
@@ -226,16 +298,35 @@ namespace AliHaFFMPEG
                     AppUpdater.OpenFolder(_installDirectory);
                 }
             }
+            catch (OperationCanceledException)
+            {
+                try { if (target != null && File.Exists(target)) { File.Delete(target); } } catch { }
+            }
             catch (Exception ex)
             {
                 try { if (target != null && File.Exists(target)) { File.Delete(target); } } catch { }
-                lblStatus.Text = "Update failed: " + ex.Message;
-                btnInstallUpdate.Enabled = true;
+                if (!IsDisposed && !Disposing)
+                {
+                    lblStatus.Text = "Update failed: " + ex.Message;
+                }
+            }
+            finally
+            {
+                _busy = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    progressBar1.Value = 0;
+                    SetActionButtonsEnabled(true);
+                }
             }
         }
 
         private async void btnDownloadFfmpeg_Click(object sender, EventArgs e)
         {
+            if (_busy)
+            {
+                return;
+            }
             if (MessageBox.Show(
                     "Download the latest BtbN ffmpeg shared build for Windows (~85 MB: ffmpeg.exe, ffprobe.exe and the shared DLLs) and install it into:\n\n" +
                     _installDirectory + "\n\nContinue?",
@@ -244,28 +335,50 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            _busy = true;
+            SetActionButtonsEnabled(false);
             try
             {
-                btnDownloadFfmpeg.Enabled = false;
-                var progress = new Progress<int>(p => progressBar1.Value = Math.Min(100, Math.Max(0, p)));
+                var progress = new Progress<int>(p =>
+                {
+                    if (!IsDisposed && !Disposing)
+                    {
+                        progressBar1.Value = Math.Min(100, Math.Max(0, p));
+                    }
+                });
                 lblStatus.Text = "Resolving the newest win64 shared build on GitHub...";
 
                 var report = await FfmpegManager
-                    .DownloadAndInstallAsync(_installDirectory, progress)
+                    .DownloadAndInstallAsync(_installDirectory, progress, FfmpegManager.DefaultBuildRepository, _cts.Token)
                     .ConfigureAwait(true);
+
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
 
                 lblStatus.Text = report;
                 _onToolsChanged?.Invoke();
-                RefreshFfmpegInfo();
+                await RefreshFfmpegInfoAsync().ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
             }
             catch (Exception ex)
             {
-                lblStatus.Text = "ffmpeg download failed: " + ex.Message;
+                if (!IsDisposed && !Disposing)
+                {
+                    lblStatus.Text = "ffmpeg download failed: " + ex.Message;
+                }
             }
             finally
             {
-                btnDownloadFfmpeg.Enabled = true;
-                progressBar1.Value = 0;
+                _busy = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    progressBar1.Value = 0;
+                    SetActionButtonsEnabled(true);
+                }
             }
         }
 

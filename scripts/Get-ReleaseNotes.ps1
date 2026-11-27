@@ -1,4 +1,4 @@
-<# Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
+# Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
 <#
 .SYNOPSIS
     Builds the changelog ("What's Changed") section for a release from git history.
@@ -30,25 +30,17 @@ function Get-PreviousVersionTag([string]$currentTag)
     return ""
 }
 
-$range = ""
 $previous = Get-PreviousVersionTag $Tag
-if ($previous -ne "")
-{
-    # everything reachable from HEAD that is not already in the previous release
-    $range = "$previous..HEAD"
-}
+$range = if ($previous -ne "") { "$previous..HEAD" } else { "HEAD" }
 
 $lines = @()
-if ($range -ne "")
+try
 {
-    try
-    {
-        $lines = @(git -C $root log --format=%s --no-merges $range 2>$null | Where-Object { "$_" -ne "" })
-    }
-    catch
-    {
-        $lines = @()
-    }
+    $lines = @(git -C $root log --format=%s --no-merges $range 2>$null | Where-Object { "$_" -ne "" })
+}
+catch
+{
+    $lines = @()
 }
 
 $output = @()

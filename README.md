@@ -65,7 +65,7 @@ The solution contains three projects:
 |---|---|
 | `AliHaFFMPEG` | WinForms UI (thin view over Core) |
 | `AliHaFFMPEG.Core` | Command builder, presets, progress parser, media info, updaters — no UI |
-| `AliHaFFMPEG.Core.Tests` | 140+ xUnit tests for Core |
+| `AliHaFFMPEG.Core.Tests` | 200+ xUnit tests for Core |
 
 ### Make a release
 

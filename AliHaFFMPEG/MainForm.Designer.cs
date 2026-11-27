@@ -8,9 +8,12 @@ namespace AliHaFFMPEG
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                _formCts.Dispose();
+                _mediaInfoCts?.Dispose();
+                _encoderProbeCts?.Dispose();
+                components?.Dispose();
             }
 
             base.Dispose(disposing);
@@ -278,6 +281,7 @@ namespace AliHaFFMPEG
             // 
             // lblProgress
             // 
+            lblProgress.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             lblProgress.AutoSize = true;
             lblProgress.Location = new System.Drawing.Point(16, 402);
             lblProgress.Name = "lblProgress";
@@ -285,6 +289,7 @@ namespace AliHaFFMPEG
             // 
             // lblMediaInfo
             // 
+            lblMediaInfo.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lblMediaInfo.BorderStyle = System.Windows.Forms.BorderStyle.Fixed3D;
             lblMediaInfo.Location = new System.Drawing.Point(16, 310);
             lblMediaInfo.Name = "lblMediaInfo";
@@ -293,6 +298,7 @@ namespace AliHaFFMPEG
             // 
             // lblHwHint (variable length: encoder/container counts)
             // 
+            lblHwHint.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lblHwHint.ForeColor = System.Drawing.Color.DimGray;
             lblHwHint.Location = new System.Drawing.Point(16, 332);
             lblHwHint.Name = "lblHwHint";
@@ -301,23 +307,26 @@ namespace AliHaFFMPEG
             // 
             // lblCodecInfo (variable length: encoder descriptions)
             // 
+            lblCodecInfo.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lblCodecInfo.ForeColor = System.Drawing.Color.DimGray;
             lblCodecInfo.Location = new System.Drawing.Point(16, 374);
             lblCodecInfo.Name = "lblCodecInfo";
             lblCodecInfo.Size = new System.Drawing.Size(924, 42);
             lblCodecInfo.Text = "";
             // 
-            // lblWarnings (variable length: compatibility warnings; sits above About button)
+            // lblWarnings (variable length: compatibility warnings; sits beside About button)
             // 
+            lblWarnings.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lblWarnings.ForeColor = System.Drawing.Color.Firebrick;
             lblWarnings.Location = new System.Drawing.Point(16, 416);
             lblWarnings.Name = "lblWarnings";
-            lblWarnings.Size = new System.Drawing.Size(770, 30);
+            lblWarnings.Size = new System.Drawing.Size(770, 56);
             lblWarnings.Text = "";
             lblWarnings.Visible = false;
             // 
             // btnAbout
             // 
+            btnAbout.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
             btnAbout.Location = new System.Drawing.Point(800, 442);
             btnAbout.Name = "btnAbout";
             btnAbout.Size = new System.Drawing.Size(118, 30);
@@ -370,6 +379,7 @@ namespace AliHaFFMPEG
             // 
             // btnRetryFailed
             // 
+            btnRetryFailed.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             btnRetryFailed.Location = new System.Drawing.Point(258, 350);
             btnRetryFailed.Name = "btnRetryFailed";
             btnRetryFailed.Size = new System.Drawing.Size(110, 27);
@@ -378,6 +388,7 @@ namespace AliHaFFMPEG
             // 
             // btnOpenOutput
             // 
+            btnOpenOutput.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             btnOpenOutput.Location = new System.Drawing.Point(16, 425);
             btnOpenOutput.Name = "btnOpenOutput";
             btnOpenOutput.Size = new System.Drawing.Size(170, 27);
@@ -544,6 +555,7 @@ namespace AliHaFFMPEG
             // 
             // txtFilePath
             // 
+            txtFilePath.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtFilePath.Location = new System.Drawing.Point(120, 22);
             txtFilePath.Name = "txtFilePath";
             txtFilePath.Size = new System.Drawing.Size(270, 23);
@@ -551,6 +563,7 @@ namespace AliHaFFMPEG
             // 
             // txtDestFolder
             // 
+            txtDestFolder.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtDestFolder.Location = new System.Drawing.Point(120, 52);
             txtDestFolder.Name = "txtDestFolder";
             txtDestFolder.Size = new System.Drawing.Size(270, 23);
@@ -579,6 +592,7 @@ namespace AliHaFFMPEG
             // 
             // txtCommandLine
             // 
+            txtCommandLine.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtCommandLine.DetectUrls = false;
             txtCommandLine.Location = new System.Drawing.Point(16, 78);
             txtCommandLine.Name = "txtCommandLine";
@@ -589,6 +603,7 @@ namespace AliHaFFMPEG
             // 
             // txtLog
             // 
+            txtLog.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtLog.DetectUrls = false;
             txtLog.Font = new System.Drawing.Font("Consolas", 8.5F);
             txtLog.Location = new System.Drawing.Point(16, 214);
@@ -600,6 +615,7 @@ namespace AliHaFFMPEG
             // 
             // btnSelectFile
             // 
+            btnSelectFile.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
             btnSelectFile.Location = new System.Drawing.Point(396, 22);
             btnSelectFile.Name = "btnSelectFile";
             btnSelectFile.Size = new System.Drawing.Size(43, 23);
@@ -610,6 +626,7 @@ namespace AliHaFFMPEG
             // 
             // btnAddFiles
             // 
+            btnAddFiles.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
             btnAddFiles.Location = new System.Drawing.Point(700, 58);
             btnAddFiles.Name = "btnAddFiles";
             btnAddFiles.Size = new System.Drawing.Size(100, 25);
@@ -620,6 +637,7 @@ namespace AliHaFFMPEG
             // 
             // btnSelectDestFolder
             // 
+            btnSelectDestFolder.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
             btnSelectDestFolder.Location = new System.Drawing.Point(396, 52);
             btnSelectDestFolder.Name = "btnSelectDestFolder";
             btnSelectDestFolder.Size = new System.Drawing.Size(43, 23);
@@ -630,6 +648,7 @@ namespace AliHaFFMPEG
             // 
             // btnConvert
             // 
+            btnConvert.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
             btnConvert.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
             btnConvert.Location = new System.Drawing.Point(824, 346);
             btnConvert.Name = "btnConvert";
@@ -677,6 +696,7 @@ namespace AliHaFFMPEG
             // 
             // btnClearQueue
             // 
+            btnClearQueue.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             btnClearQueue.Location = new System.Drawing.Point(16, 350);
             btnClearQueue.Name = "btnClearQueue";
             btnClearQueue.Size = new System.Drawing.Size(100, 27);
@@ -687,6 +707,7 @@ namespace AliHaFFMPEG
             // 
             // btnRemoveSelected
             // 
+            btnRemoveSelected.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             btnRemoveSelected.Location = new System.Drawing.Point(122, 350);
             btnRemoveSelected.Name = "btnRemoveSelected";
             btnRemoveSelected.Size = new System.Drawing.Size(130, 27);
@@ -717,6 +738,8 @@ namespace AliHaFFMPEG
             // 
             // lstQueue
             // 
+            lstQueue.AllowDrop = true;
+            lstQueue.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lstQueue.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colFile, colStatus });
             lstQueue.FullRowSelect = true;
             lstQueue.Location = new System.Drawing.Point(16, 102);
@@ -738,6 +761,7 @@ namespace AliHaFFMPEG
             // 
             // chkShutdown
             // 
+            chkShutdown.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             chkShutdown.AutoSize = true;
             chkShutdown.Location = new System.Drawing.Point(380, 354);
             chkShutdown.Name = "chkShutdown";
@@ -746,6 +770,7 @@ namespace AliHaFFMPEG
             // 
             // chkNotify
             // 
+            chkNotify.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             chkNotify.AutoSize = true;
             chkNotify.Location = new System.Drawing.Point(560, 354);
             chkNotify.Name = "chkNotify";
@@ -754,6 +779,7 @@ namespace AliHaFFMPEG
             // 
             // progressBar1
             // 
+            progressBar1.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             progressBar1.Location = new System.Drawing.Point(16, 386);
             progressBar1.Name = "progressBar1";
             progressBar1.Size = new System.Drawing.Size(932, 12);
@@ -794,13 +820,14 @@ namespace AliHaFFMPEG
             // 
             // tabs
             // 
+            tabs.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             tabs.Controls.Add(tabFiles);
             tabs.Controls.Add(tabSettings);
             tabs.Controls.Add(tabCommand);
             tabs.Location = new System.Drawing.Point(8, 8);
             tabs.Name = "tabs";
             tabs.SelectedIndex = 0;
-            tabs.Size = new System.Drawing.Size(964, 510);
+            tabs.Size = new System.Drawing.Size(964, 544);
             tabs.TabIndex = 60;
             // 
             // tabFiles
@@ -918,6 +945,7 @@ namespace AliHaFFMPEG
             AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             ClientSize = new System.Drawing.Size(980, 560);
+            MinimumSize = new System.Drawing.Size(996, 600);
             Controls.Add(tabs);
             Name = "MainForm";
             Text = Core.AppVersion.GetTitle();

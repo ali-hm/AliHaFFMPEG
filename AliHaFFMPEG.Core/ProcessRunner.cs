@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,9 +8,8 @@ namespace AliHaFFMPEG.Core
 {
     /// <summary>
     /// One safe place to run ffmpeg/ffprobe-style tools. Drains stdout AND
-    /// stderr concurrently so a chatty stderr can never deadlock the child
-    /// (the old code only read stdout while stderr's 4KB pipe filled up),
-    /// and honours a timeout + cancellation instead of blocking threads.
+    /// stderr concurrently so a chatty stderr can never deadlock the child,
+    /// and honours both timeout and caller cancellation.
     /// </summary>
     public static class ProcessRunner
     {
@@ -18,13 +18,54 @@ namespace AliHaFFMPEG.Core
             public string Stdout { get; set; } = string.Empty;
             public string Stderr { get; set; } = string.Empty;
             public bool TimedOut { get; set; }
+            public bool Canceled { get; set; }
             public int ExitCode { get; set; }
         }
 
-        public static async Task<CaptureResult> CaptureAsync(
+        public static Task<CaptureResult> CaptureAsync(
             string fileName, string arguments, int timeoutMs,
-            CancellationToken cancellationToken = default(CancellationToken))
+            CancellationToken cancellationToken = default)
         {
+            var startInfo = CreateStartInfo(fileName);
+            startInfo.Arguments = arguments ?? string.Empty;
+            return CaptureCoreAsync(startInfo, timeoutMs, cancellationToken);
+        }
+
+        public static Task<CaptureResult> CaptureAsync(
+            string fileName, IEnumerable<string> arguments, int timeoutMs,
+            CancellationToken cancellationToken = default)
+        {
+            var startInfo = CreateStartInfo(fileName);
+            if (arguments != null)
+            {
+                foreach (var arg in arguments)
+                {
+                    startInfo.ArgumentList.Add(arg);
+                }
+            }
+            return CaptureCoreAsync(startInfo, timeoutMs, cancellationToken);
+        }
+
+        private static ProcessStartInfo CreateStartInfo(string fileName)
+        {
+            return new ProcessStartInfo
+            {
+                FileName = fileName,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+        }
+
+        private static async Task<CaptureResult> CaptureCoreAsync(
+            ProcessStartInfo startInfo, int timeoutMs, CancellationToken cancellationToken)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return new CaptureResult { Canceled = true, ExitCode = -1 };
+            }
+
             var stdout = new System.Text.StringBuilder();
             var stderr = new System.Text.StringBuilder();
             var stdoutDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -36,15 +77,7 @@ namespace AliHaFFMPEG.Core
             {
                 process = new Process
                 {
-                    StartInfo = new ProcessStartInfo
-                    {
-                        FileName = fileName,
-                        Arguments = arguments,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                    },
+                    StartInfo = startInfo,
                     EnableRaisingEvents = true,
                 };
                 process.OutputDataReceived += (s, e) =>
@@ -72,12 +105,11 @@ namespace AliHaFFMPEG.Core
                 using (var timeoutCts = new CancellationTokenSource())
                 using (var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token))
                 {
-                    var delay = Task.Delay(timeoutMs, timeoutCts.Token);
-                    var completed = await Task.WhenAny(exited.Task, delay).ConfigureAwait(false);
+                    var waitCancelOrTimeout = Task.Delay(timeoutMs, linked.Token);
+                    var completed = await Task.WhenAny(exited.Task, waitCancelOrTimeout).ConfigureAwait(false);
                     if (completed != exited.Task)
                     {
-                        // Timeout or caller cancellation: kill the tree, drain pipes, report.
-                        try { process.Kill(); } catch { }
+                        try { process.Kill(true); } catch { }
                         timeoutCts.Cancel();
                         try { await Task.WhenAny(Task.WhenAll(stdoutDone.Task, stderrDone.Task), Task.Delay(2000)).ConfigureAwait(false); } catch { }
                         return new CaptureResult
@@ -85,6 +117,7 @@ namespace AliHaFFMPEG.Core
                             Stdout = stdout.ToString(),
                             Stderr = stderr.ToString(),
                             TimedOut = !cancellationToken.IsCancellationRequested,
+                            Canceled = cancellationToken.IsCancellationRequested,
                             ExitCode = -1,
                         };
                     }
@@ -102,9 +135,17 @@ namespace AliHaFFMPEG.Core
             }
             finally
             {
-                try { if (process != null && !process.HasExited) { try { process.Kill(); } catch { } } } catch { }
-                if (process != null) { process.Dispose(); }
+                try { if (process != null && !process.HasExited) { try { process.Kill(true); } catch { } } } catch { }
+                process?.Dispose();
             }
+        }
+
+        public static async Task<string> CaptureStdoutAsync(
+            string fileName, IEnumerable<string> arguments, int timeoutMs,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await CaptureAsync(fileName, arguments, timeoutMs, cancellationToken).ConfigureAwait(false);
+            return result == null || result.TimedOut || result.Canceled ? null : result.Stdout;
         }
 
         public static string CaptureStdout(string fileName, string arguments, int timeoutMs)
@@ -112,7 +153,20 @@ namespace AliHaFFMPEG.Core
             try
             {
                 var result = CaptureAsync(fileName, arguments, timeoutMs).GetAwaiter().GetResult();
-                return result == null || result.TimedOut ? null : result.Stdout;
+                return result == null || result.TimedOut || result.Canceled ? null : result.Stdout;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static string CaptureStdout(string fileName, IEnumerable<string> arguments, int timeoutMs)
+        {
+            try
+            {
+                var result = CaptureAsync(fileName, arguments, timeoutMs).GetAwaiter().GetResult();
+                return result == null || result.TimedOut || result.Canceled ? null : result.Stdout;
             }
             catch
             {

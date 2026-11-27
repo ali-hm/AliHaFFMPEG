@@ -61,6 +61,17 @@ Encoders:
         }
 
         [Fact]
+        public void AvailableAudioEncoders_PrefersLibopusAndFallsBackToNativeOpus()
+        {
+            var withLibopus = EncoderCatalog.ParseEncoderList(" A..... libopus  libopus\n A..... opus  native\n");
+            Assert.Contains(EncoderCatalog.AvailableAudioEncoders(withLibopus), a => a.Name == "libopus");
+            Assert.DoesNotContain(EncoderCatalog.AvailableAudioEncoders(withLibopus), a => a.Name == "opus");
+
+            var nativeOnly = EncoderCatalog.ParseEncoderList(" A..... opus  native\n");
+            Assert.Contains(EncoderCatalog.AvailableAudioEncoders(nativeOnly), a => a.Name == "opus");
+        }
+
+        [Fact]
         public void AvailableEncoders_FallBackWhenNothingDetected()
         {
             var video = EncoderCatalog.AvailableVideoEncoders(null);

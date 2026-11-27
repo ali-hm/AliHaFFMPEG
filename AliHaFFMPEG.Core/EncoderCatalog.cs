@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace AliHaFFMPEG.Core
 {
@@ -38,7 +40,7 @@ namespace AliHaFFMPEG.Core
             new EncoderOption { Name = "libmp3lame", Label = "libmp3lame  (MP3)" },
             new EncoderOption { Name = "ac3", Label = "ac3  (AC-3 - DVD/old TVs)" },
             new EncoderOption { Name = "eac3", Label = "eac3  (E-AC-3)" },
-            new EncoderOption { Name = "opus", Label = "opus  (Opus - smallest)" },
+            new EncoderOption { Name = "libopus", Label = "libopus  (Opus - smallest)" },
             new EncoderOption { Name = "libvorbis", Label = "libvorbis  (Vorbis - OGG)" },
             new EncoderOption { Name = "flac", Label = "flac  (lossless)" },
             new EncoderOption { Name = "alac", Label = "alac  (Apple lossless)" },
@@ -46,11 +48,14 @@ namespace AliHaFFMPEG.Core
             new EncoderOption { Name = "pcm_s24le", Label = "pcm_s24le  (WAV 24-bit)" }
         };
 
+        private static readonly EncoderOption NativeOpusFallback =
+            new EncoderOption { Name = "opus", Label = "opus  (Opus - native)" };
+
         /// <summary>Conservative fallback when ffmpeg is missing, so the UI is still usable.</summary>
         public static readonly string[] FallbackEncoders =
         {
             "libx264", "libx265", "libvpx-vp9", "mpeg4", "mpeg2video",
-            "aac", "libmp3lame", "ac3", "opus", "libvorbis", "flac", "alac", "pcm_s16le"
+            "aac", "libmp3lame", "ac3", "libopus", "libvorbis", "flac", "alac", "pcm_s16le"
         };
 
         /// <summary>Parses the output of "ffmpeg -encoders" into the set of encoder names.</summary>
@@ -102,7 +107,13 @@ namespace AliHaFFMPEG.Core
 
         public static List<EncoderOption> AvailableAudioEncoders(HashSet<string> available)
         {
-            return Filter(PreferredAudio, available);
+            var list = Filter(PreferredAudio, available);
+            if (available != null && available.Count > 0 &&
+                !available.Contains("libopus") && available.Contains("opus"))
+            {
+                list.Add(NativeOpusFallback);
+            }
+            return list;
         }
 
         private static List<EncoderOption> Filter(EncoderOption[] preferred, HashSet<string> available)
@@ -123,12 +134,71 @@ namespace AliHaFFMPEG.Core
                 return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             }
 
-            // ProcessRunner drains stdout+stderr concurrently; the old inline
-            // version only read stdout and could deadlock on a chatty stderr.
-            var output = ProcessRunner.CaptureStdout(ffmpegPath, "-hide_banner -encoders", 15000);
+            var output = ProcessRunner.CaptureStdout(ffmpegPath, new[] { "-hide_banner", "-encoders" }, 15000);
             return string.IsNullOrEmpty(output)
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 : ParseEncoderList(output);
+        }
+
+        /// <summary>Async variant of DetectAvailable for UI startup.</summary>
+        public static async Task<HashSet<string>> DetectAvailableAsync(string ffmpegPath, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffmpegPath, new[] { "-hide_banner", "-encoders" }, 15000, ct).ConfigureAwait(false);
+            return string.IsNullOrEmpty(output)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : ParseEncoderList(output);
+        }
+
+        /// <summary>
+        /// Probes hardware encoders supported by the build with a tiny 1-frame encode so only
+        /// encoders that actually work on this machine's GPU/driver are reported.
+        /// </summary>
+        public static async Task<List<string>> ProbeWorkingHardwareEncodersAsync(
+            string ffmpegPath, HashSet<string> available, CancellationToken ct = default)
+        {
+            var result = new List<string>();
+            if (string.IsNullOrEmpty(ffmpegPath) || available == null || available.Count == 0)
+            {
+                return result;
+            }
+
+            var candidates = CommandBuilder.HardwareEncoderNames
+                .Where(h => available.Contains(h))
+                .ToList();
+            if (candidates.Count == 0)
+            {
+                return result;
+            }
+
+            var probeTasks = candidates.Select(async encoder =>
+            {
+                var probeArgs = new[]
+                {
+                    "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
+                    "-frames:v", "1",
+                    "-c:v", encoder,
+                    "-f", "null", "-"
+                };
+                var capture = await ProcessRunner.CaptureAsync(ffmpegPath, probeArgs, 5000, ct).ConfigureAwait(false);
+                return (encoder, ok: capture != null && !capture.TimedOut && !capture.Canceled && capture.ExitCode == 0);
+            }).ToArray();
+
+            var outcomes = await Task.WhenAll(probeTasks).ConfigureAwait(false);
+            foreach (var item in outcomes)
+            {
+                if (item.ok)
+                {
+                    result.Add(item.encoder);
+                }
+            }
+            return result;
         }
 
         /// <summary>Friendly description of an encoder name (falls back to the raw name).</summary>
@@ -149,6 +219,11 @@ namespace AliHaFFMPEG.Core
             if (option != null)
             {
                 return option.Label;
+            }
+
+            if (string.Equals(name, "opus", StringComparison.OrdinalIgnoreCase))
+            {
+                return NativeOpusFallback.Label;
             }
 
             if (name.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))

@@ -35,21 +35,44 @@ namespace AliHaFFMPEG.Core.Tests
         [Theory]
         [InlineData("-progress pipe:2")]             // would steal the app's progress pipe
         [InlineData("-progress=pipe:2")]
+        [InlineData("\"-progress\" pipe:2")]         // quoted reserved flag is also blocked
         public void ExtraArgs_OnlyTheProgressPipe_IsReserved(string extra)
         {
             Assert.Throws<ArgumentException>(() => FfmpegArgValidator.SanitizeExtraArgs(extra));
         }
 
         [Theory]
-        [InlineData("a\"b")]                  // quote breakout would let the rest
-        [InlineData("\"quoted\"")]            // of the builder's args be re-split
+        [InlineData("a\"b")]                  // unclosed quote
+        [InlineData("'unclosed")]             // unclosed single quote
         [InlineData("a\rb")]
         [InlineData("a\nb")]
-        [InlineData("a\\b")]                  // backslash escapes the closing quote
+        [InlineData("a\0b")]
         [InlineData("-\u0001flag")]           // control character
         public void ExtraArgs_ArgumentBreakouts_AreRejected(string extra)
         {
             Assert.Throws<ArgumentException>(() => FfmpegArgValidator.SanitizeExtraArgs(extra));
+        }
+
+        [Fact]
+        public void ExtraArgs_BalancedQuotesAndWindowsPaths_TokenizeSafely()
+        {
+            var tokens = FfmpegArgValidator.TokenizeExtraArgs(@"-metadata title=""My Video"" -vf subtitles=C:\subs\a.srt");
+            Assert.Equal(new[] { "-metadata", "title=My Video", "-vf", @"subtitles=C:\subs\a.srt" }, tokens);
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("0/0")]
+        [InlineData("30/0")]
+        public void Fps_RejectsZeroOrZeroDenominator(string fps)
+        {
+            Assert.Throws<ArgumentException>(() => FfmpegArgValidator.RequireSafeFps(fps));
+        }
+
+        [Fact]
+        public void ScaleHeight_RejectsZero()
+        {
+            Assert.Throws<ArgumentException>(() => FfmpegArgValidator.RequireSafeScaleHeight("0"));
         }
 
         [Theory]
@@ -114,6 +137,7 @@ namespace AliHaFFMPEG.Core.Tests
         [Theory]
         [InlineData("128k", 128)]
         [InlineData("1.5M", 1500)]
+        [InlineData("1.5Mbps", 1500)]
         [InlineData("192kbps", 192)]
         [InlineData("128000", 128)]
         public void BitrateParser_HandlesRealWorldSpellings(string text, double expectedKbps)
@@ -136,6 +160,9 @@ namespace AliHaFFMPEG.Core.Tests
         [InlineData("1:99")]
         [InlineData("-1:30")]
         [InlineData("::")]
+        [InlineData("1.5:30")]
+        [InlineData("Infinity")]
+        [InlineData("NaN")]
         public void TimeParser_RejectsNonsenseSegments(string text)
         {
             Assert.Null(TimeParser.ParseTimeString(text));

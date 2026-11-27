@@ -31,12 +31,30 @@ namespace AliHaFFMPEG.Core
                 for (var i = 0; i < parts.Length; i++)
                 {
                     var part = parts[i].Trim();
-                    if (string.IsNullOrEmpty(part) ||
-                        !double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
-                        value < 0)
+                    var isLast = i == parts.Length - 1;
+                    if (string.IsNullOrEmpty(part))
                     {
                         return null;
                     }
+
+                    if (isLast)
+                    {
+                        if (!double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                            !double.IsFinite(value) || value < 0)
+                        {
+                            return null;
+                        }
+                    }
+                    else
+                    {
+                        // Hours and minutes must be whole non-negative integers ("1.5:30" is malformed).
+                        if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var whole))
+                        {
+                            return null;
+                        }
+                        value = whole;
+                    }
+
                     // minutes/seconds components must be < 60 ("1:99" is a typo, not 159s)
                     if (i > 0 && value >= 60)
                     {
@@ -47,12 +65,13 @@ namespace AliHaFFMPEG.Core
 
                 value = seconds;
             }
-            else if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            else if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                     !double.IsFinite(value))
             {
                 return null;
             }
 
-            return value > 0 ? value : (double?)null;
+            return value > 0 && double.IsFinite(value) ? value : (double?)null;
         }
 
         public static string FormatSeconds(double seconds)

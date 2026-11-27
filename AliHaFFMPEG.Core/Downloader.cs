@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AliHaFFMPEG.Core
@@ -14,7 +16,7 @@ namespace AliHaFFMPEG.Core
 
         public static async Task<string> DownloadFileAsync(
             string url, string targetFile, IProgress<int> progress,
-            System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken),
+            CancellationToken cancellationToken = default,
             long? expectedSize = null)
         {
             if (string.IsNullOrWhiteSpace(url))
@@ -22,7 +24,7 @@ namespace AliHaFFMPEG.Core
                 throw new ArgumentException("Download url is missing.", nameof(url));
             }
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                (uri.Scheme != Uri.UriSchemeHttps))
+                uri.Scheme != Uri.UriSchemeHttps)
             {
                 throw new ArgumentException("Only https download urls are accepted: " + url);
             }
@@ -33,9 +35,8 @@ namespace AliHaFFMPEG.Core
                 Directory.CreateDirectory(directory);
             }
 
-            // Download to a temp sidecar first: a dropped connection must
-            // never leave a corrupt half-file at the final path (the old code
-            // wrote straight to targetFile).
+            // Download to a temp sidecar first so a dropped connection never
+            // leaves a corrupt half-file at the final path.
             var tempFile = targetFile + ".part-" + Guid.NewGuid().ToString("N");
             try
             {
@@ -49,7 +50,7 @@ namespace AliHaFFMPEG.Core
                         throw new IOException("Download is larger than the 1 GB safety cap.");
                     }
 
-                    using (var source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
                     using (var destination = File.Create(tempFile))
                     {
                         var buffer = new byte[81920];
@@ -75,11 +76,7 @@ namespace AliHaFFMPEG.Core
                     }
                 }
 
-                if (File.Exists(targetFile))
-                {
-                    File.Delete(targetFile);
-                }
-                File.Move(tempFile, targetFile);
+                File.Move(tempFile, targetFile, overwrite: true);
                 tempFile = null;
                 return targetFile;
             }
@@ -101,6 +98,12 @@ namespace AliHaFFMPEG.Core
 
         /// <summary>Asset we look for: the win64 gpl shared build.</summary>
         public const string PreferredAssetSuffix = "win64-gpl-shared.zip";
+
+        private static readonly string[] VersionedFfmpegDllPrefixes =
+        {
+            "avcodec-", "avdevice-", "avfilter-", "avformat-",
+            "avutil-", "postproc-", "swresample-", "swscale-"
+        };
 
         /// <summary>
         /// True for "ffmpeg-master-latest-win64-gpl-shared.zip" and
@@ -145,18 +148,34 @@ namespace AliHaFFMPEG.Core
             public string Url { get; set; }
             public long Size { get; set; }
             public Version Version { get; set; }
+            public string ChecksumsUrl { get; set; }
         }
 
         public static string GetVersion(string ffmpegPath)
         {
-            if (string.IsNullOrEmpty(ffmpegPath) || !System.IO.File.Exists(ffmpegPath))
+            if (string.IsNullOrEmpty(ffmpegPath) || !File.Exists(ffmpegPath))
             {
                 return null;
             }
 
-            // ProcessRunner drains both pipes; the old version only read
-            // stdout and could deadlock on a chatty stderr.
-            var output = ProcessRunner.CaptureStdout(ffmpegPath, "-hide_banner -version", 5000);
+            var output = ProcessRunner.CaptureStdout(ffmpegPath, new[] { "-hide_banner", "-version" }, 5000);
+            return ParseFirstLine(output);
+        }
+
+        public static async Task<string> GetVersionAsync(string ffmpegPath, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath) || !File.Exists(ffmpegPath))
+            {
+                return null;
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffmpegPath, new[] { "-hide_banner", "-version" }, 5000, cancellationToken).ConfigureAwait(false);
+            return ParseFirstLine(output);
+        }
+
+        private static string ParseFirstLine(string output)
+        {
             if (string.IsNullOrEmpty(output))
             {
                 return null;
@@ -198,26 +217,48 @@ namespace AliHaFFMPEG.Core
 
             try
             {
-                var root = Newtonsoft.Json.Linq.JObject.Parse(releaseJson);
-                if (root["assets"] is not Newtonsoft.Json.Linq.JArray assets)
+                using var doc = JsonDocument.Parse(releaseJson);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty("assets", out var assets) ||
+                    assets.ValueKind != JsonValueKind.Array)
                 {
                     return null;
                 }
 
+                string checksumsUrl = null;
                 BuildAsset best = null;
-                foreach (var asset in assets)
+                foreach (var asset in assets.EnumerateArray())
                 {
-                    var name = (string)asset["name"];
+                    var name = asset.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+                        ? n.GetString()
+                        : null;
+                    var url = asset.TryGetProperty("browser_download_url", out var u) && u.ValueKind == JsonValueKind.String
+                        ? u.GetString()
+                        : null;
+
+                    if (string.Equals(name, "checksums.sha256", StringComparison.OrdinalIgnoreCase))
+                    {
+                        checksumsUrl = url;
+                        continue;
+                    }
+
                     if (!IsPreferredBuildAsset(name))
                     {
                         continue;
                     }
 
+                    long size = 0;
+                    if (asset.TryGetProperty("size", out var s) && s.ValueKind == JsonValueKind.Number)
+                    {
+                        s.TryGetInt64(out size);
+                    }
+
                     var candidate = new BuildAsset
                     {
                         Name = name,
-                        Url = (string)asset["browser_download_url"],
-                        Size = (long?)asset["size"] ?? 0,
+                        Url = url,
+                        Size = size,
                         Version = ExtractBuildVersion(name)
                     };
 
@@ -225,6 +266,11 @@ namespace AliHaFFMPEG.Core
                     {
                         best = candidate;
                     }
+                }
+
+                if (best != null)
+                {
+                    best.ChecksumsUrl = checksumsUrl;
                 }
 
                 return best;
@@ -252,17 +298,18 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>Asks the GitHub API for the newest win64 shared build.</summary>
-        public static async Task<BuildAsset> ResolveWindowsBuildAsync(string repository = DefaultBuildRepository)
+        public static async Task<BuildAsset> ResolveWindowsBuildAsync(
+            string repository = DefaultBuildRepository, CancellationToken cancellationToken = default)
         {
             try
             {
-                using (var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) })
+                using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
                 {
                     client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
                     client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
                     var json = await client
-                        .GetStringAsync("https://api.github.com/repos/" + repository + "/releases/latest")
+                        .GetStringAsync("https://api.github.com/repos/" + repository + "/releases/latest", cancellationToken)
                         .ConfigureAwait(false);
 
                     return ParseWindowsBuildAsset(json);
@@ -275,15 +322,17 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Downloads a BtbN shared build and installs ffmpeg.exe, ffprobe.exe and the shared
-        /// libraries (DLLs) into the target folder. Returns a short report.
+        /// Downloads a BtbN shared build, verifies its SHA256 when checksums.sha256 is published,
+        /// and installs ffmpeg.exe, ffprobe.exe and the shared libraries (DLLs) into the target folder.
         /// </summary>
-        public static async Task<string> DownloadAndInstallAsync(string installDirectory, IProgress<int> progress,
-            string repository = DefaultBuildRepository)
+        public static async Task<string> DownloadAndInstallAsync(
+            string installDirectory, IProgress<int> progress,
+            string repository = DefaultBuildRepository,
+            CancellationToken cancellationToken = default)
         {
-            var asset = await ResolveWindowsBuildAsync(repository).ConfigureAwait(false);
+            var asset = await ResolveWindowsBuildAsync(repository, cancellationToken).ConfigureAwait(false);
             var url = asset?.Url ?? FallbackWindowsBuildUrl;
-            var fileName = asset?.Name ?? "ffmpeg-master-latest-win64-gpl-shared.zip";
+            var fileName = AppUpdater.SanitizeAssetName(asset?.Name ?? "ffmpeg-master-latest-win64-gpl-shared.zip");
 
             var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_ffmpeg_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempRoot);
@@ -291,7 +340,24 @@ namespace AliHaFFMPEG.Core
             try
             {
                 var zipPath = Path.Combine(tempRoot, fileName);
-                await Downloader.DownloadFileAsync(url, zipPath, progress).ConfigureAwait(false);
+                await Downloader.DownloadFileAsync(
+                    url, zipPath, progress, cancellationToken,
+                    asset != null && asset.Size > 0 ? asset.Size : (long?)null).ConfigureAwait(false);
+
+                if (!string.IsNullOrEmpty(asset?.ChecksumsUrl))
+                {
+                    var expectedHash = await AppUpdater
+                        .ResolveSha256FromUrlAsync(asset.ChecksumsUrl, fileName, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!string.IsNullOrEmpty(expectedHash))
+                    {
+                        var actualHash = AppUpdater.ComputeSha256(zipPath);
+                        if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            throw new IOException("FFmpeg archive SHA256 mismatch - download may be corrupt or tampered with.");
+                        }
+                    }
+                }
 
                 var report = InstallFromArchive(zipPath, installDirectory);
                 return report + " (from " + fileName + ")";
@@ -305,10 +371,11 @@ namespace AliHaFFMPEG.Core
         /// <summary>
         /// Extracts a BtbN archive and copies the whole "bin" folder (ffmpeg.exe, ffprobe.exe and
         /// the shared libraries) into <paramref name="installDirectory"/>. Synchronous and testable.
-        /// Only an allowlist of file names is copied, archive entries are
-        /// checked for zip-slip, and total size is capped against zip-bombs.
+        /// Only an allowlist of file names is copied, archive entries are checked for zip-slip,
+        /// actual decompressed bytes are capped against zip-bombs, and stale old versioned FFmpeg DLLs are pruned.
         /// </summary>
-        public static string InstallFromArchive(string archivePath, string installDirectory)
+        public static string InstallFromArchive(string archivePath, string installDirectory,
+            long maxExtractedBytes = 1024L * 1024L * 1024L)
         {
             if (string.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
             {
@@ -320,7 +387,7 @@ namespace AliHaFFMPEG.Core
 
             try
             {
-                var extractError = ExtractArchiveSafely(archivePath, extractRoot);
+                var extractError = ExtractArchiveSafely(archivePath, extractRoot, maxExtractedBytes);
                 if (extractError != null)
                 {
                     return extractError;
@@ -342,6 +409,7 @@ namespace AliHaFFMPEG.Core
                 Directory.CreateDirectory(installDirectory);
 
                 var tools = new List<string>();
+                var installedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var libraries = 0;
                 foreach (var file in Directory.GetFiles(sourceDirectory))
                 {
@@ -351,6 +419,7 @@ namespace AliHaFFMPEG.Core
                         continue;
                     }
                     File.Copy(file, Path.Combine(installDirectory, name), true);
+                    installedNames.Add(name);
 
                     if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
                     {
@@ -367,6 +436,19 @@ namespace AliHaFFMPEG.Core
                     return "The downloaded archive did not contain ffmpeg.exe.";
                 }
 
+                // Prune stale older-ABI FFmpeg shared DLLs (e.g. avcodec-61.dll after upgrading to avcodec-62.dll).
+                if (libraries > 0)
+                {
+                    foreach (var existing in Directory.GetFiles(installDirectory, "*.dll"))
+                    {
+                        var existingName = Path.GetFileName(existing);
+                        if (!installedNames.Contains(existingName) && IsVersionedFfmpegDll(existingName))
+                        {
+                            try { File.Delete(existing); } catch { }
+                        }
+                    }
+                }
+
                 return "Installed " + string.Join(", ", tools) +
                        (libraries > 0 ? " and " + libraries + " shared libraries" : string.Empty) +
                        " into " + installDirectory;
@@ -375,6 +457,13 @@ namespace AliHaFFMPEG.Core
             {
                 try { Directory.Delete(extractRoot, true); } catch { }
             }
+        }
+
+        private static bool IsVersionedFfmpegDll(string fileName)
+        {
+            return VersionedFfmpegDllPrefixes.Any(prefix =>
+                fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
         }
 
         private static bool IsAllowedInstallFile(string fileName)
@@ -396,12 +485,12 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Manual zip extraction with zip-slip + zip-bomb guards. Returns an
-        /// error message, or null on success.
+        /// Manual zip extraction with zip-slip + actual-byte zip-bomb guards.
+        /// Counts actual decompressed bytes read from the stream (never trusts
+        /// the central-directory Length header). Returns an error message, or null on success.
         /// </summary>
-        private static string ExtractArchiveSafely(string archivePath, string extractRoot)
+        private static string ExtractArchiveSafely(string archivePath, string extractRoot, long maxTotalBytes)
         {
-            const long maxTotalBytes = 1024L * 1024L * 1024L;
             try
             {
                 var fullRoot = Path.GetFullPath(extractRoot);
@@ -409,7 +498,8 @@ namespace AliHaFFMPEG.Core
                 {
                     fullRoot += Path.DirectorySeparatorChar;
                 }
-                long total = 0;
+                long totalBytesRead = 0;
+                var buffer = new byte[81920];
                 using (var stream = File.OpenRead(archivePath))
                 using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read))
                 {
@@ -421,7 +511,8 @@ namespace AliHaFFMPEG.Core
                         }
                         var normalized = entry.FullName.Replace('/', Path.DirectorySeparatorChar)
                             .Replace('\\', Path.DirectorySeparatorChar);
-                        if (normalized.Contains("..") || Path.IsPathRooted(normalized) || normalized.Contains(":"))
+                        var segments = normalized.Split(new[] { Path.DirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+                        if (segments.Any(s => s == "..") || Path.IsPathRooted(normalized) || normalized.Contains(":"))
                         {
                             return "The downloaded archive contains an unsafe entry and was rejected.";
                         }
@@ -435,15 +526,6 @@ namespace AliHaFFMPEG.Core
                             Directory.CreateDirectory(dest);
                             continue;
                         }
-                        if (entry.Length < 0)
-                        {
-                            continue;
-                        }
-                        total += entry.Length;
-                        if (total > maxTotalBytes)
-                        {
-                            return "The downloaded archive is larger than the 1 GB safety cap.";
-                        }
                         var dir = Path.GetDirectoryName(dest);
                         if (!string.IsNullOrEmpty(dir))
                         {
@@ -452,7 +534,16 @@ namespace AliHaFFMPEG.Core
                         using (var source = entry.Open())
                         using (var target = File.Create(dest))
                         {
-                            source.CopyTo(target);
+                            int read;
+                            while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                totalBytesRead += read;
+                                if (totalBytesRead > maxTotalBytes)
+                                {
+                                    return "The downloaded archive is larger than the safety cap.";
+                                }
+                                target.Write(buffer, 0, read);
+                            }
                         }
                     }
                 }

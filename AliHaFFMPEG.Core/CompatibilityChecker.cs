@@ -12,6 +12,7 @@ namespace AliHaFFMPEG.Core
     {
         private static readonly string[] AacLike = { "aac", "libfdk_aac", "libfaac" };
         private static readonly string[] Mp3Like = { "libmp3lame", "mp3" };
+        private static readonly string[] OpusLike = { "libopus", "opus" };
         private static readonly string[] PcmLike = { "pcm_s16le", "pcm_s24le", "pcm_u8", "pcm_s32le", "pcm_f32le" };
 
         public static IList<string> Validate(ConversionSettings settings, string format)
@@ -42,22 +43,30 @@ namespace AliHaFFMPEG.Core
                 warnings.Add("GIF cannot contain audio - the audio codec setting is ignored.");
             }
 
+            if (isCopyVideo && (!string.IsNullOrEmpty(settings.ScaleHeight) || !string.IsNullOrEmpty(settings.Fps)))
+            {
+                warnings.Add("Video stream copy cannot resize or change frame rate - Scale/FPS settings are ignored.");
+            }
+
             if (container == "webm")
             {
-                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1"))
+                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf"))
                 {
                     warnings.Add("WebM only supports VP8/VP9/AV1 video - use libvpx-vp9 or libvpx, otherwise encoding will fail.");
                 }
 
-                if (hasAudio && !In(audio, "opus", "libvorbis", "vorbis"))
+                if (hasAudio && !In(audio, OpusLike.Concat(new[] { "libvorbis", "vorbis" }).ToArray()))
                 {
-                    warnings.Add("WebM only supports Opus or Vorbis audio - use opus or libvorbis.");
+                    warnings.Add("WebM only supports Opus or Vorbis audio - use libopus or libvorbis.");
                 }
             }
 
             if (container == "mp4" || container == "mov")
             {
-                if (hasVideo && In(video, "libvpx", "libvpx-vp9", "ffv1", "prores"))
+                var unusualVideo = container == "mp4"
+                    ? new[] { "libvpx", "libvpx-vp9", "ffv1", "prores" }
+                    : new[] { "libvpx", "libvpx-vp9", "ffv1" };
+                if (hasVideo && In(video, unusualVideo))
                 {
                     warnings.Add($"'{video}' is unusual in {container} and may not play - mkv or webm is a better fit.");
                 }
@@ -75,7 +84,7 @@ namespace AliHaFFMPEG.Core
 
             if (container == "avi")
             {
-                if (hasAudio && In(audio, "opus", "libvorbis", "aac", "flac", "alac"))
+                if (hasAudio && In(audio, OpusLike.Concat(new[] { "libvorbis", "aac", "flac", "alac" }).ToArray()))
                 {
                     warnings.Add("AVI works best with mp3, ac3 or pcm audio.");
                 }
@@ -106,12 +115,12 @@ namespace AliHaFFMPEG.Core
                 warnings.Add("The flac container only accepts the flac codec.");
             }
 
-            if (container == "ogg" && hasAudio && !In(audio, "libvorbis", "vorbis", "opus", "flac"))
+            if (container == "ogg" && hasAudio && !In(audio, OpusLike.Concat(new[] { "libvorbis", "vorbis", "flac" }).ToArray()))
             {
                 warnings.Add("OGG expects Vorbis, Opus or FLAC audio.");
             }
 
-            if (container == "opus" && hasAudio && !In(audio, "opus"))
+            if (container == "opus" && hasAudio && !In(audio, OpusLike))
             {
                 warnings.Add("The opus container only accepts the opus codec.");
             }

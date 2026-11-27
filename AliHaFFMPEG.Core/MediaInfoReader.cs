@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Newtonsoft.Json.Linq;
 
 namespace AliHaFFMPEG.Core
 {
@@ -13,6 +13,8 @@ namespace AliHaFFMPEG.Core
         public int? Height { get; set; }
         public string VideoCodec { get; set; }
         public string AudioCodec { get; set; }
+        public double? AudioBitrateKbps { get; set; }
+        public int SubtitleCount { get; set; }
         public double? DurationSeconds { get; set; }
         public string Bitrate { get; set; }
     }
@@ -27,8 +29,26 @@ namespace AliHaFFMPEG.Core
                 return null;
             }
 
-            var output = RunProcessCapture(ffprobePath,
-                $"-v error -show_entries format=duration -of default=nw=1:nk=1 \"{inputFile}\"", 5000);
+            var output = ProcessRunner.CaptureStdout(
+                ffprobePath,
+                new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", inputFile },
+                5000);
+            return ParseDurationOutput(output);
+        }
+
+        public static async Task<double?> GetDurationSecondsAsync(
+            string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
+            {
+                return null;
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffprobePath,
+                new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", inputFile },
+                8000,
+                cancellationToken).ConfigureAwait(false);
             return ParseDurationOutput(output);
         }
 
@@ -40,22 +60,31 @@ namespace AliHaFFMPEG.Core
             }
 
             return double.TryParse(output.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
-                   seconds > 0
+                   double.IsFinite(seconds) && seconds > 0
                 ? seconds
                 : (double?)null;
         }
 
-        public static MediaInfo GetMediaInfo(string ffprobePath, string inputFile)
+        public static async Task<MediaInfo> GetMediaInfoAsync(
+            string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
             {
                 return null;
             }
 
-            var json = RunProcessCapture(ffprobePath,
-                "-v error -show_entries format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate -of json \"" +
-                inputFile + "\"", 5000);
-            return ParseMediaInfoJson(json);
+            var args = new[]
+            {
+                "-v", "error",
+                "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate:stream_disposition=attached_pic",
+                "-of", "json",
+                inputFile
+            };
+
+            var result = await ProcessRunner.CaptureAsync(ffprobePath, args, 8000, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return result == null || result.TimedOut || result.Canceled ? null : ParseMediaInfoJson(result.Stdout);
         }
 
         public static MediaInfo ParseMediaInfoJson(string json)
@@ -67,31 +96,36 @@ namespace AliHaFFMPEG.Core
 
             try
             {
-                var root = JObject.Parse(json);
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return null;
+                }
+
                 var info = new MediaInfo();
 
-                var format = root["format"] as JObject;
-                if (format != null)
+                if (root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.Object)
                 {
-                    info.DurationSeconds = GetPositiveDouble(format["duration"]);
-                    var totalBitrate = GetPositiveLong(format["bit_rate"]);
+                    info.DurationSeconds = GetPositiveDouble(format, "duration");
+                    var totalBitrate = GetPositiveLong(format, "bit_rate");
                     if (totalBitrate.HasValue)
                     {
                         info.Bitrate = FormatBitrate(totalBitrate.Value);
                     }
                 }
 
-                if (root["streams"] is JArray streams)
+                if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
                 {
-                    foreach (var stream in streams)
+                    foreach (var stream in streams.EnumerateArray())
                     {
-                        var type = (string)stream["codec_type"];
-                        if (type == "video" && info.VideoCodec == null)
+                        var type = GetString(stream, "codec_type");
+                        if (type == "video" && info.VideoCodec == null && !IsAttachedPic(stream))
                         {
-                            info.VideoCodec = (string)stream["codec_name"];
-                            info.Width = (int?)stream["width"];
-                            info.Height = (int?)stream["height"];
-                            var vbr = GetPositiveLong(stream["bit_rate"]);
+                            info.VideoCodec = GetString(stream, "codec_name");
+                            info.Width = GetPositiveInt(stream, "width");
+                            info.Height = GetPositiveInt(stream, "height");
+                            var vbr = GetPositiveLong(stream, "bit_rate");
                             if (vbr.HasValue)
                             {
                                 info.Bitrate = FormatBitrate(vbr.Value);
@@ -99,7 +133,16 @@ namespace AliHaFFMPEG.Core
                         }
                         else if (type == "audio" && info.AudioCodec == null)
                         {
-                            info.AudioCodec = (string)stream["codec_name"];
+                            info.AudioCodec = GetString(stream, "codec_name");
+                            var abr = GetPositiveLong(stream, "bit_rate");
+                            if (abr.HasValue)
+                            {
+                                info.AudioBitrateKbps = abr.Value / 1000.0;
+                            }
+                        }
+                        else if (type == "subtitle")
+                        {
+                            info.SubtitleCount++;
                         }
                     }
                 }
@@ -112,30 +155,86 @@ namespace AliHaFFMPEG.Core
             }
         }
 
-        private static double? GetPositiveDouble(JToken token)
+        private static bool IsAttachedPic(JsonElement stream)
         {
-            if (token == null)
+            if (stream.TryGetProperty("disposition", out var disp) &&
+                disp.ValueKind == JsonValueKind.Object &&
+                disp.TryGetProperty("attached_pic", out var flag))
             {
-                return null;
+                if (flag.ValueKind == JsonValueKind.Number && flag.TryGetInt32(out var n))
+                {
+                    return n == 1;
+                }
+                if (flag.ValueKind == JsonValueKind.String)
+                {
+                    return flag.GetString() == "1";
+                }
             }
-
-            return double.TryParse(token.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) &&
-                   v > 0
-                ? v
-                : (double?)null;
+            return false;
         }
 
-        private static long? GetPositiveLong(JToken token)
+        private static string GetString(JsonElement obj, string name)
         {
-            if (token == null)
+            return obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
+                ? prop.GetString()
+                : null;
+        }
+
+        private static int? GetPositiveInt(JsonElement obj, string name)
+        {
+            if (!obj.TryGetProperty(name, out var prop))
             {
                 return null;
             }
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var n) && n > 0)
+            {
+                return n;
+            }
+            if (prop.ValueKind == JsonValueKind.String &&
+                int.TryParse(prop.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+                parsed > 0)
+            {
+                return parsed;
+            }
+            return null;
+        }
 
-            return long.TryParse(token.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) &&
-                   v > 0
-                ? v
-                : (long?)null;
+        private static double? GetPositiveDouble(JsonElement obj, string name)
+        {
+            if (!obj.TryGetProperty(name, out var prop))
+            {
+                return null;
+            }
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var n) && double.IsFinite(n) && n > 0)
+            {
+                return n;
+            }
+            if (prop.ValueKind == JsonValueKind.String &&
+                double.TryParse(prop.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
+                double.IsFinite(parsed) && parsed > 0)
+            {
+                return parsed;
+            }
+            return null;
+        }
+
+        private static long? GetPositiveLong(JsonElement obj, string name)
+        {
+            if (!obj.TryGetProperty(name, out var prop))
+            {
+                return null;
+            }
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out var n) && n > 0)
+            {
+                return n;
+            }
+            if (prop.ValueKind == JsonValueKind.String &&
+                long.TryParse(prop.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+                parsed > 0)
+            {
+                return parsed;
+            }
+            return null;
         }
 
         private static string FormatBitrate(long bitsPerSecond)
@@ -143,34 +242,6 @@ namespace AliHaFFMPEG.Core
             return bitsPerSecond >= 1000000
                 ? $"{bitsPerSecond / 1000000.0:0.#} Mb/s"
                 : $"{bitsPerSecond / 1000.0:0.#} kb/s";
-        }
-
-        private static string RunProcessCapture(string fileName, string arguments, int timeoutMs)
-        {
-            // Both pipes drained concurrently inside ProcessRunner - a chatty
-            // stderr can no longer deadlock the child (the old code only read
-            // stdout while stderr's pipe buffer filled up).
-            return ProcessRunner.CaptureStdout(fileName, arguments, timeoutMs);
-        }
-
-        /// <summary>Async variant for UI callers - never blocks the UI thread.</summary>
-        public static Task<MediaInfo> GetMediaInfoAsync(
-            string ffprobePath, string inputFile, CancellationToken cancellationToken = default(CancellationToken))
-        {
-            return Task.Run(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
-                {
-                    return null;
-                }
-                var args = "-v error -show_entries format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate -of json \"" +
-                    inputFile + "\"";
-                var task = ProcessRunner.CaptureAsync(ffprobePath, args, 8000, cancellationToken);
-                var result = task.GetAwaiter().GetResult();
-                cancellationToken.ThrowIfCancellationRequested();
-                return result == null || result.TimedOut ? null : ParseMediaInfoJson(result.Stdout);
-            }, cancellationToken);
         }
     }
 }

@@ -74,7 +74,7 @@ namespace AliHaFFMPEG.Core
             },
             ["Extract audio (MP3 320k)"] = new MyPreset
             {
-                AudioCodec = "mp3",
+                AudioCodec = "libmp3lame",
                 AudioBitrate = "320k",
                 Format = "mp3"
             },
