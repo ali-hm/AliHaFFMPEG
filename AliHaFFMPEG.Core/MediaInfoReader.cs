@@ -1,7 +1,8 @@
 ﻿using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace AliHaFFMPEG.Core
@@ -146,39 +147,30 @@ namespace AliHaFFMPEG.Core
 
         private static string RunProcessCapture(string fileName, string arguments, int timeoutMs)
         {
-            try
+            // Both pipes drained concurrently inside ProcessRunner - a chatty
+            // stderr can no longer deadlock the child (the old code only read
+            // stdout while stderr's pipe buffer filled up).
+            return ProcessRunner.CaptureStdout(fileName, arguments, timeoutMs);
+        }
+
+        /// <summary>Async variant for UI callers - never blocks the UI thread.</summary>
+        public static Task<MediaInfo> GetMediaInfoAsync(
+            string ffprobePath, string inputFile, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return Task.Run(() =>
             {
-                var psi = new ProcessStartInfo
+                cancellationToken.ThrowIfCancellationRequested();
+                if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
                 {
-                    FileName = fileName,
-                    Arguments = arguments,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (var p = Process.Start(psi))
-                {
-                    if (p == null)
-                    {
-                        return null;
-                    }
-
-                    var readTask = p.StandardOutput.ReadToEndAsync();
-                    if (!readTask.Wait(timeoutMs))
-                    {
-                        try { p.Kill(); } catch { }
-                        return null;
-                    }
-
-                    p.WaitForExit(2000);
-                    return readTask.Result;
+                    return null;
                 }
-            }
-            catch
-            {
-                return null;
-            }
+                var args = "-v error -show_entries format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate -of json \"" +
+                    inputFile + "\"";
+                var task = ProcessRunner.CaptureAsync(ffprobePath, args, 8000, cancellationToken);
+                var result = task.GetAwaiter().GetResult();
+                cancellationToken.ThrowIfCancellationRequested();
+                return result == null || result.TimedOut ? null : ParseMediaInfoJson(result.Stdout);
+            }, cancellationToken);
         }
     }
 }

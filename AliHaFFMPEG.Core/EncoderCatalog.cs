@@ -123,40 +123,12 @@ namespace AliHaFFMPEG.Core
                 return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             }
 
-            try
-            {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = ffmpegPath,
-                    Arguments = "-hide_banner -encoders",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-
-                using (var process = System.Diagnostics.Process.Start(psi))
-                {
-                    if (process == null)
-                    {
-                        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    }
-
-                    var readTask = process.StandardOutput.ReadToEndAsync();
-                    if (!readTask.Wait(15000))
-                    {
-                        try { process.Kill(); } catch { }
-                        return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    }
-
-                    process.WaitForExit(2000);
-                    return ParseEncoderList(readTask.Result);
-                }
-            }
-            catch
-            {
-                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
+            // ProcessRunner drains stdout+stderr concurrently; the old inline
+            // version only read stdout and could deadlock on a chatty stderr.
+            var output = ProcessRunner.CaptureStdout(ffmpegPath, "-hide_banner -encoders", 15000);
+            return string.IsNullOrEmpty(output)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : ParseEncoderList(output);
         }
 
         /// <summary>Friendly description of an encoder name (falls back to the raw name).</summary>

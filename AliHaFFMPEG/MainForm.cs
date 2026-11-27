@@ -573,7 +573,20 @@ namespace AliHaFFMPEG
             CapturePreset();
             UpdateControlStates();
 
-            var settings = BuildSettings();
+            ConversionSettings settings;
+            try
+            {
+                settings = BuildSettings();
+                CommandBuilder.Validate(settings, _totalDurationSeconds);
+            }
+            catch (ArgumentException ex)
+            {
+                txtCommandLine.Text = string.Empty;
+                UpdateInfoLabels(BuildSettingsLenient());
+                lblWarnings.Visible = true;
+                lblWarnings.Text = "Invalid setting: " + ex.Message;
+                return;
+            }
             UpdateInfoLabels(settings);
 
             if (!string.IsNullOrEmpty(txtFilePath.Text) && File.Exists(txtFilePath.Text))
@@ -611,6 +624,12 @@ namespace AliHaFFMPEG
                 TrimEndSeconds = TimeParser.ParseTimeString(txtTrimEnd.Text),
                 ExtraArgs = NullIfEmpty(txtExtraArgs.Text.Trim())
             };
+        }
+
+        private ConversionSettings BuildSettingsLenient()
+        {
+            // Best-effort snapshot for the info labels when validation fails.
+            try { return BuildSettings(); } catch { return new ConversionSettings(); }
         }
 
         private void UpdateInfoLabels(ConversionSettings settings)
@@ -841,13 +860,42 @@ namespace AliHaFFMPEG
 
         private void UpdateMediaInfo(string path)
         {
+            UpdateMediaInfoAsync(path);
+        }
+
+        private System.Threading.CancellationTokenSource _mediaInfoCts;
+
+        private async void UpdateMediaInfoAsync(string path)
+        {
+            try { _mediaInfoCts?.Cancel(); } catch { }
+            _mediaInfoCts = new System.Threading.CancellationTokenSource();
+            var ct = _mediaInfoCts.Token;
+            var requestedPath = path;
+
             if (string.IsNullOrEmpty(path) || !File.Exists(path) || string.IsNullOrEmpty(_ffprobePath))
             {
                 lblMediaInfo.Text = "Media info appears here when a file is selected.";
                 return;
             }
 
-            var info = MediaInfoReader.GetMediaInfo(_ffprobePath, path);
+            lblMediaInfo.Text = "Reading media info...";
+            MediaInfo info = null;
+            try
+            {
+                info = await MediaInfoReader.GetMediaInfoAsync(_ffprobePath, path, ct).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                info = null;
+            }
+            if (ct.IsCancellationRequested || !string.Equals(requestedPath, txtFilePath.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                return; // stale probe for a path the user already left
+            }
             if (info == null)
             {
                 lblMediaInfo.Text = "Media info unavailable for this file.";
@@ -901,7 +949,20 @@ namespace AliHaFFMPEG
                 return;
             }
 
-            var warnings = CompatibilityChecker.Validate(BuildSettings(), cmbOutputFormat.SelectedItem as string);
+            ConversionSettings settings;
+            try
+            {
+                settings = BuildSettings();
+                CommandBuilder.Validate(settings, null);
+            }
+            catch (ArgumentException ex)
+            {
+                MessageBox.Show("Invalid setting - fix it before converting:\n\n" + ex.Message,
+                    "Invalid setting", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            var warnings = CompatibilityChecker.Validate(settings, cmbOutputFormat.SelectedItem as string);
             if (warnings.Count > 0 &&
                 MessageBox.Show("Compatibility warnings:\n\n- " + string.Join("\n- ", warnings) +
                                 "\n\nContinue anyway?", "Check settings",
@@ -912,6 +973,36 @@ namespace AliHaFFMPEG
 
             var items = CollectItemsToConvert();
             if (items == null || items.Count == 0)
+            {
+                return;
+            }
+
+            // Pre-pass: every output must be known BEFORE the first ffmpeg
+            // starts, so a mid-batch collision can never silently overwrite
+            // or mis-count. Fixes the old bug where the overwrite prompt
+            // tested an already-uniquified name (so it never fired) and a
+            // declined item stayed Pending while progress counted it done.
+            var plannedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var planItem in items)
+            {
+                var planned = ComputeOutputPath(planItem.InputPath);
+                if (string.Equals(Path.GetFullPath(planned), Path.GetFullPath(planItem.InputPath), StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("Output would overwrite the input file:\n\n" + planned +
+                        "\n\nPick a different destination folder or name mode.",
+                        "Output equals input", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                if (!plannedOutputs.Add(Path.GetFullPath(planned)))
+                {
+                    MessageBox.Show("Two queue items would write to the same file:\n\n" + planned +
+                        "\n\nRemove one of them or change the name mode.",
+                        "Duplicate output", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                planItem.OutputPath = planned;
+            }
+            if (!ConfirmOverwrites(items))
             {
                 return;
             }
@@ -948,11 +1039,23 @@ namespace AliHaFFMPEG
                         item.TotalSeconds = MediaInfoReader.GetDurationSeconds(_ffprobePath, item.InputPath);
                     }
                     _totalDurationSeconds = item.TotalSeconds;
-
-                    item.OutputPath = ComputeOutputPath(item.InputPath);
+                    // The output was already planned + confirmed in the pre-pass.
                     _lastOutputPath = item.OutputPath;
-                    var args = CommandBuilder.Build(BuildSettings(), item.InputPath, item.OutputPath,
-                        _totalDurationSeconds);
+                    string args;
+                    try
+                    {
+                        args = CommandBuilder.Build(settings, item.InputPath, item.OutputPath,
+                            _totalDurationSeconds);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        item.Status = QueueStatus.Failed;
+                        failed++;
+                        RefreshQueueRow(item);
+                        MessageBox.Show("Invalid setting for " + Path.GetFileName(item.InputPath) + ":\n\n" + ex.Message,
+                            "Invalid setting", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        continue;
+                    }
                     txtCommandLine.Text = args;
 
                     var exitCode = await RunFfmpegAsync(args);
@@ -1055,6 +1158,69 @@ namespace AliHaFFMPEG
             return pending;
         }
 
+        /// <summary>
+        /// Asks once about every existing output. Returns false when the user
+        /// cancels. "Keep name only" mode overwrites in place; the default
+        /// "_conv" mode auto-renames past existing files instead.
+        /// </summary>
+        private bool ConfirmOverwrites(List<QueueItem> items)
+        {
+            var existing = items.Where(x => File.Exists(x.OutputPath)).ToList();
+            if (existing.Count == 0)
+            {
+                return true;
+            }
+            var keepNameOnly = cmbOutputName.SelectedIndex == 1;
+            var names = string.Join("\n", existing.Take(10).Select(x => "- " + x.OutputPath)) +
+                (existing.Count > 10 ? $"\n...and {existing.Count - 10} more" : string.Empty);
+            if (keepNameOnly)
+            {
+                return MessageBox.Show(
+                    $"{existing.Count} output file(s) already exist and will be OVERWRITTEN:\n\n{names}\n\nContinue?",
+                    "Overwrite?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+            }
+            var answer = MessageBox.Show(
+                $"{existing.Count} output file(s) already exist:\n\n{names}\n\nYes = auto-rename them, No = overwrite in place, Cancel = stop.",
+                "Output exists", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+            if (answer == DialogResult.Cancel)
+            {
+                return false;
+            }
+            if (answer == DialogResult.No)
+            {
+                return true; // overwrite in place
+            }
+            // Auto-rename past every existing file AND every other planned output.
+            var taken = new HashSet<string>(items.Select(x => Path.GetFullPath(x.OutputPath)), StringComparer.OrdinalIgnoreCase);
+            foreach (var item in existing)
+            {
+                taken.Remove(Path.GetFullPath(item.OutputPath));
+                item.OutputPath = GetUniqueOutputPath(item.OutputPath, taken);
+                taken.Add(Path.GetFullPath(item.OutputPath));
+            }
+            return true;
+        }
+
+        private static string GetUniqueOutputPath(string outputPath, HashSet<string> taken)
+        {
+            if (!File.Exists(outputPath) && (taken == null || !taken.Contains(Path.GetFullPath(outputPath))))
+            {
+                return outputPath;
+            }
+            var dir = Path.GetDirectoryName(outputPath) ?? string.Empty;
+            var stem = Path.GetFileNameWithoutExtension(outputPath);
+            var ext = Path.GetExtension(outputPath);
+            var i = 1;
+            string candidate;
+            do
+            {
+                candidate = Path.Combine(dir, stem + $" ({i}){ext}");
+                i++;
+            }
+            while (File.Exists(candidate) || (taken != null && taken.Contains(Path.GetFullPath(candidate))));
+            return candidate;
+        }
+
         private async Task<int> RunFfmpegAsync(string args)
         {
             lock (_errorTailLock) _errorTail.Clear();
@@ -1069,8 +1235,12 @@ namespace AliHaFFMPEG
                 StartInfo = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
-                    // machine-readable progress on stdout; kept out of the user-visible command
-                    Arguments = args + " -progress pipe:1 -nostats",
+                    // -y: stdin is closed (-nostdin) so ffmpeg can never answer
+                    //     its own "file exists, overwrite?" prompt - the user
+                    //     already answered it in the pre-conversion dialog.
+                    // -progress pipe:1: machine-readable progress on stdout,
+                    //     kept out of the user-visible command line.
+                    Arguments = args + " -y -progress pipe:1 -nostats -nostdin",
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,
@@ -1098,6 +1268,7 @@ namespace AliHaFFMPEG
             catch (Exception ex)
             {
                 process = null;
+                try { proc.Dispose(); } catch { }
                 MessageBox.Show("Failed to start ffmpeg: " + ex.Message, "Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return -1;
@@ -1110,6 +1281,11 @@ namespace AliHaFFMPEG
 
             var exit = await completion.Task;
             process = null;
+            // The Process object holds an OS handle per conversion - dispose
+            // it here (the old code leaked one handle per queue item). The
+            // Exited handler only reads ExitCode, so disposing after the
+            // await is safe.
+            try { proc.Dispose(); } catch { }
             return exit;
         }
 
@@ -1117,7 +1293,22 @@ namespace AliHaFFMPEG
         {
             var proc = process;
             canceled = true;
-            if (proc == null || proc.HasExited)
+            if (proc == null)
+            {
+                return;
+            }
+            try
+            {
+                if (proc.HasExited)
+                {
+                    return;
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                return; // never started / already disposed
+            }
+            catch
             {
                 return;
             }
@@ -1132,6 +1323,7 @@ namespace AliHaFFMPEG
                     if (!proc.WaitForExit(5000))
                     {
                         try { proc.Kill(true); } catch { }
+                        try { proc.WaitForExit(3000); } catch { }
                     }
                 }
                 catch
@@ -1248,28 +1440,46 @@ namespace AliHaFFMPEG
         {
             double outSec, speed;
             double? total;
+            ConversionSettings current;
             lock (_progressLock)
             {
                 outSec = _lastOutputSeconds;
                 speed = _lastSpeed;
                 total = _totalDurationSeconds;
             }
+            try { current = BuildSettingsLenient(); } catch { current = null; }
+
+            // Progress counts the TRIMMED output (ffmpeg's out_time runs from
+            // 0 of the trimmed clip), not the full file - otherwise -ss 60 on
+            // a 120s file jumps to 50% instantly. Falls back to full duration
+            // when trims are unknown.
+            double effectiveTotal = total ?? 0;
+            if (total.HasValue && total.Value > 0 && current != null)
+            {
+                var start = current.TrimStartSeconds ?? 0;
+                var end = current.TrimEndSeconds ?? total.Value;
+                var span = end - start;
+                if (span > 0)
+                {
+                    effectiveTotal = span;
+                }
+            }
 
             var timeText = TimeSpan.FromSeconds(Math.Max(0, outSec)).ToString(@"hh\:mm\:ss");
-            if (total.HasValue && total.Value > 0)
+            if (effectiveTotal > 0)
             {
-                var totalText = TimeSpan.FromSeconds(total.Value).ToString(@"hh\:mm\:ss");
-                var percent = Math.Min(100.0, 100.0 * outSec / total.Value);
+                var totalText = TimeSpan.FromSeconds(effectiveTotal).ToString(@"hh\:mm\:ss");
+                var percent = Math.Min(100.0, 100.0 * outSec / effectiveTotal);
                 progressBar1.Value = (int)Math.Min(100, Math.Max(0, Math.Round(percent)));
                 var etaText = speed > 0.01
-                    ? TimeSpan.FromSeconds(Math.Max(0, (total.Value - outSec) / speed)).ToString(@"hh\:mm\:ss")
+                    ? TimeSpan.FromSeconds(Math.Max(0, (effectiveTotal - outSec) / speed)).ToString(@"hh\:mm\:ss")
                     : "--:--:--";
                 lblProgress.Text =
                     $"{percent:0}%  ({timeText} / {totalText})   speed: {speed:0.0#}x   ETA: {etaText}";
             }
             else
             {
-                lblProgress.Text = $"time= {timeText}" + (speed > 0 ? $"   speed: {speed:0.0#}x" : "");
+                lblProgress.Text = $"time= {timeText}" + (speed > 0 ? $"   speed: {speed:0.0#}x" : string.Empty);
             }
         }
 

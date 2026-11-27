@@ -1,0 +1,158 @@
+using System;
+using AliHaFFMPEG.Core;
+using Xunit;
+
+namespace AliHaFFMPEG.Core.Tests
+{
+    public class SecurityValidatorTests
+    {
+        [Theory]
+        [InlineData("-af loudnorm")]
+        [InlineData("-vf yadif")]
+        [InlineData("-vf scale=720:-2")]
+        [InlineData("-y")]
+        [InlineData("-n")]
+        [InlineData("-c:v av1_nvenc -cq 28")]                       // future/unknown encoder
+        [InlineData("-maxrate 5M -bufsize 10M")]                    // modern rate control
+        [InlineData("-x264-params keyint=48:min-keyint=24")]        // encoder-private params
+        [InlineData("-movflags +faststart")]                        // '+' flag syntax
+        [InlineData("-metadata title=Hello World")]                 // spaces inside a value
+        [InlineData("-filter_complex [0:v]scale=1280:-2[v]")]       // complex graph
+        [InlineData("-vf movie=overlay.png")]                       // file-loading filter: allowed by design
+        [InlineData("-vf subtitles=subs.srt")]
+        [InlineData("-vf hqdn3d")]                                  // a filter nobody knew about in 2024
+        [InlineData("-future_flag some=value,list:a,b")]
+        [InlineData("-ss 10 -t 30")]                                // real ffmpeg params, never forbidden
+        [InlineData("-i overlay.png -map 1:v")]                     // second input for advanced graphs
+        [InlineData("-an")]                                         // drop audio
+        [InlineData("$(calc)")]                                     // no shell -> inert text, ffmpeg errors
+        [InlineData("a;b")]                                         // no shell -> inert text
+        public void ExtraArgs_UnknownAndFutureFlags_AreAccepted(string extra)
+        {
+            Assert.Equal(extra, FfmpegArgValidator.SanitizeExtraArgs(extra));
+        }
+
+        [Theory]
+        [InlineData("-progress pipe:2")]             // would steal the app's progress pipe
+        [InlineData("-progress=pipe:2")]
+        public void ExtraArgs_OnlyTheProgressPipe_IsReserved(string extra)
+        {
+            Assert.Throws<ArgumentException>(() => FfmpegArgValidator.SanitizeExtraArgs(extra));
+        }
+
+        [Theory]
+        [InlineData("a\"b")]                  // quote breakout would let the rest
+        [InlineData("\"quoted\"")]            // of the builder's args be re-split
+        [InlineData("a\rb")]
+        [InlineData("a\nb")]
+        [InlineData("a\\b")]                  // backslash escapes the closing quote
+        [InlineData("-\u0001flag")]           // control character
+        public void ExtraArgs_ArgumentBreakouts_AreRejected(string extra)
+        {
+            Assert.Throws<ArgumentException>(() => FfmpegArgValidator.SanitizeExtraArgs(extra));
+        }
+
+        [Theory]
+        [InlineData("av1_nvenc")]
+        [InlineData("h264_videotoolbox")]
+        [InlineData("librav1e")]
+        [InlineData("copy")]
+        [InlineData("some_future_codec_2027")]
+        public void CodecNames_AnyFutureEncoderIsAccepted(string codec)
+        {
+            FfmpegArgValidator.RequireSafeCodecName("VideoCodec", codec);
+        }
+
+        [Fact]
+        public void CodecNames_StillRejectBreakouts()
+        {
+            Assert.Throws<ArgumentException>(
+                () => FfmpegArgValidator.RequireSafeCodecName("VideoCodec", "libx264 \" -i evil.mp4"));
+        }
+
+        [Fact]
+        public void Build_RejectsInjectionThroughPresetFields()
+        {
+            // A quote inside a preset-loaded field would let the rest of the
+            // builder's arguments be re-split, so it must never reach ffmpeg.
+            var quoted = new ConversionSettings { PixFormat = "yuv420p \" -i evil.mp4", VideoCodec = "libx264" };
+            Assert.Throws<ArgumentException>(() => CommandBuilder.Build(quoted, "in.mp4", "out.mkv"));
+
+            // Single-value options must not smuggle a second option in.
+            var spaced = new ConversionSettings { Tune = "grain -i evil.mp4", VideoCodec = "libx264" };
+            Assert.Throws<ArgumentException>(() => CommandBuilder.Build(spaced, "in.mp4", "out.mkv"));
+        }
+
+        [Fact]
+        public void Build_AcceptsFutureEncodersAndFlags()
+        {
+            var s = new ConversionSettings
+            {
+                VideoCodec = "av1_nvenc",
+                Crf = 28,
+                ExtraArgs = "-maxrate 8M -bufsize 16M -movflags +faststart",
+            };
+            var args = CommandBuilder.Build(s, "in.mp4", "out.mkv", 600);
+            Assert.Contains("-c:v av1_nvenc ", args);
+            Assert.Contains("-maxrate 8M -bufsize 16M -movflags +faststart ", args);
+        }
+
+        [Fact]
+        public void Build_RejectsInvertedTrimInsteadOfFabricatingClip()
+        {
+            var s = new ConversionSettings { TrimStartSeconds = 100, TrimEndSeconds = 50 };
+            Assert.Throws<ArgumentException>(() => CommandBuilder.Build(s, "in.mp4", "out.mkv", 600));
+        }
+
+        [Fact]
+        public void Build_RejectsTrimEndBeyondDuration()
+        {
+            var s = new ConversionSettings { TrimEndSeconds = 9999 };
+            Assert.Throws<ArgumentException>(() => CommandBuilder.Build(s, "in.mp4", "out.mkv", 600));
+        }
+
+        [Theory]
+        [InlineData("128k", 128)]
+        [InlineData("1.5M", 1500)]
+        [InlineData("192kbps", 192)]
+        [InlineData("128000", 128)]
+        public void BitrateParser_HandlesRealWorldSpellings(string text, double expectedKbps)
+        {
+            Assert.True(FfmpegArgValidator.TryParseBitrateKbps(text, out var kbps));
+            Assert.Equal(expectedKbps, kbps, 3);
+        }
+
+        [Fact]
+        public void TargetSize_UsesMegabitAudioBitrate()
+        {
+            var s = new ConversionSettings { TargetSizeMb = 25, AudioBitrate = "1.5M" };
+            // 25MB over 600s = 341.3kbps total - 1500kbps audio -> clamped to 64k floor,
+            // not the old (341-1)=340kbps nonsense from TakeWhile(digit).
+            Assert.Equal(64, CommandBuilder.ComputeTargetBitrate(s, 600));
+        }
+
+        [Theory]
+        [InlineData("1:2:3:4")]
+        [InlineData("1:99")]
+        [InlineData("-1:30")]
+        [InlineData("::")]
+        public void TimeParser_RejectsNonsenseSegments(string text)
+        {
+            Assert.Null(TimeParser.ParseTimeString(text));
+        }
+
+        [Theory]
+        [InlineData("v2.1.0", 2, 1, 0)]
+        [InlineData("V3.0", 3, 0, 0)]
+        public void VersionTags_NormalizePredictably(string tag, int major, int minor, int build)
+        {
+            Assert.Equal(new Version(major, minor, build), UpdateChecker.ParseVersionFromTag(tag));
+        }
+
+        [Fact]
+        public void VersionTags_RejectDoubleVPrefix()
+        {
+            Assert.Null(UpdateChecker.ParseVersionFromTag("vv2.0"));
+        }
+    }
+}

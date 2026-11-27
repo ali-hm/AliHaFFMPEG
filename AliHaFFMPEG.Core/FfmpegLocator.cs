@@ -21,13 +21,22 @@ namespace AliHaFFMPEG.Core
             {
                 try
                 {
-                    var candidate = Path.Combine(dir.Trim(), fileName);
+                    var cleaned = dir.Trim().Trim('"').Trim();
+                    if (string.IsNullOrEmpty(cleaned))
+                    {
+                        continue;
+                    }
+                    var candidate = Path.Combine(cleaned, fileName);
                     if (File.Exists(candidate))
                     {
                         return candidate;
                     }
                 }
                 catch (ArgumentException)
+                {
+                    // ignore malformed PATH entries
+                }
+                catch (NotSupportedException)
                 {
                     // ignore malformed PATH entries
                 }

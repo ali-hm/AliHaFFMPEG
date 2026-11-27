@@ -103,6 +103,8 @@ namespace AliHaFFMPEG.Core
                 throw new ArgumentNullException(nameof(s));
             }
 
+            Validate(s, totalDurationSeconds);
+
             var sb = new StringBuilder();
             var videoCodec = s.VideoCodec;
             var audioCodec = NormalizeAudioCodec(s.AudioCodec);
@@ -126,7 +128,7 @@ namespace AliHaFFMPEG.Core
             {
                 if (s.TrimStartSeconds.HasValue && totalDurationSeconds.HasValue)
                 {
-                    var duration = Math.Max(0.1, s.TrimEndSeconds.Value - s.TrimStartSeconds.Value);
+                    var duration = s.TrimEndSeconds.Value - s.TrimStartSeconds.Value;
                     sb.AppendFormat("-t {0} ", TimeParser.FormatSeconds(duration));
                 }
                 else
@@ -219,7 +221,7 @@ namespace AliHaFFMPEG.Core
 
             if (!string.IsNullOrEmpty(s.ExtraArgs))
             {
-                sb.Append(s.ExtraArgs.Trim()).Append(' ');
+                sb.Append(FfmpegArgValidator.SanitizeExtraArgs(s.ExtraArgs)).Append(' ');
             }
 
             if (!string.IsNullOrEmpty(outputPath))
@@ -319,6 +321,62 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
+        /// Fail-closed validation: unsafe values throw ArgumentException instead
+        /// of reaching the ffmpeg command line, and an empty/inverted trim
+        /// range is rejected instead of fabricating a 0.1s clip.
+        /// </summary>
+        public static void Validate(ConversionSettings s, double? totalDurationSeconds = null)
+        {
+            if (s == null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            FfmpegArgValidator.RequireSafeCodecName("VideoCodec", s.VideoCodec);
+            FfmpegArgValidator.RequireSafeCodecName("AudioCodec", NormalizeAudioCodec(s.AudioCodec));
+            FfmpegArgValidator.RequireSafeFlagValue("EncoderPreset", s.EncoderPreset);
+            FfmpegArgValidator.RequireSafeFlagValue("Tune", s.Tune);
+            FfmpegArgValidator.RequireSafeFlagValue("PixFormat", s.PixFormat);
+            FfmpegArgValidator.RequireSafeFlagValue("Profile", s.Profile);
+            FfmpegArgValidator.RequireSafeFlagValue("Level", s.Level);
+            FfmpegArgValidator.RequireSafeFlagValue("Subtitles", s.Subtitles);
+            FfmpegArgValidator.RequireSafeFlagValue("Format", s.Format);
+            FfmpegArgValidator.RequireSafeScaleHeight(s.ScaleHeight);
+            FfmpegArgValidator.RequireSafeFps(s.Fps);
+            FfmpegArgValidator.RequireSafeBitrate("VideoBitrate", s.VideoBitrate);
+            FfmpegArgValidator.RequireSafeBitrate("AudioBitrate", s.AudioBitrate);
+            if (!string.IsNullOrEmpty(s.ExtraArgs))
+            {
+                FfmpegArgValidator.SanitizeExtraArgs(s.ExtraArgs);
+            }
+
+            if (s.TrimStartSeconds.HasValue && s.TrimStartSeconds.Value < 0)
+            {
+                throw new ArgumentException("Trim start must be positive.");
+            }
+            if (s.TrimEndSeconds.HasValue && s.TrimEndSeconds.Value <= 0)
+            {
+                throw new ArgumentException("Trim end must be positive.");
+            }
+            if (s.TrimStartSeconds.HasValue && s.TrimEndSeconds.HasValue &&
+                s.TrimEndSeconds.Value <= s.TrimStartSeconds.Value)
+            {
+                throw new ArgumentException("Trim end must be after trim start - nothing would be converted.");
+            }
+            if (totalDurationSeconds.HasValue && totalDurationSeconds.Value > 0)
+            {
+                if (s.TrimStartSeconds.HasValue && s.TrimStartSeconds.Value >= totalDurationSeconds.Value)
+                {
+                    throw new ArgumentException("Trim start is beyond the end of the file.");
+                }
+                if (s.TrimEndSeconds.HasValue && s.TrimEndSeconds.Value > totalDurationSeconds.Value)
+                {
+                    throw new ArgumentException("Trim end is beyond the duration of the file.");
+                }
+            }
+        }
+
+        /// <summary>
         /// Video bitrate (kbps) that fits TargetSizeMb over totalDurationSeconds, minus the audio bitrate.
         /// Returns null when inputs are missing.
         /// </summary>
@@ -333,13 +391,10 @@ namespace AliHaFFMPEG.Core
             var totalKbps = s.TargetSizeMb.Value * 8192.0 / totalDurationSeconds.Value;
 
             var audioKbps = 128.0;
-            if (!string.IsNullOrEmpty(s.AudioBitrate))
+            if (!string.IsNullOrEmpty(s.AudioBitrate) &&
+                FfmpegArgValidator.TryParseBitrateKbps(s.AudioBitrate, out var parsed) && parsed > 0)
             {
-                var digits = new string(s.AudioBitrate.TakeWhile(char.IsDigit).ToArray());
-                if (double.TryParse(digits, out var parsed) && parsed > 0)
-                {
-                    audioKbps = parsed;
-                }
+                audioKbps = parsed;
             }
 
             return (int)Math.Max(64, Math.Round(totalKbps - audioKbps));

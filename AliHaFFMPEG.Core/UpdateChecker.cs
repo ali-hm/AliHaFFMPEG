@@ -16,6 +16,7 @@ namespace AliHaFFMPEG.Core
         public string AssetName { get; set; }
         public string AssetUrl { get; set; }
         public long AssetSize { get; set; }
+        public string ExpectedSha256 { get; set; }
     }
 
     /// <summary>Checks GitHub releases for a newer version (parsing is unit-tested; the HTTP call is not).</summary>
@@ -34,7 +35,7 @@ namespace AliHaFFMPEG.Core
             return "https://github.com/" + repository + "/releases";
         }
 
-        /// <summary>Accepts "v2.1.0", "2.1.0", "v2.1.0-beta.1".</summary>
+        /// <summary>Accepts "v2.1.0", "2.1.0", "v2.1.0-beta.1". Normalizes to 3+ parts.</summary>
         public static Version ParseVersionFromTag(string tag)
         {
             if (string.IsNullOrWhiteSpace(tag))
@@ -42,11 +43,24 @@ namespace AliHaFFMPEG.Core
                 return null;
             }
 
-            var cleaned = tag.Trim().TrimStart('v', 'V');
+            var cleaned = tag.Trim();
+            if (cleaned.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            {
+                cleaned = cleaned.Substring(1);
+            }
             var dash = cleaned.IndexOf('-');
             if (dash > 0)
             {
                 cleaned = cleaned.Substring(0, dash);
+            }
+
+            // "2.1" and "2.1.0" are the same release - pad so Version
+            // comparison never re-prompts for an installed update.
+            var parts = cleaned.Split('.');
+            while (parts.Length < 3)
+            {
+                cleaned += ".0";
+                parts = cleaned.Split('.');
             }
 
             return Version.TryParse(cleaned, out var version) ? version : null;
@@ -89,6 +103,7 @@ namespace AliHaFFMPEG.Core
                         info.AssetName = (string)asset["name"];
                         info.AssetUrl = (string)asset["browser_download_url"];
                         info.AssetSize = (long?)asset["size"] ?? 0;
+                        info.ExpectedSha256 = FindSha256ForAsset(root, info.AssetName);
                     }
                 }
 
@@ -98,6 +113,46 @@ namespace AliHaFFMPEG.Core
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// Best-effort SHA256 lookup: the release publishes SHA256SUMS.txt
+        /// (release workflow) and embeds the hash in the notes. Returns null
+        /// when no hash is published - the caller then refuses auto-install
+        /// but still offers the manual download page.
+        /// </summary>
+        public static string FindSha256ForAsset(JObject root, string assetName)
+        {
+            if (root == null || string.IsNullOrEmpty(assetName))
+            {
+                return null;
+            }
+            try
+            {
+                var notes = (string)root["body"];
+                if (!string.IsNullOrEmpty(notes))
+                {
+                    var match = System.Text.RegularExpressions.Regex.Match(
+                        notes, @"\b[0-9a-fA-F]{64}\b");
+                    if (match.Success)
+                    {
+                        return match.Value.ToLowerInvariant();
+                    }
+                }
+                var sumsAsset = (root["assets"] as JArray)?
+                    .FirstOrDefault(a => string.Equals((string)a["name"], "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
+                var sumsUrl = (string)sumsAsset?["browser_download_url"];
+                if (!string.IsNullOrEmpty(sumsUrl))
+                {
+                    // Marker only: the downloader fetches it lazily. Returned
+                    // as "url:<...>" so VerifyDownloadedFile knows to fetch.
+                    return "url:" + sumsUrl;
+                }
+            }
+            catch
+            {
+            }
+            return null;
         }
 
         private static bool IsPreferredAsset(JToken asset, string namePart, string extension)

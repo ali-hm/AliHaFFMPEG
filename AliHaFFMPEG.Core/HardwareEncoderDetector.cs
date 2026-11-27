@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Diagnostics;
 
 namespace AliHaFFMPEG.Core
 {
@@ -36,39 +35,9 @@ namespace AliHaFFMPEG.Core
 
         private static string RunProcessCapture(string fileName, string arguments, int timeoutMs)
         {
-            try
-            {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = fileName,
-                    Arguments = arguments,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                using (var p = Process.Start(psi))
-                {
-                    if (p == null)
-                    {
-                        return null;
-                    }
-
-                    var readTask = p.StandardOutput.ReadToEndAsync();
-                    if (!readTask.Wait(timeoutMs))
-                    {
-                        try { p.Kill(); } catch { }
-                        return null;
-                    }
-
-                    p.WaitForExit(2000);
-                    return readTask.Result;
-                }
-            }
-            catch
-            {
-                return null;
-            }
+            // Both pipes drained concurrently inside ProcessRunner - a chatty
+            // stderr can no longer deadlock the child.
+            return ProcessRunner.CaptureStdout(fileName, arguments, timeoutMs);
         }
     }
 }

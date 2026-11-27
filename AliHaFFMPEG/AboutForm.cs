@@ -191,14 +191,27 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            string target = null;
             try
             {
                 btnInstallUpdate.Enabled = false;
                 var progress = new Progress<int>(p => progressBar1.Value = Math.Min(100, Math.Max(0, p)));
-                var target = Path.Combine(_installDirectory, _update.AssetName);
+                var safeName = AppUpdater.SanitizeAssetName(_update.AssetName);
+                target = Path.Combine(_installDirectory, safeName);
 
-                lblStatus.Text = "Downloading " + _update.AssetName + "...";
-                await Downloader.DownloadFileAsync(_update.AssetUrl, target, progress).ConfigureAwait(true);
+                lblStatus.Text = "Resolving checksum...";
+                var resolved = await AppUpdater.ResolveSha256Async(_update, default(System.Threading.CancellationToken)).ConfigureAwait(true);
+                if (!string.IsNullOrEmpty(resolved) && !resolved.StartsWith("url:", StringComparison.OrdinalIgnoreCase))
+                {
+                    _update.ExpectedSha256 = resolved;
+                }
+
+                lblStatus.Text = "Downloading " + safeName + "...";
+                await Downloader.DownloadFileAsync(_update.AssetUrl, target, progress,
+                    default(System.Threading.CancellationToken), _update.AssetSize > 0 ? _update.AssetSize : (long?)null).ConfigureAwait(true);
+
+                lblStatus.Text = "Verifying checksum...";
+                AppUpdater.VerifyDownloadedFile(target, _update);
 
                 var script = AppUpdater.CreateApplyScript(target, _installDirectory, "AliHaFFMPEG.exe");
                 lblStatus.Text = "Installing - the app will close and restart automatically.";
@@ -215,6 +228,7 @@ namespace AliHaFFMPEG
             }
             catch (Exception ex)
             {
+                try { if (target != null && File.Exists(target)) { File.Delete(target); } } catch { }
                 lblStatus.Text = "Update failed: " + ex.Message;
                 btnInstallUpdate.Enabled = true;
             }
