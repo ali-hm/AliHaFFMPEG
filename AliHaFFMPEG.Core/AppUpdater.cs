@@ -79,7 +79,9 @@ namespace AliHaFFMPEG.Core
             ValidateBatchSafePath(installDirectory);
             ValidateBatchSafePath(exeName);
 
+            var normalizedInstallDir = installDirectory.TrimEnd('\\');
             var script = Path.Combine(Path.GetTempPath(), "aliha_update_" + Guid.NewGuid().ToString("N") + ".bat");
+            ValidateBatchSafePath(script);
             var exeFullPath = Path.Combine(installDirectory, exeName);
             ValidateBatchSafePath(exeFullPath);
 
@@ -109,7 +111,7 @@ namespace AliHaFFMPEG.Core
                           EscapePowerShellSingleQuote(downloadedFile) + "' -DestinationPath '" +
                           EscapePowerShellSingleQuote(extractDir) + "' -Force\"");
                 lines.Add("if errorlevel 1 goto :cleanup");
-                lines.Add("xcopy /E /Y /I \"" + extractDir + "\\*\" \"" + installDirectory + "\\\" > nul");
+                lines.Add("xcopy /E /Y /I \"" + extractDir + "\\*\" \"" + normalizedInstallDir + "\\\" > nul");
                 lines.Add("if not errorlevel 1 del /F /Q \"" + downloadedFile + "\" > nul");
                 lines.Add(":cleanup");
                 lines.Add("if exist \"" + extractDir + "\" rmdir /S /Q \"" + extractDir + "\" > nul");
@@ -177,7 +179,7 @@ namespace AliHaFFMPEG.Core
             var actual = ComputeSha256(path);
             if (!string.Equals(actual, expected.Trim(), StringComparison.OrdinalIgnoreCase))
             {
-                throw new IOException("Update checksum mismatch - the file may be corrupt or tampered with. Deleted for safety.");
+                throw new IOException("Update checksum mismatch - the file may be corrupt or tampered with.");
             }
         }
 
@@ -306,7 +308,9 @@ namespace AliHaFFMPEG.Core
             {
                 if (Directory.Exists(path))
                 {
-                    Process.Start("explorer.exe", "\"" + path + "\"");
+                    var psi = new ProcessStartInfo { FileName = "explorer.exe", UseShellExecute = false };
+                    psi.ArgumentList.Add(path);
+                    Process.Start(psi);
                 }
             }
             catch

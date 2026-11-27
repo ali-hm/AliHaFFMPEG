@@ -41,36 +41,44 @@ namespace AliHaFFMPEG.Core
             try
             {
                 using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
-                using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                 {
-                    response.EnsureSuccessStatusCode();
-                    var total = response.Content.Headers.ContentLength ?? expectedSize ?? 0;
-                    if (total > MaxDownloadBytes)
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
+                    using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
                     {
-                        throw new IOException("Download is larger than the 1 GB safety cap.");
-                    }
-
-                    using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-                    using (var destination = File.Create(tempFile))
-                    {
-                        var buffer = new byte[81920];
-                        long read = 0;
-                        int count;
-                        while ((count = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                        response.EnsureSuccessStatusCode();
+                        var finalUri = response.RequestMessage?.RequestUri;
+                        if (finalUri != null && finalUri.Scheme != Uri.UriSchemeHttps)
                         {
-                            if (read + count > MaxDownloadBytes)
+                            throw new IOException("Download redirected to a non-https URL: " + finalUri);
+                        }
+                        var total = response.Content.Headers.ContentLength ?? expectedSize ?? 0;
+                        if (total > MaxDownloadBytes)
+                        {
+                            throw new IOException("Download is larger than the 1 GB safety cap.");
+                        }
+
+                        using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+                        using (var destination = File.Create(tempFile))
+                        {
+                            var buffer = new byte[81920];
+                            long read = 0;
+                            int count;
+                            while ((count = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
                             {
-                                throw new IOException("Download exceeded the 1 GB safety cap.");
-                            }
-                            await destination.WriteAsync(buffer, 0, count, cancellationToken).ConfigureAwait(false);
-                            read += count;
-                            if (progress != null && total > 0)
-                            {
-                                progress.Report((int)Math.Min(100, read * 100 / total));
-                            }
-                            else if (progress != null && expectedSize.HasValue && expectedSize.Value > 0)
-                            {
-                                progress.Report((int)Math.Min(99, read * 100 / expectedSize.Value));
+                                if (read + count > MaxDownloadBytes)
+                                {
+                                    throw new IOException("Download exceeded the 1 GB safety cap.");
+                                }
+                                await destination.WriteAsync(buffer, 0, count, cancellationToken).ConfigureAwait(false);
+                                read += count;
+                                if (progress != null && total > 0)
+                                {
+                                    progress.Report((int)Math.Min(100, read * 100 / total));
+                                }
+                                else if (progress != null && expectedSize.HasValue && expectedSize.Value > 0)
+                                {
+                                    progress.Report((int)Math.Min(99, read * 100 / expectedSize.Value));
+                                }
                             }
                         }
                     }
@@ -418,7 +426,18 @@ namespace AliHaFFMPEG.Core
                     {
                         continue;
                     }
-                    File.Copy(file, Path.Combine(installDirectory, name), true);
+                    try
+                    {
+                        File.Copy(file, Path.Combine(installDirectory, name), true);
+                    }
+                    catch (IOException ex)
+                    {
+                        throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process and try again.", ex);
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process or check folder permissions.", ex);
+                    }
                     installedNames.Add(name);
 
                     if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
@@ -498,11 +517,16 @@ namespace AliHaFFMPEG.Core
                 {
                     fullRoot += Path.DirectorySeparatorChar;
                 }
+                const int maxArchiveEntries = 2000;
                 long totalBytesRead = 0;
                 var buffer = new byte[81920];
                 using (var stream = File.OpenRead(archivePath))
                 using (var archive = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read))
                 {
+                    if (archive.Entries.Count > maxArchiveEntries)
+                    {
+                        return "The downloaded archive contains too many entries and was rejected.";
+                    }
                     foreach (var entry in archive.Entries)
                     {
                         if (string.IsNullOrEmpty(entry.FullName))

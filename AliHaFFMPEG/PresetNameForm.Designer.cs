@@ -89,6 +89,7 @@ namespace AliHaFFMPEG
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "PresetNameForm";
+            this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Enter a Name for Preset";
             this.Load += new System.EventHandler(this.PresetNameForm_Load);
             this.ResumeLayout(false);

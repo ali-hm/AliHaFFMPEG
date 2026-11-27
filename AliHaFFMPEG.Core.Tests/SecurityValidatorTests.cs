@@ -58,6 +58,16 @@ namespace AliHaFFMPEG.Core.Tests
         {
             var tokens = FfmpegArgValidator.TokenizeExtraArgs(@"-metadata title=""My Video"" -vf subtitles=C:\subs\a.srt");
             Assert.Equal(new[] { "-metadata", "title=My Video", "-vf", @"subtitles=C:\subs\a.srt" }, tokens);
+
+            var escaped = FfmpegArgValidator.TokenizeExtraArgs(@"-metadata title=""Say \""Hi\""""");
+            Assert.Equal(new[] { "-metadata", "title=Say \"Hi\"" }, escaped);
+
+            var trailingSlash = FfmpegArgValidator.TokenizeExtraArgs(
+                @"-metadata ""dir=C:\My Dir\\"" -metadata title=""Say \""Hi\""""");
+            Assert.Equal(new[] { "-metadata", @"dir=C:\My Dir\", "-metadata", "title=Say \"Hi\"" }, trailingSlash);
+
+            var oddSlashes = FfmpegArgValidator.TokenizeExtraArgs(@"-metadata ""a=x\\\""y""");
+            Assert.Equal(new[] { "-metadata", @"a=x\""y" }, oddSlashes);
         }
 
         [Theory]

@@ -77,7 +77,7 @@ namespace AliHaFFMPEG.Core
             var args = new[]
             {
                 "-v", "error",
-                "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate:stream_disposition=attached_pic",
+                "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate,duration:stream_disposition=attached_pic",
                 "-of", "json",
                 inputFile
             };
@@ -117,8 +117,17 @@ namespace AliHaFFMPEG.Core
 
                 if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
                 {
+                    var hasAnyStream = false;
+                    double? maxStreamDuration = null;
                     foreach (var stream in streams.EnumerateArray())
                     {
+                        hasAnyStream = true;
+                        var streamDuration = GetPositiveDouble(stream, "duration");
+                        if (streamDuration.HasValue && (!maxStreamDuration.HasValue || streamDuration.Value > maxStreamDuration.Value))
+                        {
+                            maxStreamDuration = streamDuration.Value;
+                        }
+
                         var type = GetString(stream, "codec_type");
                         if (type == "video" && info.VideoCodec == null && !IsAttachedPic(stream))
                         {
@@ -144,6 +153,16 @@ namespace AliHaFFMPEG.Core
                         {
                             info.SubtitleCount++;
                         }
+                    }
+
+                    if (!info.DurationSeconds.HasValue && maxStreamDuration.HasValue)
+                    {
+                        info.DurationSeconds = maxStreamDuration;
+                    }
+
+                    if (hasAnyStream && info.AudioCodec == null)
+                    {
+                        info.AudioBitrateKbps = 0;
                     }
                 }
 

@@ -8,9 +8,9 @@ namespace AliHaFFMPEG.Core
     {
         /// <summary>
         /// Accepts "90", "1:30", "01:02:03", "01:02:03.5". Returns seconds, or null when
-        /// empty, malformed, or not positive.
+        /// empty, malformed, or out of range (pass allowZero: true for trim start).
         /// </summary>
-        public static double? ParseTimeString(string text)
+        public static double? ParseTimeString(string text, bool allowZero = false)
         {
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -71,12 +71,24 @@ namespace AliHaFFMPEG.Core
                 return null;
             }
 
-            return value > 0 && double.IsFinite(value) ? value : (double?)null;
+            var valid = allowZero ? value >= 0 : value > 0;
+            return valid && double.IsFinite(value) ? value : (double?)null;
         }
 
         public static string FormatSeconds(double seconds)
         {
             return seconds.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Formats seconds as HH:mm:ss without wrapping past 24 hours.</summary>
+        public static string FormatDuration(double seconds)
+        {
+            var clamped = double.IsFinite(seconds) && seconds > 0 ? seconds : 0;
+            var totalSeconds = (long)Math.Floor(clamped);
+            var hours = totalSeconds / 3600;
+            var minutes = (totalSeconds % 3600) / 60;
+            var secs = totalSeconds % 60;
+            return string.Create(CultureInfo.InvariantCulture, $"{hours:00}:{minutes:00}:{secs:00}");
         }
     }
 }

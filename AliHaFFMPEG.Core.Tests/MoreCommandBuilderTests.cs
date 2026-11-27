@@ -78,6 +78,16 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void Gif_MergesExtraVfBeforePaletteGraph()
+        {
+            var s = new ConversionSettings { Format = "gif", ScaleHeight = "360", ExtraArgs = "-vf hflip" };
+            var list = CommandBuilder.BuildArguments(s, "in.mp4", "out.gif");
+            Assert.Equal(1, list.Count(a => a == "-vf"));
+            var vf = list[list.IndexOf("-vf") + 1];
+            Assert.StartsWith("hflip,fps=10,scale=-2:360:flags=lanczos", vf);
+        }
+
+        [Fact]
         public void TrimStartAndEnd_UsesFastSeekAndDuration()
         {
             var s = new ConversionSettings { TrimStartSeconds = 90, TrimEndSeconds = 510 };
@@ -123,6 +133,7 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Contains("1", p1);
             Assert.Contains("-passlogfile", p1);
             Assert.Contains("-an", p1);
+            Assert.Contains("-sn", p1);
             Assert.Contains("null", p1);
             Assert.DoesNotContain("out.mp4", p1);
 
@@ -150,11 +161,20 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void TrimStartZero_OmitsSeekAndUsesToForEnd()
+        {
+            var s = new ConversionSettings { TrimStartSeconds = 0, TrimEndSeconds = 30 };
+            var args = CommandBuilder.Build(s, "in.mp4", "out.mkv");
+            Assert.DoesNotContain("-ss", args);
+            Assert.Contains("-i \"in.mp4\" -to 30 ", args);
+        }
+
+        [Fact]
         public void ExtraArgs_AppendedBeforeOutput()
         {
             var s = new ConversionSettings { ExtraArgs = "-af loudnorm" };
             var args = CommandBuilder.Build(s, "in.mp4", "out.mkv");
-            Assert.Equal("-i \"in.mp4\" -map 0 -map -0:s? -af loudnorm \"out.mkv\"", args);
+            Assert.Equal("-i \"in.mp4\" -map 0:V? -map 0:a? -af loudnorm \"out.mkv\"", args);
         }
     }
 }

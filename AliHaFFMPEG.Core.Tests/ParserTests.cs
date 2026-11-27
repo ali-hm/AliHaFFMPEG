@@ -31,6 +31,14 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void OutTime_ParsesOver24Hours()
+        {
+            var p = ProgressParser.Parse("out_time=25:01:01.500000");
+            Assert.True(p.Updated);
+            Assert.Equal(90061.5, p.OutputSeconds.Value, 3);
+        }
+
+        [Fact]
         public void Speed_ParsesMultiplier()
         {
             var p = ProgressParser.Parse("speed=2.4x");
@@ -82,6 +90,23 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal("1.5", TimeParser.FormatSeconds(1.5));
             Assert.Equal("90", TimeParser.FormatSeconds(90.0));
         }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("0:00")]
+        [InlineData("00:00:00")]
+        public void ZeroInput_AllowedOnlyWhenAllowZeroIsTrue(string input)
+        {
+            Assert.Null(TimeParser.ParseTimeString(input));
+            Assert.Equal(0.0, TimeParser.ParseTimeString(input, allowZero: true).Value, 6);
+        }
+
+        [Fact]
+        public void FormatDuration_HandlesOver24Hours()
+        {
+            Assert.Equal("00:00:00", TimeParser.FormatDuration(-5));
+            Assert.Equal("25:01:01", TimeParser.FormatDuration(90061.9));
+        }
     }
 
     public class MediaInfoReaderTests
@@ -128,6 +153,22 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal("mp3", info.AudioCodec);
             Assert.Equal(320.0, info.AudioBitrateKbps.Value, 3);
             Assert.Equal(2, info.SubtitleCount);
+        }
+
+        [Fact]
+        public void Json_FallsBackToStreamDuration_AndZeroAudioForSilentVideo()
+        {
+            var json = @"{
+  ""streams"": [
+    { ""codec_type"": ""video"", ""codec_name"": ""vp9"", ""width"": 1280, ""height"": 720, ""duration"": ""45.5"" }
+  ],
+  ""format"": { ""duration"": ""N/A"" }
+}";
+            var info = MediaInfoReader.ParseMediaInfoJson(json);
+            Assert.NotNull(info);
+            Assert.Equal(45.5, info.DurationSeconds.Value, 3);
+            Assert.Null(info.AudioCodec);
+            Assert.Equal(0.0, info.AudioBitrateKbps.Value, 3);
         }
 
         [Fact]

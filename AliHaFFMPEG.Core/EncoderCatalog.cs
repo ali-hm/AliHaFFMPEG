@@ -182,6 +182,7 @@ namespace AliHaFFMPEG.Core
                 {
                     "-hide_banner", "-loglevel", "error",
                     "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
+                    "-pix_fmt", "nv12",
                     "-frames:v", "1",
                     "-c:v", encoder,
                     "-f", "null", "-"

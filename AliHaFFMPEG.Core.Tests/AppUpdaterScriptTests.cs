@@ -90,6 +90,22 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void ApplyScript_DoesNotDoubleTrailingBackslashOnInstallDir()
+        {
+            var script = AppUpdater.CreateApplyScript(@"C:\temp\AliHaFFMPEG-win-x64.zip", @"C:\app\", "AliHaFFMPEG.exe");
+            try
+            {
+                var content = File.ReadAllText(script);
+                Assert.Contains("\"C:\\app\\\"", content);
+                Assert.DoesNotContain("\"C:\\app\\\\\"", content);
+            }
+            finally
+            {
+                try { File.Delete(script); } catch { }
+            }
+        }
+
+        [Fact]
         public void ParseSha256Sums_HandlesPrefixesAsterisksAndSpaces()
         {
             var hash = new string('a', 64);

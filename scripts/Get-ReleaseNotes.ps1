@@ -21,7 +21,7 @@ $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 
 function Get-PreviousVersionTag([string]$currentTag)
 {
-    $tags = @(git -C $root tag --list 'v[0-9]*' --sort=-v:refname 2>$null)
+    $tags = @(git -C $root tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname 2>$null)
     foreach ($t in $tags)
     {
         $t = "$t".Trim()

@@ -86,7 +86,35 @@ namespace AliHaFFMPEG.Core
                 var ch = extraArgs[i];
                 if (quote != '\0')
                 {
-                    if (ch == quote)
+                    if (quote == '"' && ch == '\\')
+                    {
+                        var slashes = 0;
+                        while (i + slashes < extraArgs.Length && extraArgs[i + slashes] == '\\')
+                        {
+                            slashes++;
+                        }
+
+                        var after = i + slashes;
+                        if (after < extraArgs.Length && extraArgs[after] == '"')
+                        {
+                            current.Append('\\', slashes / 2);
+                            if (slashes % 2 == 1)
+                            {
+                                current.Append('"');
+                            }
+                            else
+                            {
+                                quote = '\0';
+                            }
+                            i = after;
+                        }
+                        else
+                        {
+                            current.Append('\\', slashes);
+                            i = after - 1;
+                        }
+                    }
+                    else if (ch == quote)
                     {
                         quote = '\0';
                     }

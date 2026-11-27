@@ -62,7 +62,7 @@ namespace AliHaFFMPEG.Core
             }.Contains(codec, StringComparer.OrdinalIgnoreCase);
         }
 
-        /// <summary>-preset is understood by x264/x265 and the NVENC/QSV wrappers, not by vpx/amf/mpeg.</summary>
+        /// <summary>-preset is understood by x264/x265, SVT-AV1, and NVENC/QSV, not by vpx/amf/mpeg.</summary>
         public static bool SupportsEncoderPreset(string codec)
         {
             if (string.IsNullOrEmpty(codec))
@@ -72,8 +72,67 @@ namespace AliHaFFMPEG.Core
 
             return codec.Equals("libx264", StringComparison.OrdinalIgnoreCase) ||
                    codec.Equals("libx265", StringComparison.OrdinalIgnoreCase) ||
+                   codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
                    codec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase) ||
                    codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Maps UI x264 speed names onto values accepted by NVENC, QSV, and SVT-AV1.</summary>
+        public static string NormalizeEncoderPreset(string codec, string preset)
+        {
+            if (string.IsNullOrEmpty(codec) || string.IsNullOrEmpty(preset))
+            {
+                return preset;
+            }
+
+            if (codec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (preset.ToLowerInvariant())
+                {
+                    case "ultrafast": return "p1";
+                    case "superfast":
+                    case "veryfast": return "p2";
+                    case "faster":
+                    case "fast": return "p3";
+                    case "medium": return "p4";
+                    case "slow": return "p5";
+                    case "slower": return "p6";
+                    case "veryslow":
+                    case "placebo": return "p7";
+                    default: return preset;
+                }
+            }
+
+            if (codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (preset.ToLowerInvariant())
+                {
+                    case "ultrafast":
+                    case "superfast": return "veryfast";
+                    case "placebo": return "veryslow";
+                    default: return preset;
+                }
+            }
+
+            if (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase))
+            {
+                switch (preset.ToLowerInvariant())
+                {
+                    case "ultrafast": return "9";
+                    case "superfast":
+                    case "veryfast": return "8";
+                    case "faster":
+                    case "fast": return "7";
+                    case "medium": return "6";
+                    case "slow": return "5";
+                    case "slower": return "4";
+                    case "veryslow": return "3";
+                    case "placebo": return "2";
+                    default: return preset;
+                }
+            }
+
+            return preset;
         }
 
         /// <summary>-tune only exists for the x264/x265 encoders.</summary>
@@ -82,6 +141,60 @@ namespace AliHaFFMPEG.Core
             return codec != null &&
                    (codec.Equals("libx264", StringComparison.OrdinalIgnoreCase) ||
                     codec.Equals("libx265", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Checks whether a specific -tune value is accepted by the encoder (libx265 rejects film/stillimage).</summary>
+        public static bool SupportsTune(string codec, string tune)
+        {
+            if (!SupportsTune(codec) || string.IsNullOrEmpty(tune))
+            {
+                return false;
+            }
+
+            if (codec.Equals("libx265", StringComparison.OrdinalIgnoreCase))
+            {
+                return new[] { "psnr", "ssim", "grain", "zerolatency", "fastdecode", "animation" }
+                    .Contains(tune, StringComparer.OrdinalIgnoreCase);
+            }
+
+            return true;
+        }
+
+        /// <summary>Maps software pixel formats onto native hardware formats (nv12 / p010le) so GPU encoders do not fail.</summary>
+        public static string NormalizePixelFormat(string codec, string pixFormat)
+        {
+            if (string.IsNullOrEmpty(codec) || string.IsNullOrEmpty(pixFormat))
+            {
+                return pixFormat;
+            }
+
+            if (codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
+            {
+                if (pixFormat.Equals("yuv420p", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "nv12";
+                }
+                if (pixFormat.Equals("yuv420p10le", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "p010le";
+                }
+            }
+            else if ((codec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                      codec.EndsWith("_amf", StringComparison.OrdinalIgnoreCase)) &&
+                     pixFormat.Equals("yuv420p10le", StringComparison.OrdinalIgnoreCase))
+            {
+                return "p010le";
+            }
+
+            return pixFormat;
+        }
+
+        public static bool IsHevcCodec(string codec)
+        {
+            return codec != null && new[]
+            {
+                "libx265", "hevc_nvenc", "hevc_qsv", "hevc_amf"
+            }.Contains(codec, StringComparer.OrdinalIgnoreCase);
         }
 
         /// <summary>Encoders that support 2-pass target-bitrate encoding cleanly.</summary>
@@ -173,11 +286,15 @@ namespace AliHaFFMPEG.Core
             var extraTokens = FfmpegArgValidator.TokenizeExtraArgs(s.ExtraArgs);
             var hasExtraMovflags = extraTokens.Any(t => string.Equals(t, "-movflags", StringComparison.OrdinalIgnoreCase));
             var hasExtraNoAudio = extraTokens.Any(t => string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase));
+            var hasExtraVideoTag = extraTokens.Any(t =>
+                string.Equals(t, "-tag:v", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "-vtag", StringComparison.OrdinalIgnoreCase));
 
-            // If both ScaleHeight and an ExtraArgs -vf/-filter:v exist, merge into one -vf chain
+            // Merge user -vf/-filter:v into the builder's -vf chain (scale or GIF palette)
             // because ffmpeg silently drops earlier -vf flags when multiple are specified.
             var extraVideoFilters = new List<string>();
-            if (!isAudioOnly && !isGif && !isCopyVideo && !string.IsNullOrEmpty(s.ScaleHeight))
+            var builderOwnsVf = !isAudioOnly && (isGif || (!isCopyVideo && !string.IsNullOrEmpty(s.ScaleHeight)));
+            if (builderOwnsVf)
             {
                 var remaining = new List<string>(extraTokens.Count);
                 for (var i = 0; i < extraTokens.Count; i++)
@@ -186,7 +303,10 @@ namespace AliHaFFMPEG.Core
                          string.Equals(extraTokens[i], "-filter:v", StringComparison.OrdinalIgnoreCase)) &&
                         i + 1 < extraTokens.Count)
                     {
-                        extraVideoFilters.Add(extraTokens[i + 1]);
+                        if (!string.IsNullOrWhiteSpace(extraTokens[i + 1]))
+                        {
+                            extraVideoFilters.Add(extraTokens[i + 1]);
+                        }
                         i++;
                     }
                     else
@@ -197,8 +317,9 @@ namespace AliHaFFMPEG.Core
                 extraTokens = remaining;
             }
 
-            // trim: -ss before -i for fast seek; start+end always uses -t (duration) because input -ss resets timestamps to 0
-            if (s.TrimStartSeconds.HasValue)
+            // trim: -ss before -i for fast seek; start+end uses -t because input -ss resets timestamps to 0
+            var hasPositiveTrimStart = s.TrimStartSeconds.HasValue && s.TrimStartSeconds.Value > 0;
+            if (hasPositiveTrimStart)
             {
                 args.Add("-ss");
                 args.Add(TimeParser.FormatSeconds(s.TrimStartSeconds.Value));
@@ -212,7 +333,7 @@ namespace AliHaFFMPEG.Core
 
             if (s.TrimEndSeconds.HasValue)
             {
-                if (s.TrimStartSeconds.HasValue)
+                if (hasPositiveTrimStart)
                 {
                     var duration = s.TrimEndSeconds.Value - s.TrimStartSeconds.Value;
                     args.Add("-t");
@@ -228,10 +349,13 @@ namespace AliHaFFMPEG.Core
             var keepSubtitles = !isAudioOnly && !isGif && !string.IsNullOrEmpty(s.Subtitles) &&
                                 !string.Equals(s.Subtitles, "drop", StringComparison.OrdinalIgnoreCase);
 
+            // Use 0:V? (excludes attached_pic cover art) and 0:a? so MKV font attachments
+            // and camera data tracks never break MP4/MOV muxing. Audio-only formats take 0:a:0
+            // because mp3/wav/flac/aac muxers reject multiple audio streams.
             if (isAudioOnly)
             {
                 args.Add("-map");
-                args.Add("0:a");
+                args.Add("0:a:0");
                 args.Add("-vn");
             }
             else if (isGif)
@@ -239,17 +363,17 @@ namespace AliHaFFMPEG.Core
                 args.Add("-map");
                 args.Add("0:v:0");
             }
-            else if (keepSubtitles)
-            {
-                args.Add("-map");
-                args.Add("0");
-            }
             else
             {
                 args.Add("-map");
-                args.Add("0");
+                args.Add("0:V?");
                 args.Add("-map");
-                args.Add("-0:s?");
+                args.Add("0:a?");
+                if (keepSubtitles)
+                {
+                    args.Add("-map");
+                    args.Add("0:s?");
+                }
             }
 
             if (!isAudioOnly && !isGif)
@@ -267,10 +391,10 @@ namespace AliHaFFMPEG.Core
                     if (!string.IsNullOrEmpty(s.EncoderPreset) && SupportsEncoderPreset(videoCodec))
                     {
                         args.Add("-preset");
-                        args.Add(s.EncoderPreset);
+                        args.Add(NormalizeEncoderPreset(videoCodec, s.EncoderPreset));
                     }
 
-                    if (!string.IsNullOrEmpty(s.Tune) && SupportsTune(videoCodec))
+                    if (!string.IsNullOrEmpty(s.Tune) && SupportsTune(videoCodec, s.Tune))
                     {
                         args.Add("-tune");
                         args.Add(s.Tune);
@@ -279,7 +403,16 @@ namespace AliHaFFMPEG.Core
                     if (!string.IsNullOrEmpty(s.PixFormat))
                     {
                         args.Add("-pix_fmt");
-                        args.Add(s.PixFormat);
+                        args.Add(NormalizePixelFormat(videoCodec, s.PixFormat));
+                    }
+
+                    // Tag HEVC in MP4/MOV as hvc1 so Apple/QuickTime/Safari/TVs play it.
+                    if (!hasExtraVideoTag && IsHevcCodec(videoCodec) &&
+                        (string.Equals(format, "mp4", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(format, "mov", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        args.Add("-tag:v");
+                        args.Add("hvc1");
                     }
                 }
 
@@ -316,8 +449,9 @@ namespace AliHaFFMPEG.Core
             if (isGif)
             {
                 var scaleHeight = string.IsNullOrEmpty(s.ScaleHeight) ? "480" : s.ScaleHeight.Trim();
+                var prefix = extraVideoFilters.Count > 0 ? string.Join(",", extraVideoFilters) + "," : string.Empty;
                 args.Add("-vf");
-                args.Add($"fps=10,scale=-2:{scaleHeight}:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
+                args.Add($"{prefix}fps=10,scale=-2:{scaleHeight}:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
                 args.Add("-an");
                 args.Add("-loop");
                 args.Add("0");
@@ -337,6 +471,7 @@ namespace AliHaFFMPEG.Core
             if (pass == 1)
             {
                 args.Add("-an");
+                args.Add("-sn");
                 if (extraTokens.Count > 0)
                 {
                     args.AddRange(extraTokens);
@@ -435,12 +570,55 @@ namespace AliHaFFMPEG.Core
                 return arg;
             }
 
-            return "\"" + arg.Replace("\"", "\\\"") + "\"";
+            // Windows CommandLineToArgvW rule: double backslashes before '"' or closing '"'.
+            var sb = new StringBuilder(arg.Length + 4);
+            sb.Append('"');
+            var backslashes = 0;
+            foreach (var ch in arg)
+            {
+                if (ch == '\\')
+                {
+                    backslashes++;
+                }
+                else if (ch == '"')
+                {
+                    sb.Append('\\', backslashes * 2 + 1);
+                    sb.Append('"');
+                    backslashes = 0;
+                }
+                else
+                {
+                    if (backslashes > 0)
+                    {
+                        sb.Append('\\', backslashes);
+                        backslashes = 0;
+                    }
+                    sb.Append(ch);
+                }
+            }
+            if (backslashes > 0)
+            {
+                sb.Append('\\', backslashes * 2);
+            }
+            sb.Append('"');
+            return sb.ToString();
+        }
+
+        /// <summary>Lossless/profile encoders (ffv1, prores) ignore CRF, bitrate, and target-size modes.</summary>
+        public static bool IgnoresQualitySettings(string codec)
+        {
+            return string.Equals(codec, "ffv1", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(codec, "prores", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void AppendQuality(List<string> args, ConversionSettings s, double? totalDurationSeconds,
             double? sourceAudioKbps)
         {
+            if (IgnoresQualitySettings(s.VideoCodec))
+            {
+                return;
+            }
+
             switch (s.QualityMode)
             {
                 case QualityMode.Bitrate:
@@ -491,17 +669,14 @@ namespace AliHaFFMPEG.Core
                 return;
             }
 
-            if (string.Equals(codec, "ffv1", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(codec, "prores", StringComparison.OrdinalIgnoreCase))
-            {
-                // lossless / profile-based encoders do not take -crf
-                return;
-            }
-
             if (SupportsCrf(codec))
             {
+                // VP8 (libvpx) requires CQ level >= 4; 0..3 fails encoder open.
+                var effectiveCrf = string.Equals(codec, "libvpx", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Max(4, crf)
+                    : crf;
                 args.Add("-crf");
-                args.Add(crf.ToString());
+                args.Add(effectiveCrf.ToString());
                 if (NeedsZeroBitrateForCrf(codec))
                 {
                     args.Add("-b:v");
@@ -514,24 +689,31 @@ namespace AliHaFFMPEG.Core
         {
             if (videoCodec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
             {
+                // -b:v 0 unlocks true constant quality; without it NVENC caps at ffmpeg's default 2 Mbps.
                 args.Add("-rc");
                 args.Add("vbr");
                 args.Add("-cq");
                 args.Add(crf.ToString());
+                args.Add("-b:v");
+                args.Add("0");
             }
             else if (videoCodec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
             {
                 args.Add("-global_quality");
-                args.Add(crf.ToString());
+                args.Add(Math.Max(1, crf).ToString());
             }
             else if (videoCodec.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
             {
+                // av1_amf uses AV1's 0..255 qindex range instead of H.264/HEVC's 0..51 QP range.
+                var qp = string.Equals(videoCodec, "av1_amf", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Min(255, crf * 5)
+                    : crf;
                 args.Add("-rc");
                 args.Add("cqp");
                 args.Add("-qp_i");
-                args.Add(crf.ToString());
+                args.Add(qp.ToString());
                 args.Add("-qp_p");
-                args.Add(crf.ToString());
+                args.Add(qp.ToString());
             }
             else
             {
@@ -563,7 +745,10 @@ namespace AliHaFFMPEG.Core
             FfmpegArgValidator.RequireSafeFlagValue("Format", s.Format);
             FfmpegArgValidator.RequireSafeScaleHeight(s.ScaleHeight);
             FfmpegArgValidator.RequireSafeFps(s.Fps);
-            FfmpegArgValidator.RequireSafeBitrate("VideoBitrate", s.VideoBitrate);
+            if (!IgnoresQualitySettings(s.VideoCodec) && s.QualityMode == QualityMode.Bitrate)
+            {
+                FfmpegArgValidator.RequireSafeBitrate("VideoBitrate", s.VideoBitrate);
+            }
             FfmpegArgValidator.RequireSafeBitrate("AudioBitrate", s.AudioBitrate);
             if (!string.IsNullOrEmpty(s.ExtraArgs))
             {

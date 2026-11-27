@@ -18,6 +18,7 @@ namespace AliHaFFMPEG
 
         private UpdateInfo _update;
         private bool _busy;
+        private bool _checkingUpdate;
 
         public AboutForm(string ffmpegPath, string installDirectory, string repository, Action onToolsChanged = null)
         {
@@ -25,9 +26,9 @@ namespace AliHaFFMPEG
             AppIcon.Apply(this);
 
             _installDirectory = installDirectory;
-            _repository = string.IsNullOrWhiteSpace(repository)
-                ? UpdateChecker.DefaultRepository
-                : repository.Trim();
+            _repository = UpdateChecker.IsValidRepository(repository)
+                ? repository.Trim()
+                : UpdateChecker.DefaultRepository;
             _onToolsChanged = onToolsChanged;
 
             lblFfmpeg.TextChanged += OnStackedTextChanged;
@@ -169,6 +170,11 @@ namespace AliHaFFMPEG
 
         private async Task CheckForUpdatesAsync(bool silent)
         {
+            if (_checkingUpdate)
+            {
+                return;
+            }
+            _checkingUpdate = true;
             try
             {
                 if (!silent && !IsDisposed)
@@ -184,9 +190,12 @@ namespace AliHaFFMPEG
 
                 if (info == null)
                 {
-                    lblStatus.Text = silent
-                        ? "Up to date (checked silently)."
-                        : "You are running the newest version.";
+                    if (!silent || !_busy)
+                    {
+                        lblStatus.Text = silent
+                            ? "Up to date (checked silently)."
+                            : "You are running the newest version.";
+                    }
                     _update = null;
                     btnInstallUpdate.Enabled = false;
                     return;
@@ -196,11 +205,14 @@ namespace AliHaFFMPEG
                 var hasAsset = !string.IsNullOrEmpty(info.AssetUrl);
                 btnInstallUpdate.Enabled = !_busy && hasAsset;
                 btnInstallUpdate.Text = "Install " + (info.TagName ?? info.Version.ToString());
-                lblStatus.Text = "Update available: " + (info.ReleaseName ?? info.TagName) +
-                                 (string.IsNullOrEmpty(info.AssetName) || !hasAsset
-                                     ? "  (no downloadable asset in the release)"
-                                     : "  (" + info.AssetName + ")");
-                StackAboutContent();
+                if (!silent || !_busy)
+                {
+                    lblStatus.Text = "Update available: " + (info.ReleaseName ?? info.TagName) +
+                                     (string.IsNullOrEmpty(info.AssetName) || !hasAsset
+                                         ? "  (no downloadable asset in the release)"
+                                         : "  (" + info.AssetName + ")");
+                    StackAboutContent();
+                }
             }
             catch (OperationCanceledException)
             {
@@ -211,11 +223,18 @@ namespace AliHaFFMPEG
                 {
                     return;
                 }
-                lblStatus.Text = silent
-                    ? "Update check failed (offline, or the repository is not published yet)."
-                    : "Update check failed: " + ex.Message;
-                StackAboutContent();
+                if (!silent || !_busy)
+                {
+                    lblStatus.Text = silent
+                        ? "Update check failed (offline, or the repository is not published yet)."
+                        : "Update check failed: " + ex.Message;
+                    StackAboutContent();
+                }
                 btnInstallUpdate.Enabled = false;
+            }
+            finally
+            {
+                _checkingUpdate = false;
             }
         }
 
@@ -294,6 +313,7 @@ namespace AliHaFFMPEG
                 }
                 else
                 {
+                    try { if (File.Exists(target)) { File.Delete(target); } } catch { }
                     lblStatus.Text = "Could not start the updater: " + error;
                     AppUpdater.OpenFolder(_installDirectory);
                 }
@@ -325,6 +345,12 @@ namespace AliHaFFMPEG
         {
             if (_busy)
             {
+                return;
+            }
+            if (!AppUpdater.CanWriteToInstallDirectory(_installDirectory))
+            {
+                lblStatus.Text = "Cannot write to " + _installDirectory +
+                                 " - run from a writable folder or install ffmpeg manually.";
                 return;
             }
             if (MessageBox.Show(
@@ -399,8 +425,10 @@ namespace AliHaFFMPEG
 
         private void btnOpenDataFolder_Click(object sender, EventArgs e)
         {
-            AppUpdater.OpenFolder(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AliHaFFMPEG"));
+            var dataDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AliHaFFMPEG");
+            try { Directory.CreateDirectory(dataDir); } catch { }
+            AppUpdater.OpenFolder(dataDir);
         }
 
         private void lnkGithub_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)

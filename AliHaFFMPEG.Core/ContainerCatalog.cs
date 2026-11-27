@@ -45,9 +45,9 @@ namespace AliHaFFMPEG.Core
         public static readonly string[] InputExtensions =
         {
             ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".wmv", ".flv", ".webm", ".ts", ".mts", ".m2ts",
-            ".mpg", ".mpeg", ".vob", ".3gp", ".3g2", ".ogv", ".asf", ".rm", ".rmvb", ".divx", ".f4v",
-            ".m2v", ".dv", ".y4m", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".oga", ".m4a", ".wma",
-            ".opus", ".aiff", ".aif", ".ape", ".wv", ".amr", ".mka", ".ac3", ".dts", ".mp2", ".ra"
+            ".mpg", ".mpeg", ".vob", ".3gp", ".3g2", ".ogv", ".ogm", ".asf", ".rm", ".rmvb", ".divx", ".f4v",
+            ".m2v", ".dv", ".y4m", ".mxf", ".mp3", ".wav", ".aac", ".flac", ".ogg", ".oga", ".m4a", ".m4b",
+            ".wma", ".opus", ".aiff", ".aif", ".caf", ".ape", ".wv", ".amr", ".mka", ".ac3", ".dts", ".mp2", ".ra"
         };
 
         public static bool IsInputMediaFile(string path)

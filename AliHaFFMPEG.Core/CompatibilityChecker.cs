@@ -48,6 +48,26 @@ namespace AliHaFFMPEG.Core
                 warnings.Add("Video stream copy cannot resize or change frame rate - Scale/FPS settings are ignored.");
             }
 
+            if (hasVideo && !string.IsNullOrEmpty(settings.Tune) &&
+                CommandBuilder.SupportsTune(video) && !CommandBuilder.SupportsTune(video, settings.Tune))
+            {
+                warnings.Add($"'{video}' does not support tune '{settings.Tune}' (x264 only) - it will be omitted.");
+            }
+
+            if (hasVideo && !CommandBuilder.IgnoresQualitySettings(video) &&
+                (info == null || (!info.AudioOnly && !info.ImageOnly)))
+            {
+                if (settings.QualityMode == QualityMode.Bitrate && string.IsNullOrWhiteSpace(settings.VideoBitrate))
+                {
+                    warnings.Add("Video Bitrate mode is selected, but no bitrate is set (ffmpeg will use its low default).");
+                }
+                else if (settings.QualityMode == QualityMode.TargetSizeMb &&
+                         (!settings.TargetSizeMb.HasValue || settings.TargetSizeMb.Value <= 0))
+                {
+                    warnings.Add("Target Size mode is selected, but no size in MB is set.");
+                }
+            }
+
             if (container == "webm")
             {
                 if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf"))

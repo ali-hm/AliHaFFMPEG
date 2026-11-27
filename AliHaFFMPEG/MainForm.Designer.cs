@@ -745,9 +745,11 @@ namespace AliHaFFMPEG
             lstQueue.Location = new System.Drawing.Point(16, 102);
             lstQueue.MultiSelect = true;
             lstQueue.Name = "lstQueue";
+            lstQueue.ShowItemToolTips = true;
             lstQueue.Size = new System.Drawing.Size(932, 200);
             lstQueue.TabIndex = 56;
             lstQueue.View = System.Windows.Forms.View.Details;
+            lstQueue.KeyDown += lstQueue_KeyDown;
             // 
             // colFile
             // 

@@ -43,9 +43,10 @@ namespace AliHaFFMPEG.Core
                     break;
 
                 case "out_time":
-                    if (TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var time) && time.TotalSeconds > 0)
+                    var parsedSeconds = TimeParser.ParseTimeString(value);
+                    if (parsedSeconds.HasValue)
                     {
-                        result.OutputSeconds = time.TotalSeconds;
+                        result.OutputSeconds = parsedSeconds.Value;
                     }
                     break;
 

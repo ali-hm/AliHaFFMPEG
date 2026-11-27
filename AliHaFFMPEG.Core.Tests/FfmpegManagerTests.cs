@@ -171,5 +171,31 @@ namespace AliHaFFMPEG.Core.Tests
                 try { Directory.Delete(root, true); } catch { }
             }
         }
+
+        [Fact]
+        public void InstallFromArchive_RejectsExcessiveEntryCount()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "aliha_entries_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                var archivePath = Path.Combine(root, "many.zip");
+                using (var archive = ZipFile.Open(archivePath, ZipArchiveMode.Create))
+                {
+                    for (var i = 0; i < 2005; i++)
+                    {
+                        archive.CreateEntry($"f{i}.txt");
+                    }
+                }
+
+                var target = Path.Combine(root, "install");
+                var report = FfmpegManager.InstallFromArchive(archivePath, target);
+                Assert.Contains("too many entries", report);
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
     }
 }

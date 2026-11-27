@@ -49,6 +49,30 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void X265_WithUnsupportedTune_WarnsOmitted()
+        {
+            var warnings = CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx265", Tune = "film" }, "mkv");
+            Assert.Contains(warnings, w => w.Contains("film"));
+
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx265", Tune = "grain" }, "mkv"));
+        }
+
+        [Fact]
+        public void QualityModes_WarnWhenBitrateOrTargetSizeMissing()
+        {
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", QualityMode = QualityMode.Bitrate }, "mp4"),
+                w => w.Contains("no bitrate"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", QualityMode = QualityMode.TargetSizeMb }, "mp4"),
+                w => w.Contains("no size"));
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", QualityMode = QualityMode.TargetSizeMb, TargetSizeMb = 25 }, "mp4"));
+        }
+
+        [Fact]
         public void AudioContainer_FlagsVideoEncoding()
         {
             var s = new ConversionSettings { VideoCodec = "libx264", Format = "mp3" };
@@ -91,6 +115,15 @@ namespace AliHaFFMPEG.Core.Tests
                 w => w.Contains("ProRes"));
             Assert.Contains(CompatibilityChecker.Validate(new ConversionSettings { VideoCodec = "ffv1" }, "mp4"),
                 w => w.Contains("FFV1"));
+        }
+
+        [Fact]
+        public void ProresAndFfv1_DoNotWarnAboutMissingBitrateOrTargetSize()
+        {
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "ffv1", QualityMode = QualityMode.Bitrate }, "mkv"));
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "prores", QualityMode = QualityMode.TargetSizeMb }, "mov"));
         }
     }
 
@@ -158,6 +191,29 @@ namespace AliHaFFMPEG.Core.Tests
         {
             Assert.Equal("https://api.github.com/repos/AliHamidi/AliHaFFMPEG/releases/latest",
                 UpdateChecker.BuildApiUrl("AliHamidi/AliHaFFMPEG"));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("just-one-part")]
+        [InlineData("owner/repo/extra")]
+        [InlineData("../evil/repo")]
+        [InlineData("owner/repo?foo=bar")]
+        public void InvalidRepository_IsRejected(string badRepo)
+        {
+            Assert.False(UpdateChecker.IsValidRepository(badRepo));
+            Assert.Throws<ArgumentException>(() => UpdateChecker.BuildApiUrl(badRepo));
+        }
+
+        [Fact]
+        public void NormalizeVersion_EquatesThreeAndFourPartVersions()
+        {
+            Assert.Equal(
+                UpdateChecker.NormalizeVersion(new Version(2, 1, 0)),
+                UpdateChecker.NormalizeVersion(new Version(2, 1, 0, 0)));
+            Assert.False(
+                UpdateChecker.NormalizeVersion(new Version(2, 1, 0, 0)) >
+                UpdateChecker.NormalizeVersion(new Version(2, 1, 0)));
         }
 
         [Fact]

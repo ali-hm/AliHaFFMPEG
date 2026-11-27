@@ -28,14 +28,48 @@ namespace AliHaFFMPEG.Core
         /// <summary>AliHaFFMPEG's own repository, used for update checks.</summary>
         public const string DefaultRepository = "ali-hm/AliHaFFMPEG";
 
+        private static readonly Regex SafeRepository =
+            new Regex(@"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.Compiled);
+
+        public static bool IsValidRepository(string repository)
+        {
+            if (string.IsNullOrWhiteSpace(repository))
+            {
+                return false;
+            }
+            var trimmed = repository.Trim();
+            return SafeRepository.IsMatch(trimmed) && !trimmed.Contains("..");
+        }
+
         public static string BuildApiUrl(string repository)
         {
-            return "https://api.github.com/repos/" + repository + "/releases/latest";
+            if (!IsValidRepository(repository))
+            {
+                throw new ArgumentException("Repository must be in 'owner/repo' format: " + repository, nameof(repository));
+            }
+            return "https://api.github.com/repos/" + repository.Trim() + "/releases/latest";
         }
 
         public static string BuildReleasesPageUrl(string repository)
         {
-            return "https://github.com/" + repository + "/releases";
+            if (!IsValidRepository(repository))
+            {
+                throw new ArgumentException("Repository must be in 'owner/repo' format: " + repository, nameof(repository));
+            }
+            return "https://github.com/" + repository.Trim() + "/releases";
+        }
+
+        public static Version NormalizeVersion(Version version)
+        {
+            if (version == null)
+            {
+                return null;
+            }
+            return new Version(
+                version.Major,
+                version.Minor,
+                Math.Max(0, version.Build),
+                Math.Max(0, version.Revision));
         }
 
         /// <summary>Accepts "v2.1.0", "2.1.0", "v2.1.0-beta.1". Normalizes to 3+ parts.</summary>
@@ -244,7 +278,7 @@ namespace AliHaFFMPEG.Core
         public static async Task<UpdateInfo> CheckForUpdateAsync(
             string repository, Version currentVersion, CancellationToken cancellationToken = default)
         {
-            if (string.IsNullOrWhiteSpace(repository))
+            if (!IsValidRepository(repository))
             {
                 return null;
             }
@@ -258,7 +292,7 @@ namespace AliHaFFMPEG.Core
                     return null;
                 }
 
-                return info.Version > currentVersion ? info : null;
+                return NormalizeVersion(info.Version) > NormalizeVersion(currentVersion) ? info : null;
             }
         }
 
