@@ -32,6 +32,12 @@ Before implementing a non-trivial change:
 3. Follow the established local pattern when safe and suitable.
 4. If an existing pattern is materially buggy or unsafe, present concrete evidence and the smallest safe alternative before establishing a new convention.
 
+### Spec Kit Feature Workflow (`.specify/` & `.github/skills/speckit-*`)
+
+- **New features & non-trivial capabilities:** Automatically follow the Spec Kit pipeline before editing code: `speckit-specify` -> (`speckit-clarify` when ambiguous) -> `speckit-plan` -> `speckit-tasks` -> (`speckit-analyze` if needed) -> `speckit-implement` (backed by `.specify/memory/constitution.md`, `docs/architecture.md`, and `docs/codebase-map.md`).
+- **Small targeted fixes & docs:** Isolated bug fixes, copy/doc edits, comment hygiene, or small explicit script tweaks do not require a `specs/<NNN>-.../` artifact unless requested.
+- **Branch handling:** Stay on the user's current branch (`master` by default) while generating `specs/<NNN>-<short-name>/` and `.specify/feature.json`; create or switch git branches only when explicitly requested by the user.
+
 Precedence order:
 
 1. Explicit user decisions.
