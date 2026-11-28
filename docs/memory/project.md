@@ -1,0 +1,48 @@
+# Project Memory Map (`AliHaFFMPEG`)
+
+Fast orientation map for AI coding sessions. For full API catalogs, module inventories, and design specs, see the canonical references listed below rather than scanning the whole repository.
+
+## Canonical References
+
+- Governance & engineering principles: `.specify/memory/constitution.md`, `AGENTS.md`, `.github/copilot-instructions.md`
+- Detailed architecture & contracts: `docs/architecture.md`
+- Directory & change-impact index: `docs/codebase-map.md`
+- Visual system & WCAG AA palette: `DESIGN.md`
+- User & release workflow docs: `README.md`, `AliHaFFMPEG/publish commands.txt`
+
+## Purpose & Stack
+
+- **What it is:** Windows desktop GUI (`AliHa FFMPEG`, `<Version>2.2.0</Version>`) over external `ffmpeg.exe` and `ffprobe.exe` for single/batch media conversion, presets, live progress/ETA, hardware encoder probing, and self-updates.
+- **Stack:** `.NET 10` (`net10.0` Core + `net10.0-windows` WinForms, `Nullable=disable`), pure .NET BCL with `0` third-party runtime NuGet packages. Tests use `xunit` `2.9.2` (`AliHaFFMPEG.Core.Tests`) and `FlaUI.UIA3` `5.0.0` (`AliHaFFMPEG.UiTests`).
+
+## Architecture & Component Boundaries
+
+- **Strict two-layer split:** `AliHaFFMPEG` (thin stateful WinForms UI) -> `AliHaFFMPEG.Core` (UI-free static services & DTOs). Core has `0` UI references and `0` dependency cycles.
+- **Entry points:** `AliHaFFMPEG/Program.cs` (`STAThread`, `HighDpiMode.SystemAware`, global exception hooks) -> `MainForm` (`Files & Queue`, `Settings`, `Command & Log`) and modal dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`).
+- **Key runtime flows:**
+  - *Startup:* `MainForm_Load` loads `presets.json` and `settings.json` before optional missing-`ffmpeg` prompt, then triggers async encoder/GPU probes (`EncoderCatalog`) and silent release check (`UpdateChecker`).
+  - *Inspection & command preview:* `txtFilePath_TextChanged` (100ms debounce) -> `MediaInfoReader.GetMediaInfoAsync` -> `CommandBuilder.BuildArguments` + `CompatibilityChecker.Validate`.
+  - *Execution:* `btnConvert_Click` -> output planning + UNC/`ConfirmOverwrites` check -> `RunFfmpegAsync` (`-progress pipe:1`, `ProgressParser`, rolling log, `logs\`, optional `shutdown.exe` / notify).
+  - *Updates & tools:* `AboutForm` -> `UpdateChecker` (`api.github.com`) / `FfmpegManager` (`BtbN/FFmpeg-Builds`) -> `Downloader` (HTTPS streaming + SHA256 + rollback) -> `AppUpdater` (batch script).
+
+## Storage, Auth & External Integrations
+
+- **Database:** None.
+- **Authentication / RBAC:** None (local unprivileged desktop app; enforces CLI, path, HTTPS, SHA256, and zip-extraction security boundaries instead).
+- **Local persistence (`MainForm.PresetsDir`):** `%APPDATA%\AliHaFFMPEG` (or rooted `ALIHA_DATA_DIR`, used by `UiTests`):
+  - `presets.json` (custom `MyPreset` dictionary, `OrdinalIgnoreCase`), written atomically via `AppUpdater.WriteFileAtomically`.
+  - `settings.json` (`DestFolder`, `ShutdownWhenDone`, `NotifyWhenDone`, optional non-default `UpdateRepository`), backed up as `.corrupt-<UTCtimestamp>` with user warning on parse failure.
+  - `logs\`: per-job logs capped at newest `100` files.
+- **External integrations:** `ffmpeg.exe` / `ffprobe.exe` (external GPL binaries, never bundled), GitHub Releases API (`ali-hm/AliHaFFMPEG`, `BtbN/FFmpeg-Builds`), Windows OS helpers (`cmd.exe`, `powershell.exe`, `xcopy.exe`, `explorer.exe`, `shutdown.exe` anchored to system dirs).
+
+## Build, Test & Release Commands
+
+```powershell
+dotnet build AliHaFFMPEG.sln -c Release
+dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build
+dotnet test AliHaFFMPEG.UiTests -c Release --no-build
+```
+
+- **Roslyn analyzer check:** `dotnet build AliHaFFMPEG.sln -c Release /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest-recommended`
+- **Single-file publish:** `dotnet publish AliHaFFMPEG/AliHaFFMPEG.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true /p:PublishTrimmed=false /p:DebugType=none -o publish`
+- **CI / Releases:** `.github/workflows/build-and-test.yml` (PR/push CI running Core + FlaUI UI tests), `.github/workflows/release.yml` (tag/dispatch publish), `scripts/release.ps1` (`-Mode Local|Remote -Version X.Y.Z`), `scripts/Get-ReleaseNotes.ps1`. Note: remote GitHub Actions workflows and live public GitHub fetches are not runnable offline in local test runs.

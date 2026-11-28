@@ -17,6 +17,14 @@ dotnet test AliHaFFMPEG.UiTests -c Release --no-build
 
 Preserve the established architecture (`AliHaFFMPEG` thin WinForms view over pure, testable `AliHaFFMPEG.Core`), conventions, and file organization unless the user explicitly approves a change.
 
+### Project Memory (`docs/memory/`)
+
+Use `docs/memory/` to ramp up rapidly without rescanning the full repository unless scope requires it:
+
+1. Start with `docs/memory/project.md` as the fast map, and read only the entries in `docs/memory/decisions.md`, `docs/memory/preferences.md`, and `docs/memory/lessons.md` relevant to the task (consult `docs/architecture.md`, `docs/codebase-map.md`, and `.specify/memory/constitution.md` when broader architectural context is needed).
+2. Update `docs/memory/` incrementally whenever architectural decisions, non-obvious invariants, build/test commands, or tricky edge cases change, and fix or remove stale entries immediately.
+3. Keep `docs/memory/` concise and durable: record pointers to canonical files rather than duplicating them, and omit temporary task state, commit history, secrets, or generated noise.
+
 Before implementing a non-trivial change:
 
 1. Read `AGENTS.md` and `DESIGN.md` (for UI/copy work).
@@ -98,13 +106,23 @@ Escalate risk whenever scope spreads into concurrency, security, persistence, or
 - Report exact validation results honestly: what passed, what failed, and what was skipped. Never describe source inspection, compilation, or Core unit tests as live GUI validation when the real UI was not executed.
 - Preserve unrelated working-tree changes. Do not commit, push, tag, reset, rebase, or discard changes unless explicitly requested by the user. When drafting commit messages, inspect the complete pending change set.
 
+## Changelog
+
+Every changelog-worthy change must add or update entries in `docs/CHANGELOG.md`. Changelog organization is calendar-based and independent of manual releases or version announcements.
+
+- Treat a change as changelog-worthy when it affects user-visible behavior, APIs or contracts, permissions or security, data or migrations, configuration, deployment or operations, compatibility, or materially fixes a defect.
+- Add matching entries under the current calendar-month heading `## [YYYY-MM]` in the same category: `Added`, `Changed`, `Fixed`, `Security`, `Deprecated`, or `Removed`. When the month changes, create a new monthly section at the top of the changelog; never add the new month's changes to an older section.
+- Write the entry in concise user- or operator-facing language describing the observable result, rather than listing implementation files.
+- Do not add entries for tests, documentation-only edits, internal refactoring, formatting, or build cleanup unless they have a meaningful externally observable or operational impact.
+- Do not create, rename, or move changelog sections based on releases or versions. Monthly sections remain the permanent history even when a release is performed manually or its version is not communicated.
+
 ## Completion Criteria
 
 A task is complete only when:
 
 1. Requested behavior and edge cases are implemented with a minimal, clean diff.
 2. Affected callers and persistence/contract compatibility are verified.
-3. Directly related docs (`README.md`, `DESIGN.md`, `AGENTS.md`) and comments stay synchronized.
+3. Directly related docs (`README.md`, `DESIGN.md`, `AGENTS.md`, and `docs/CHANGELOG.md` for changelog-worthy changes) and comments stay synchronized.
 4. Build, unit tests, and (for UI work) live FlaUI tests pass without regressions.
 5. HIGH-risk changes received independent review when available.
 6. Working tree contains no accidental generated/temp artifacts, secrets, or unrelated edits.
