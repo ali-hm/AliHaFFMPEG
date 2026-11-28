@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,11 +15,39 @@ namespace AliHaFFMPEG.Core
     public static class Downloader
     {
         public const long MaxDownloadBytes = 1024L * 1024L * 1024L;
+        private const int MaxRedirects = 8;
+        private static readonly TimeSpan ReadIdleTimeout = TimeSpan.FromSeconds(60);
+        private static readonly HttpClient SharedHttpsClient = CreateHttpClient(
+            new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+            },
+            disposeHandler: false);
 
-        public static async Task<string> DownloadFileAsync(
+        private static HttpClient CreateHttpClient(HttpMessageHandler handler, bool disposeHandler)
+        {
+            var client = new HttpClient(handler, disposeHandler)
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
+            return client;
+        }
+
+        public static Task<string> DownloadFileAsync(
             string url, string targetFile, IProgress<int> progress,
             CancellationToken cancellationToken = default,
             long? expectedSize = null)
+        {
+            return DownloadFileAsync(url, targetFile, progress, expectedSize, handler: null, cancellationToken);
+        }
+
+        internal static async Task<string> DownloadFileAsync(
+            string url, string targetFile, IProgress<int> progress,
+            long? expectedSize,
+            HttpMessageHandler handler,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(url))
             {
@@ -40,46 +70,65 @@ namespace AliHaFFMPEG.Core
             var tempFile = targetFile + ".part-" + Guid.NewGuid().ToString("N");
             try
             {
-                using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(60) })
+                using (var response = await SendHttpsAsync(
+                    url, HttpCompletionOption.ResponseHeadersRead, TimeSpan.FromSeconds(60),
+                    acceptGitHubJson: false, handler, cancellationToken).ConfigureAwait(false))
                 {
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
-                    using (var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false))
+                    response.EnsureSuccessStatusCode();
+                    var contentLength = response.Content.Headers.ContentLength;
+                    var total = contentLength ?? expectedSize ?? 0;
+                    if (total > MaxDownloadBytes)
                     {
-                        response.EnsureSuccessStatusCode();
-                        var finalUri = response.RequestMessage?.RequestUri;
-                        if (finalUri != null && finalUri.Scheme != Uri.UriSchemeHttps)
-                        {
-                            throw new IOException("Download redirected to a non-https URL: " + finalUri);
-                        }
-                        var total = response.Content.Headers.ContentLength ?? expectedSize ?? 0;
-                        if (total > MaxDownloadBytes)
-                        {
-                            throw new IOException("Download is larger than the 1 GB safety cap.");
-                        }
+                        throw new IOException("Download is larger than the 1 GB safety cap.");
+                    }
 
-                        using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-                        using (var destination = File.Create(tempFile))
+                    using (var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
+                    using (var destination = File.Create(tempFile))
+                    {
+                        var buffer = new byte[81920];
+                        long read = 0;
+                        while (true)
                         {
-                            var buffer = new byte[81920];
-                            long read = 0;
                             int count;
-                            while ((count = await source.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+                            using (var idleCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
                             {
-                                if (read + count > MaxDownloadBytes)
+                                idleCts.CancelAfter(ReadIdleTimeout);
+                                try
                                 {
-                                    throw new IOException("Download exceeded the 1 GB safety cap.");
+                                    count = await source.ReadAsync(buffer, 0, buffer.Length, idleCts.Token).ConfigureAwait(false);
                                 }
-                                await destination.WriteAsync(buffer, 0, count, cancellationToken).ConfigureAwait(false);
-                                read += count;
-                                if (progress != null && total > 0)
+                                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                                 {
-                                    progress.Report((int)Math.Min(100, read * 100 / total));
-                                }
-                                else if (progress != null && expectedSize.HasValue && expectedSize.Value > 0)
-                                {
-                                    progress.Report((int)Math.Min(99, read * 100 / expectedSize.Value));
+                                    throw new IOException("Download stalled for over 60 seconds.");
                                 }
                             }
+                            if (count <= 0)
+                            {
+                                break;
+                            }
+                            if (read + count > MaxDownloadBytes)
+                            {
+                                throw new IOException("Download exceeded the 1 GB safety cap.");
+                            }
+                            await destination.WriteAsync(buffer, 0, count, cancellationToken).ConfigureAwait(false);
+                            read += count;
+                            if (progress != null && total > 0)
+                            {
+                                progress.Report((int)Math.Min(100, read * 100 / total));
+                            }
+                            else if (progress != null && expectedSize.HasValue && expectedSize.Value > 0)
+                            {
+                                progress.Report((int)Math.Min(99, read * 100 / expectedSize.Value));
+                            }
+                        }
+
+                        if (contentLength.HasValue && read != contentLength.Value)
+                        {
+                            throw new IOException($"Download truncated ({read} of {contentLength.Value} bytes received).");
+                        }
+                        if (expectedSize.HasValue && expectedSize.Value > 0 && read != expectedSize.Value)
+                        {
+                            throw new IOException($"Download size mismatch ({read} of {expectedSize.Value} expected bytes received).");
                         }
                     }
                 }
@@ -96,6 +145,109 @@ namespace AliHaFFMPEG.Core
                 }
             }
         }
+
+        internal static async Task<string> GetHttpsStringAsync(
+            string url, TimeSpan timeout, bool acceptGitHubJson, int maxBytes,
+            HttpMessageHandler handler = null, CancellationToken cancellationToken = default)
+        {
+            using var overallTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            overallTimeoutCts.CancelAfter(timeout);
+            var ct = overallTimeoutCts.Token;
+
+            try
+            {
+                using var response = await SendHttpsAsync(
+                    url, HttpCompletionOption.ResponseHeadersRead, timeout, acceptGitHubJson, handler, ct).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is long contentLength && contentLength > maxBytes)
+                {
+                    throw new IOException("Response exceeded the maximum allowed payload size.");
+                }
+
+                using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                using var ms = new MemoryStream();
+                var buffer = new byte[16384];
+                long total = 0;
+                int count;
+                while ((count = await stream.ReadAsync(buffer, 0, buffer.Length, ct).ConfigureAwait(false)) > 0)
+                {
+                    total += count;
+                    if (total > maxBytes)
+                    {
+                        throw new IOException("Response exceeded the maximum allowed payload size.");
+                    }
+                    await ms.WriteAsync(buffer, 0, count, ct).ConfigureAwait(false);
+                }
+                return Encoding.UTF8.GetString(ms.ToArray());
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException($"HTTPS request to {url} timed out after {timeout.TotalSeconds:0.#}s.");
+            }
+        }
+
+        internal static async Task<HttpResponseMessage> SendHttpsAsync(
+            string url, HttpCompletionOption completionOption, TimeSpan timeout, bool acceptGitHubJson,
+            HttpMessageHandler handler = null, CancellationToken cancellationToken = default)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var currentUri) ||
+                currentUri.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new ArgumentException("Only https URLs are accepted: " + url, nameof(url));
+            }
+
+            // Shared handler stays open for ResponseHeadersRead streaming; test handlers are caller-owned.
+            using var clientScope = handler == null ? null : CreateHttpClient(handler, disposeHandler: false);
+            var client = clientScope ?? SharedHttpsClient;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(timeout);
+
+            for (var hop = 0; hop <= MaxRedirects; hop++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                if (acceptGitHubJson)
+                {
+                    request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                }
+
+                HttpResponseMessage response;
+                try
+                {
+                    response = await client.SendAsync(request, completionOption, timeoutCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"HTTPS request to {currentUri} timed out after {timeout.TotalSeconds:0.#}s.");
+                }
+
+                var status = (int)response.StatusCode;
+                if (status == (int)HttpStatusCode.MovedPermanently ||
+                    status == (int)HttpStatusCode.Found ||
+                    status == (int)HttpStatusCode.SeeOther ||
+                    status == (int)HttpStatusCode.TemporaryRedirect ||
+                    status == (int)HttpStatusCode.PermanentRedirect)
+                {
+                    var location = response.Headers.Location;
+                    response.Dispose();
+                    if (location == null)
+                    {
+                        throw new IOException("Redirect response missing Location header.");
+                    }
+                    var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                    if (nextUri.Scheme != Uri.UriSchemeHttps)
+                    {
+                        throw new IOException("Download redirected to a non-https URL: " + nextUri);
+                    }
+                    currentUri = nextUri;
+                    continue;
+                }
+
+                return response;
+            }
+
+            throw new IOException("Too many HTTPS redirects.");
+        }
     }
 
     /// <summary>Reads the installed ffmpeg version and can fetch a fresh build into the app folder.</summary>
@@ -103,9 +255,6 @@ namespace AliHaFFMPEG.Core
     {
         /// <summary>BtbN builds: shared-library Windows builds (ffmpeg.exe + ffprobe.exe + DLLs).</summary>
         public const string DefaultBuildRepository = "BtbN/FFmpeg-Builds";
-
-        /// <summary>Asset we look for: the win64 gpl shared build.</summary>
-        public const string PreferredAssetSuffix = "win64-gpl-shared.zip";
 
         private static readonly string[] VersionedFfmpegDllPrefixes =
         {
@@ -139,13 +288,13 @@ namespace AliHaFFMPEG.Core
                 return true;
             }
 
-            return withoutExtension.StartsWith("-") &&
+            return withoutExtension.StartsWith("-", StringComparison.Ordinal) &&
                    Version.TryParse(withoutExtension.Substring(1), out _);
         }
 
         /// <summary>
-        /// Always-available fallback (the rolling "master" shared build) used when the
-        /// release list cannot be queried.
+        /// Always-available fallback URL retained for diagnostic reference; DownloadAndInstallAsync
+        /// requires verified release metadata and SHA256 checksums before installing binaries.
         /// </summary>
         public const string FallbackWindowsBuildUrl =
             "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip";
@@ -157,17 +306,6 @@ namespace AliHaFFMPEG.Core
             public long Size { get; set; }
             public Version Version { get; set; }
             public string ChecksumsUrl { get; set; }
-        }
-
-        public static string GetVersion(string ffmpegPath)
-        {
-            if (string.IsNullOrEmpty(ffmpegPath) || !File.Exists(ffmpegPath))
-            {
-                return null;
-            }
-
-            var output = ProcessRunner.CaptureStdout(ffmpegPath, new[] { "-hide_banner", "-version" }, 5000);
-            return ParseFirstLine(output);
         }
 
         public static async Task<string> GetVersionAsync(string ffmpegPath, CancellationToken cancellationToken = default)
@@ -306,22 +444,33 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>Asks the GitHub API for the newest win64 shared build.</summary>
-        public static async Task<BuildAsset> ResolveWindowsBuildAsync(
+        public static Task<BuildAsset> ResolveWindowsBuildAsync(
             string repository = DefaultBuildRepository, CancellationToken cancellationToken = default)
         {
+            return ResolveWindowsBuildAsync(repository, handler: null, cancellationToken);
+        }
+
+        internal static async Task<BuildAsset> ResolveWindowsBuildAsync(
+            string repository, HttpMessageHandler handler, CancellationToken cancellationToken = default)
+        {
+            if (!UpdateChecker.IsValidRepository(repository))
+            {
+                return null;
+            }
             try
             {
-                using (var client = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
-                {
-                    client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
-                    client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-
-                    var json = await client
-                        .GetStringAsync("https://api.github.com/repos/" + repository + "/releases/latest", cancellationToken)
-                        .ConfigureAwait(false);
-
-                    return ParseWindowsBuildAsset(json);
-                }
+                var json = await Downloader.GetHttpsStringAsync(
+                    UpdateChecker.BuildApiUrl(repository),
+                    TimeSpan.FromSeconds(20),
+                    acceptGitHubJson: true,
+                    maxBytes: 4 * 1024 * 1024,
+                    handler,
+                    cancellationToken).ConfigureAwait(false);
+                return ParseWindowsBuildAsset(json);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch
             {
@@ -330,17 +479,35 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Downloads a BtbN shared build, verifies its SHA256 when checksums.sha256 is published,
+        /// Downloads a BtbN shared build, enforces SHA256 verification against checksums.sha256,
         /// and installs ffmpeg.exe, ffprobe.exe and the shared libraries (DLLs) into the target folder.
         /// </summary>
-        public static async Task<string> DownloadAndInstallAsync(
+        public static Task<string> DownloadAndInstallAsync(
             string installDirectory, IProgress<int> progress,
             string repository = DefaultBuildRepository,
             CancellationToken cancellationToken = default)
         {
-            var asset = await ResolveWindowsBuildAsync(repository, cancellationToken).ConfigureAwait(false);
-            var url = asset?.Url ?? FallbackWindowsBuildUrl;
-            var fileName = AppUpdater.SanitizeAssetName(asset?.Name ?? "ffmpeg-master-latest-win64-gpl-shared.zip");
+            return DownloadAndInstallAsync(installDirectory, progress, repository, handler: null, cancellationToken);
+        }
+
+        internal static async Task<string> DownloadAndInstallAsync(
+            string installDirectory, IProgress<int> progress,
+            string repository, HttpMessageHandler handler, CancellationToken cancellationToken = default)
+        {
+            var asset = await ResolveWindowsBuildAsync(repository, handler, cancellationToken).ConfigureAwait(false);
+            if (asset == null || string.IsNullOrEmpty(asset.Url) || string.IsNullOrEmpty(asset.ChecksumsUrl))
+            {
+                throw new IOException("Could not resolve official FFmpeg release metadata and SHA256 checksums. Try again later or install manually.");
+            }
+
+            var fileName = AppUpdater.SanitizeAssetName(asset.Name);
+            var expectedHash = await AppUpdater
+                .ResolveSha256FromUrlAsync(asset.ChecksumsUrl, fileName, handler, cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrEmpty(expectedHash))
+            {
+                throw new IOException("Could not resolve SHA256 checksum for " + fileName + ". Install aborted for safety.");
+            }
 
             var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_ffmpeg_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempRoot);
@@ -349,22 +516,15 @@ namespace AliHaFFMPEG.Core
             {
                 var zipPath = Path.Combine(tempRoot, fileName);
                 await Downloader.DownloadFileAsync(
-                    url, zipPath, progress, cancellationToken,
-                    asset != null && asset.Size > 0 ? asset.Size : (long?)null).ConfigureAwait(false);
+                    asset.Url, zipPath, progress,
+                    asset.Size > 0 ? asset.Size : (long?)null,
+                    handler,
+                    cancellationToken).ConfigureAwait(false);
 
-                if (!string.IsNullOrEmpty(asset?.ChecksumsUrl))
+                var actualHash = AppUpdater.ComputeSha256(zipPath);
+                if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 {
-                    var expectedHash = await AppUpdater
-                        .ResolveSha256FromUrlAsync(asset.ChecksumsUrl, fileName, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (!string.IsNullOrEmpty(expectedHash))
-                    {
-                        var actualHash = AppUpdater.ComputeSha256(zipPath);
-                        if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new IOException("FFmpeg archive SHA256 mismatch - download may be corrupt or tampered with.");
-                        }
-                    }
+                    throw new IOException("FFmpeg archive SHA256 mismatch - download may be corrupt or tampered with.");
                 }
 
                 var report = InstallFromArchive(zipPath, installDirectory);
@@ -417,40 +577,71 @@ namespace AliHaFFMPEG.Core
                 var tools = new List<string>();
                 var installedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var libraries = 0;
-                foreach (var file in Directory.GetFiles(sourceDirectory))
-                {
-                    var name = Path.GetFileName(file);
-                    if (!IsAllowedInstallFile(name))
-                    {
-                        continue;
-                    }
-                    try
-                    {
-                        File.Copy(file, Path.Combine(installDirectory, name), true);
-                    }
-                    catch (IOException ex)
-                    {
-                        throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process and try again.", ex);
-                    }
-                    catch (UnauthorizedAccessException ex)
-                    {
-                        throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process or check folder permissions.", ex);
-                    }
-                    installedNames.Add(name);
+                var backups = new List<(string Dest, string Backup)>();
 
-                    if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                try
+                {
+                    foreach (var file in Directory.GetFiles(sourceDirectory))
                     {
-                        libraries++;
+                        var name = Path.GetFileName(file);
+                        if (!IsAllowedInstallFile(name))
+                        {
+                            continue;
+                        }
+
+                        var dest = Path.Combine(installDirectory, name);
+                        string backup = null;
+                        if (File.Exists(dest))
+                        {
+                            backup = dest + ".bak-" + Guid.NewGuid().ToString("N");
+                            File.Copy(dest, backup, overwrite: true);
+                        }
+                        backups.Add((dest, backup));
+
+                        try
+                        {
+                            File.Copy(file, dest, overwrite: true);
+                        }
+                        catch (IOException ex)
+                        {
+                            throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process and try again.", ex);
+                        }
+                        catch (UnauthorizedAccessException ex)
+                        {
+                            throw new IOException("Could not replace " + name + " - close any running ffmpeg/ffprobe process or check folder permissions.", ex);
+                        }
+
+                        installedNames.Add(name);
+                        if (name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                        {
+                            libraries++;
+                        }
+                        else
+                        {
+                            tools.Add(name);
+                        }
                     }
-                    else
+
+                    if (tools.Count == 0)
                     {
-                        tools.Add(name);
+                        RollbackCopies(backups);
+                        return "The downloaded archive did not contain ffmpeg.exe.";
                     }
                 }
-
-                if (tools.Count == 0)
+                catch
                 {
-                    return "The downloaded archive did not contain ffmpeg.exe.";
+                    RollbackCopies(backups);
+                    throw;
+                }
+                finally
+                {
+                    foreach (var (_, backup) in backups)
+                    {
+                        if (!string.IsNullOrEmpty(backup))
+                        {
+                            try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+                        }
+                    }
                 }
 
                 // Prune stale older-ABI FFmpeg shared DLLs (e.g. avcodec-61.dll after upgrading to avcodec-62.dll).
@@ -476,6 +667,28 @@ namespace AliHaFFMPEG.Core
             }
         }
 
+        private static void RollbackCopies(List<(string Dest, string Backup)> backups)
+        {
+            for (var i = backups.Count - 1; i >= 0; i--)
+            {
+                var (dest, backup) = backups[i];
+                try
+                {
+                    if (!string.IsNullOrEmpty(backup) && File.Exists(backup))
+                    {
+                        File.Copy(backup, dest, overwrite: true);
+                    }
+                    else if (File.Exists(dest))
+                    {
+                        File.Delete(dest);
+                    }
+                }
+                catch
+                {
+                }
+            }
+        }
+
         private static bool IsVersionedFfmpegDll(string fileName)
         {
             return VersionedFfmpegDllPrefixes.Any(prefix =>
@@ -495,8 +708,8 @@ namespace AliHaFFMPEG.Core
             {
                 return true;
             }
-            // Shared-library payload of the BtbN win64-gpl-shared build.
-            return fileName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) &&
+            // Allow only versioned FFmpeg shared libraries (never arbitrary DLL hijacks like hostfxr.dll).
+            return IsVersionedFfmpegDll(fileName) &&
                    fileName.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
                    fileName.Length <= 128;
         }
@@ -533,7 +746,7 @@ namespace AliHaFFMPEG.Core
                         var normalized = entry.FullName.Replace('/', Path.DirectorySeparatorChar)
                             .Replace('\\', Path.DirectorySeparatorChar);
                         var segments = normalized.Split(new[] { Path.DirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
-                        if (segments.Any(s => s == "..") || Path.IsPathRooted(normalized) || normalized.Contains(":"))
+                        if (segments.Any(s => s == "..") || Path.IsPathRooted(normalized) || normalized.Contains(':'))
                         {
                             return "The downloaded archive contains an unsafe entry and was rejected.";
                         }
@@ -542,7 +755,8 @@ namespace AliHaFFMPEG.Core
                         {
                             return "The downloaded archive contains an unsafe entry and was rejected.";
                         }
-                        if (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\"))
+                        if (entry.FullName.EndsWith("/", StringComparison.Ordinal) ||
+                            entry.FullName.EndsWith("\\", StringComparison.Ordinal))
                         {
                             Directory.CreateDirectory(dest);
                             continue;

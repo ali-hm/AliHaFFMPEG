@@ -10,6 +10,9 @@ namespace AliHaFFMPEG
         {
             if (disposing)
             {
+                Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+                _mediaInfoTimer?.Dispose();
+                _convertCts?.Dispose();
                 _formCts.Dispose();
                 _mediaInfoCts?.Dispose();
                 _encoderProbeCts?.Dispose();
@@ -203,7 +206,7 @@ namespace AliHaFFMPEG
             // label12
             // 
             label12.AutoSize = true;
-            label12.Location = new System.Drawing.Point(30, 56);
+            label12.Location = new System.Drawing.Point(16, 56);
             label12.Name = "label12";
             label12.TabIndex = 3;
             label12.Text = "Dest Folder";
@@ -323,6 +326,7 @@ namespace AliHaFFMPEG
             lblProgress.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             lblProgress.AutoSize = true;
             lblProgress.Location = new System.Drawing.Point(16, 402);
+            lblProgress.MaximumSize = new System.Drawing.Size(780, 0);
             lblProgress.Name = "lblProgress";
             lblProgress.TabIndex = 18;
             lblProgress.Text = "";
@@ -377,7 +381,7 @@ namespace AliHaFFMPEG
             btnAbout.Name = "btnAbout";
             btnAbout.Size = new System.Drawing.Size(118, 30);
             btnAbout.TabIndex = 51;
-            btnAbout.Text = "About";
+            btnAbout.Text = "&About";
             btnAbout.UseVisualStyleBackColor = true;
             // 
             // label24
@@ -440,7 +444,7 @@ namespace AliHaFFMPEG
             btnRetryFailed.Name = "btnRetryFailed";
             btnRetryFailed.Size = new System.Drawing.Size(110, 27);
             btnRetryFailed.TabIndex = 13;
-            btnRetryFailed.Text = "Retry Failed";
+            btnRetryFailed.Text = "Re&try Failed";
             btnRetryFailed.UseVisualStyleBackColor = true;
             // 
             // btnOpenOutput
@@ -450,7 +454,7 @@ namespace AliHaFFMPEG
             btnOpenOutput.Name = "btnOpenOutput";
             btnOpenOutput.Size = new System.Drawing.Size(170, 27);
             btnOpenOutput.TabIndex = 19;
-            btnOpenOutput.Text = "Open Output Folder";
+            btnOpenOutput.Text = "&Open Output Folder";
             btnOpenOutput.UseVisualStyleBackColor = true;
             // 
             // cmbCrf
@@ -713,7 +717,7 @@ namespace AliHaFFMPEG
             btnAddFiles.Name = "btnAddFiles";
             btnAddFiles.Size = new System.Drawing.Size(100, 25);
             btnAddFiles.TabIndex = 6;
-            btnAddFiles.Text = "Add Files";
+            btnAddFiles.Text = "&Add Files";
             btnAddFiles.UseVisualStyleBackColor = true;
             btnAddFiles.Click += btnAddFiles_Click;
             // 
@@ -737,7 +741,7 @@ namespace AliHaFFMPEG
             btnConvert.Name = "btnConvert";
             btnConvert.Size = new System.Drawing.Size(124, 34);
             btnConvert.TabIndex = 16;
-            btnConvert.Text = "Convert";
+            btnConvert.Text = "&Convert";
             btnConvert.UseVisualStyleBackColor = true;
             btnConvert.Click += btnConvert_Click;
             // 
@@ -748,7 +752,7 @@ namespace AliHaFFMPEG
             btnSavePreset.Name = "btnSavePreset";
             btnSavePreset.Size = new System.Drawing.Size(80, 25);
             btnSavePreset.TabIndex = 6;
-            btnSavePreset.Text = "Save";
+            btnSavePreset.Text = "&Save";
             btnSavePreset.UseVisualStyleBackColor = true;
             btnSavePreset.Click += btnSavePreset_Click;
             // 
@@ -759,7 +763,7 @@ namespace AliHaFFMPEG
             btnBrowsePresets.Name = "btnBrowsePresets";
             btnBrowsePresets.Size = new System.Drawing.Size(100, 23);
             btnBrowsePresets.TabIndex = 2;
-            btnBrowsePresets.Text = "Presets...";
+            btnBrowsePresets.Text = "&Presets...";
             btnBrowsePresets.UseVisualStyleBackColor = true;
             // 
             // lblPresetInfo (variable length: preset description; fixed box so it wraps, never overlaps)
@@ -780,7 +784,7 @@ namespace AliHaFFMPEG
             btnDeletePreset.Name = "btnDeletePreset";
             btnDeletePreset.Size = new System.Drawing.Size(44, 25);
             btnDeletePreset.TabIndex = 5;
-            btnDeletePreset.Text = "Del";
+            btnDeletePreset.Text = "&Del";
             btnDeletePreset.UseVisualStyleBackColor = true;
             btnDeletePreset.Click += btnDeletePreset_Click;
             // 
@@ -791,7 +795,7 @@ namespace AliHaFFMPEG
             btnClearQueue.Name = "btnClearQueue";
             btnClearQueue.Size = new System.Drawing.Size(100, 27);
             btnClearQueue.TabIndex = 11;
-            btnClearQueue.Text = "Clear Queue";
+            btnClearQueue.Text = "Clear &Queue";
             btnClearQueue.UseVisualStyleBackColor = true;
             btnClearQueue.Click += btnClearQueue_Click;
             // 
@@ -802,7 +806,7 @@ namespace AliHaFFMPEG
             btnRemoveSelected.Name = "btnRemoveSelected";
             btnRemoveSelected.Size = new System.Drawing.Size(130, 27);
             btnRemoveSelected.TabIndex = 12;
-            btnRemoveSelected.Text = "Remove Selected";
+            btnRemoveSelected.Text = "&Remove Selected";
             btnRemoveSelected.UseVisualStyleBackColor = true;
             btnRemoveSelected.Click += btnRemoveSelected_Click;
             // 
@@ -812,7 +816,7 @@ namespace AliHaFFMPEG
             btnCopyCommand.Name = "btnCopyCommand";
             btnCopyCommand.Size = new System.Drawing.Size(140, 27);
             btnCopyCommand.TabIndex = 0;
-            btnCopyCommand.Text = "Copy Command";
+            btnCopyCommand.Text = "&Copy Command";
             btnCopyCommand.UseVisualStyleBackColor = true;
             btnCopyCommand.Click += btnCopyCommand_Click;
             // 
@@ -822,7 +826,7 @@ namespace AliHaFFMPEG
             btnOpenLastLog.Name = "btnOpenLastLog";
             btnOpenLastLog.Size = new System.Drawing.Size(140, 27);
             btnOpenLastLog.TabIndex = 1;
-            btnOpenLastLog.Text = "Open Last Log";
+            btnOpenLastLog.Text = "Open Last &Log";
             btnOpenLastLog.UseVisualStyleBackColor = true;
             btnOpenLastLog.Click += btnOpenLastLog_Click;
             // 
@@ -906,8 +910,10 @@ namespace AliHaFFMPEG
             txtFilePath.TextChanged += txtFilePath_TextChanged;
             lstQueue.DragEnter += MainForm_DragEnter;
             lstQueue.DragDrop += MainForm_DragDrop;
+            lstQueue.SizeChanged += lstQueue_SizeChanged;
             lblQueueEmpty.DragEnter += MainForm_DragEnter;
             lblQueueEmpty.DragDrop += MainForm_DragDrop;
+            lblQueueEmpty.Click += lblQueueEmpty_Click;
             cmbQualityMode.SelectedIndexChanged += SettingChanged;
             txtVideoBitrate.TextChanged += SettingChanged;
             txtTargetSizeMB.TextChanged += SettingChanged;
@@ -1033,7 +1039,7 @@ namespace AliHaFFMPEG
             // 
             // ofd
             // 
-            ofd.Filter = "Media Files|*.mkv;*.mp4;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.m4v;*.mpg;*.mpeg;*.vob;*.3gp;*.mp3;*.wav;*.aac;*.flac;*.ogg;*.m4a;*.wma|Video Files|*.mkv;*.mp4;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.m4v;*.mpg|All Files|*.*";
+            ofd.Filter = "All Files|*.*";
             ofd.Multiselect = true;
             ofd.RestoreDirectory = true;
             ofd.Title = "Select Media File(s)";

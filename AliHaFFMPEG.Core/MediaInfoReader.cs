@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,40 +18,14 @@ namespace AliHaFFMPEG.Core
         public int SubtitleCount { get; set; }
         public double? DurationSeconds { get; set; }
         public string Bitrate { get; set; }
+        public bool HasVideoStream { get; set; }
+        public bool IsStillImage { get; set; }
     }
 
     /// <summary>Runs ffprobe and parses its output.</summary>
     public static class MediaInfoReader
     {
-        public static double? GetDurationSeconds(string ffprobePath, string inputFile)
-        {
-            if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
-            {
-                return null;
-            }
-
-            var output = ProcessRunner.CaptureStdout(
-                ffprobePath,
-                new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", inputFile },
-                5000);
-            return ParseDurationOutput(output);
-        }
-
-        public static async Task<double?> GetDurationSecondsAsync(
-            string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
-        {
-            if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
-            {
-                return null;
-            }
-
-            var output = await ProcessRunner.CaptureStdoutAsync(
-                ffprobePath,
-                new[] { "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", inputFile },
-                8000,
-                cancellationToken).ConfigureAwait(false);
-            return ParseDurationOutput(output);
-        }
+        private const double MaxReasonableDurationSeconds = 1_000_000_000.0;
 
         public static double? ParseDurationOutput(string output)
         {
@@ -60,7 +35,7 @@ namespace AliHaFFMPEG.Core
             }
 
             return double.TryParse(output.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
-                   double.IsFinite(seconds) && seconds > 0
+                   double.IsFinite(seconds) && seconds > 0 && seconds <= MaxReasonableDurationSeconds
                 ? seconds
                 : (double?)null;
         }
@@ -74,17 +49,20 @@ namespace AliHaFFMPEG.Core
                 return null;
             }
 
+            var fullPath = Path.GetFullPath(inputFile);
             var args = new[]
             {
                 "-v", "error",
-                "-show_entries", "format=duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate,duration:stream_disposition=attached_pic",
+                "-show_entries", "format=format_name,duration,bit_rate:stream=codec_type,codec_name,width,height,bit_rate,duration,nb_frames:stream_disposition=attached_pic",
                 "-of", "json",
-                inputFile
+                "-i", fullPath
             };
 
             var result = await ProcessRunner.CaptureAsync(ffprobePath, args, 8000, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return result == null || result.TimedOut || result.Canceled ? null : ParseMediaInfoJson(result.Stdout);
+            return result == null || result.TimedOut || result.Canceled || result.ExitCode != 0
+                ? null
+                : ParseMediaInfoJson(result.Stdout);
         }
 
         public static MediaInfo ParseMediaInfoJson(string json)
@@ -104,9 +82,18 @@ namespace AliHaFFMPEG.Core
                 }
 
                 var info = new MediaInfo();
+                var hasAnyStream = false;
+                var isImageFormat = false;
 
                 if (root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.Object)
                 {
+                    var fmtName = GetString(format, "format_name");
+                    if (!string.IsNullOrEmpty(fmtName))
+                    {
+                        isImageFormat = fmtName.Split(',').Any(f =>
+                            string.Equals(f, "image2", StringComparison.OrdinalIgnoreCase) ||
+                            f.EndsWith("_pipe", StringComparison.OrdinalIgnoreCase));
+                    }
                     info.DurationSeconds = GetPositiveDouble(format, "duration");
                     var totalBitrate = GetPositiveLong(format, "bit_rate");
                     if (totalBitrate.HasValue)
@@ -117,7 +104,6 @@ namespace AliHaFFMPEG.Core
 
                 if (root.TryGetProperty("streams", out var streams) && streams.ValueKind == JsonValueKind.Array)
                 {
-                    var hasAnyStream = false;
                     double? maxStreamDuration = null;
                     foreach (var stream in streams.EnumerateArray())
                     {
@@ -129,15 +115,25 @@ namespace AliHaFFMPEG.Core
                         }
 
                         var type = GetString(stream, "codec_type");
-                        if (type == "video" && info.VideoCodec == null && !IsAttachedPic(stream))
+                        if (type == "video" && !IsAttachedPic(stream))
                         {
-                            info.VideoCodec = GetString(stream, "codec_name");
-                            info.Width = GetPositiveInt(stream, "width");
-                            info.Height = GetPositiveInt(stream, "height");
-                            var vbr = GetPositiveLong(stream, "bit_rate");
-                            if (vbr.HasValue)
+                            info.HasVideoStream = true;
+                            if (info.VideoCodec == null)
                             {
-                                info.Bitrate = FormatBitrate(vbr.Value);
+                                info.VideoCodec = GetString(stream, "codec_name");
+                                info.Width = GetPositiveInt(stream, "width");
+                                info.Height = GetPositiveInt(stream, "height");
+                                var vbr = GetPositiveLong(stream, "bit_rate");
+                                if (vbr.HasValue)
+                                {
+                                    info.Bitrate = FormatBitrate(vbr.Value);
+                                }
+                                var nbFrames = GetString(stream, "nb_frames");
+                                if (isImageFormat ||
+                                    (string.Equals(nbFrames, "1", StringComparison.Ordinal) && !streamDuration.HasValue))
+                                {
+                                    info.IsStillImage = true;
+                                }
                             }
                         }
                         else if (type == "audio" && info.AudioCodec == null)
@@ -164,6 +160,11 @@ namespace AliHaFFMPEG.Core
                     {
                         info.AudioBitrateKbps = 0;
                     }
+                }
+
+                if (!hasAnyStream && !info.DurationSeconds.HasValue && string.IsNullOrEmpty(info.Bitrate))
+                {
+                    return null;
                 }
 
                 return info;
@@ -224,13 +225,14 @@ namespace AliHaFFMPEG.Core
             {
                 return null;
             }
-            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var n) && double.IsFinite(n) && n > 0)
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var n) &&
+                double.IsFinite(n) && n > 0 && n <= MaxReasonableDurationSeconds)
             {
                 return n;
             }
             if (prop.ValueKind == JsonValueKind.String &&
                 double.TryParse(prop.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) &&
-                double.IsFinite(parsed) && parsed > 0)
+                double.IsFinite(parsed) && parsed > 0 && parsed <= MaxReasonableDurationSeconds)
             {
                 return parsed;
             }
@@ -259,8 +261,8 @@ namespace AliHaFFMPEG.Core
         private static string FormatBitrate(long bitsPerSecond)
         {
             return bitsPerSecond >= 1000000
-                ? $"{bitsPerSecond / 1000000.0:0.#} Mb/s"
-                : $"{bitsPerSecond / 1000.0:0.#} kb/s";
+                ? string.Create(CultureInfo.InvariantCulture, $"{bitsPerSecond / 1000000.0:0.#} Mb/s")
+                : string.Create(CultureInfo.InvariantCulture, $"{bitsPerSecond / 1000.0:0.#} kb/s");
         }
     }
 }

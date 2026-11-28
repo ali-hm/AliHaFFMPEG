@@ -77,13 +77,15 @@ namespace AliHaFFMPEG.Core
 
         public static string FormatSeconds(double seconds)
         {
-            return seconds.ToString("0.###", CultureInfo.InvariantCulture);
+            return seconds.ToString("0.######", CultureInfo.InvariantCulture);
         }
 
         /// <summary>Formats seconds as HH:mm:ss without wrapping past 24 hours.</summary>
         public static string FormatDuration(double seconds)
         {
-            var clamped = double.IsFinite(seconds) && seconds > 0 ? seconds : 0;
+            var clamped = double.IsFinite(seconds) && seconds > 0
+                ? Math.Min(seconds, 359_999_999.0)
+                : 0;
             var totalSeconds = (long)Math.Floor(clamped);
             var hours = totalSeconds / 3600;
             var minutes = (totalSeconds % 3600) / 60;

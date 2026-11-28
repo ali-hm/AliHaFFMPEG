@@ -189,6 +189,19 @@ if ($Mode -eq "Local")
         throw "Local mode needs $zipPath - drop -SkipBuild so the script builds it."
     }
 
+    if ($SkipBuild)
+    {
+        $stagedExe = Join-Path $root "publish/AliHaFFMPEG.exe"
+        if (Test-Path $stagedExe)
+        {
+            $stagedVersion = ([System.Diagnostics.FileVersionInfo]::GetVersionInfo($stagedExe)).ProductVersion
+            if ($stagedVersion -and ($stagedVersion -split '[+\-]')[0] -ne $fileVersion -and -not $stagedVersion.StartsWith("$fileVersion.", [System.StringComparison]::Ordinal))
+            {
+                throw "Existing staged executable version '$stagedVersion' does not match csproj version '$fileVersion' - drop -SkipBuild."
+            }
+        }
+    }
+
     $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
     $notes = @(
         "Self-contained Windows build of AliHa FFMPEG $Tag (x64).",
@@ -242,12 +255,15 @@ if ($NoPush)
     return
 }
 
-$repoUrl = git -C $root remote get-url origin
-# gh wants OWNER/REPO, not a URL - parse it out of the remote
-$repoSlug = $repoUrl -replace '\.git$', '' -replace '.*github\.com[:/]', ''
-if ($repoSlug -notmatch '^[^/]+/[^/]+$')
+$repoUrl = (git -C $root remote get-url origin).Trim()
+# gh wants OWNER/REPO from an explicit GitHub remote URL
+if ($repoUrl -match '^(?:https?://github\.com/|git@github\.com:)([^/]+/[^/]+?)(?:\.git)?/?$')
 {
-    throw "Could not derive OWNER/REPO from the origin remote ('$repoUrl')."
+    $repoSlug = $Matches[1]
+}
+else
+{
+    throw "Could not derive GitHub OWNER/REPO from the origin remote ('$repoUrl')."
 }
 
 if ($Mode -eq "Local")

@@ -6,9 +6,13 @@ namespace AliHaFFMPEG
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing && (components != null))
+            if (disposing)
             {
-                components.Dispose();
+                Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+                if (components != null)
+                {
+                    components.Dispose();
+                }
             }
 
             base.Dispose(disposing);
@@ -34,6 +38,7 @@ namespace AliHaFFMPEG
             lvPresets.Location = new System.Drawing.Point(12, 12);
             lvPresets.MultiSelect = false;
             lvPresets.Name = "lvPresets";
+            lvPresets.ShowItemToolTips = true;
             lvPresets.Size = new System.Drawing.Size(860, 400);
             lvPresets.TabIndex = 0;
             lvPresets.UseCompatibleStateImageBehavior = false;

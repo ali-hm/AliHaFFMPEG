@@ -125,6 +125,44 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Empty(CompatibilityChecker.Validate(
                 new ConversionSettings { VideoCodec = "prores", QualityMode = QualityMode.TargetSizeMb }, "mov"));
         }
+
+        [Fact]
+        public void CompatibilityChecker_CatchesFilterConflicts_ProfileMismatch_AndContainerRejections()
+        {
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "copy", ExtraArgs = "-vf scale=720:-2" }, "mkv"),
+                w => w.Contains("stream copy"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", ScaleHeight = "720", ExtraArgs = "-filter_complex [0:v]null[v]" }, "mkv"),
+                w => w.Contains("-filter_complex"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", ScaleHeight = "721" }, "mkv"),
+                w => w.Contains("Odd scale"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", Profile = "high", PixFormat = "yuv420p10le" }, "mkv"),
+                w => w.Contains("8-bit"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libx264", Subtitles = "mov_text" }, "mkv"),
+                w => w.Contains("mov_text"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libvpx-vp9", Subtitles = "copy" }, "webm"),
+                w => w.Contains("WebVTT"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { AudioCodec = "aac" }, "mpg"),
+                w => w.Contains("MPEG"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { AudioCodec = "libmp3lame" }, "aac"),
+                w => w.Contains("aac"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { AudioCodec = "libopus" }, "wma"),
+                w => w.Contains("WMA"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "mpeg4" }, "flv"),
+                w => w.Contains("FLV"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { ExtraArgs = "positional_output.mkv" }, "mkv"),
+                w => w.Contains("positional token"));
+        }
     }
 
     public class UpdateCheckerTests
@@ -198,11 +236,25 @@ namespace AliHaFFMPEG.Core.Tests
         [InlineData("just-one-part")]
         [InlineData("owner/repo/extra")]
         [InlineData("../evil/repo")]
+        [InlineData("./.")]
+        [InlineData("owner/.")]
         [InlineData("owner/repo?foo=bar")]
         public void InvalidRepository_IsRejected(string badRepo)
         {
             Assert.False(UpdateChecker.IsValidRepository(badRepo));
             Assert.Throws<ArgumentException>(() => UpdateChecker.BuildApiUrl(badRepo));
+        }
+
+        [Fact]
+        public void ParseLatestRelease_RejectsDraftPrerelease_AndNonHttpsAssetUrl()
+        {
+            Assert.Null(UpdateChecker.ParseLatestRelease(@"{ ""tag_name"": ""v2.2.0"", ""draft"": true, ""assets"": [] }"));
+            Assert.Null(UpdateChecker.ParseLatestRelease(@"{ ""tag_name"": ""v2.2.0"", ""prerelease"": true, ""assets"": [] }"));
+            var httpInfo = UpdateChecker.ParseLatestRelease(@"{
+              ""tag_name"": ""v2.2.0"",
+              ""assets"": [{ ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""http://example.com/app.zip"", ""size"": 100 }]
+            }");
+            Assert.Null(httpInfo.AssetUrl);
         }
 
         [Fact]
@@ -217,32 +269,45 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
-        public void ParseLatestRelease_MatchesSha256OnlyForSelectedAsset()
+        public void ParseLatestRelease_PrefersSha256SumsAssetOverNotes_AndMatchesWholeToken()
         {
             var otherHash = new string('1', 64);
             var zipHash = new string('a', 64);
-            var json = @"{
+            var jsonWithSums = @"{
   ""tag_name"": ""v2.3.0"",
-  ""body"": ""SHA256 (other.exe): " + otherHash + @"\nSHA256 (AliHaFFMPEG-win-x64.zip): " + zipHash + @""",
+  ""body"": ""SHA256 (AliHaFFMPEG-win-x64.zip): " + otherHash + @""",
   ""assets"": [
     { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 },
     { ""name"": ""SHA256SUMS.txt"", ""browser_download_url"": ""https://example.com/SHA256SUMS.txt"", ""size"": 80 }
   ]
 }";
-            var info = UpdateChecker.ParseLatestRelease(json);
-            Assert.Equal(zipHash, info.ExpectedSha256);
+            var infoWithSums = UpdateChecker.ParseLatestRelease(jsonWithSums);
+            Assert.Equal("url:https://example.com/SHA256SUMS.txt", infoWithSums.ExpectedSha256);
 
-            // When notes only have an unrelated 64-hex string, fall back to SHA256SUMS.txt URL
-            var unrelatedJson = @"{
+            // Without SHA256SUMS.txt, notes must match exact asset token (not prefix/suffix variations)
+            var notesOnly = @"{
   ""tag_name"": ""v2.3.0"",
-  ""body"": ""Commit " + otherHash + @""",
+  ""body"": ""SHA256 (old-AliHaFFMPEG-win-x64.zip): " + otherHash + @"\nSHA256 (AliHaFFMPEG-win-x64.zip): " + zipHash + @""",
   ""assets"": [
-    { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 },
-    { ""name"": ""SHA256SUMS.txt"", ""browser_download_url"": ""https://example.com/SHA256SUMS.txt"", ""size"": 80 }
+    { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 }
   ]
 }";
-            var info2 = UpdateChecker.ParseLatestRelease(unrelatedJson);
-            Assert.Equal("url:https://example.com/SHA256SUMS.txt", info2.ExpectedSha256);
+            var infoNotes = UpdateChecker.ParseLatestRelease(notesOnly);
+            Assert.Equal(zipHash, infoNotes.ExpectedSha256);
+
+            var prefixMismatchOnly = @"{
+  ""tag_name"": ""v2.3.0"",
+  ""body"": ""SHA256 (old-AliHaFFMPEG-win-x64.zip): " + otherHash + @""",
+  ""assets"": [
+    { ""name"": ""AliHaFFMPEG-win-x64.zip"", ""browser_download_url"": ""https://example.com/app.zip"", ""size"": 100 }
+  ]
+}";
+            Assert.Null(UpdateChecker.ParseLatestRelease(prefixMismatchOnly).ExpectedSha256);
+
+            // Also verify mid-ExtraArgs positional output warning
+            var warnings = CompatibilityChecker.Validate(
+                new ConversionSettings { ExtraArgs = "-af loudnorm positional_output.mkv" }, "mkv");
+            Assert.Contains(warnings, w => w.Contains("positional_output.mkv"));
         }
     }
 }

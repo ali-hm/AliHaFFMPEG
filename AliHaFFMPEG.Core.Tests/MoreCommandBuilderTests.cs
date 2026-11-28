@@ -176,5 +176,79 @@ namespace AliHaFFMPEG.Core.Tests
             var args = CommandBuilder.Build(s, "in.mp4", "out.mkv");
             Assert.Equal("-i \"in.mp4\" -map 0:V? -map 0:a? -af loudnorm \"out.mkv\"", args);
         }
+
+        [Fact]
+        public void ExtraArgs_HoistsExtraInputBeforeMap_AndSupportsStillImageGif()
+        {
+            var s = new ConversionSettings { ExtraArgs = "-i overlay.png -map 1:v" };
+            var list = CommandBuilder.BuildArguments(s, "in.mp4", "out.mkv");
+            var idxSecondInput = list.IndexOf("overlay.png");
+            var idxMap = list.IndexOf("-map");
+            Assert.True(idxSecondInput > 0 && idxSecondInput < idxMap);
+
+            var gifArgs = CommandBuilder.BuildArguments(
+                new ConversionSettings { Format = "gif" }, "in.png", "out.gif", isStillImage: true);
+            Assert.Contains("0:V:0", gifArgs);
+            Assert.Contains(gifArgs, a => a.Contains("stats_mode=single"));
+            Assert.DoesNotContain(gifArgs, a => a.Contains("fps=10"));
+        }
+
+        [Fact]
+        public void NativeOpus_AddsStrictMinusTwo_AndNegativeCrfUsesAsciiMinusUnderSwedishLocale()
+        {
+            var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
+                var args = CommandBuilder.BuildArguments(
+                    new ConversionSettings
+                    {
+                        VideoCodec = "libx264",
+                        Crf = 20,
+                        TrimStartSeconds = 1.5,
+                        TrimEndSeconds = 10.25,
+                        AudioCodec = "opus"
+                    },
+                    "in.mp4", "out.mkv");
+                Assert.Contains("-strict", args);
+                Assert.Contains("-2", args);
+                Assert.Contains("1.5", args);
+                Assert.Contains("8.75", args);
+
+                var clamped = CommandBuilder.ComputeTargetBitrate(
+                    new ConversionSettings { TargetSizeMb = 999999 }, 0.001);
+                Assert.Equal(1_000_000, clamped);
+
+                var twoPassArgs = CommandBuilder.BuildArguments(
+                    new ConversionSettings
+                    {
+                        VideoCodec = "libx264",
+                        QualityMode = QualityMode.TargetSizeMb,
+                        TargetSizeMb = 25.5
+                    },
+                    "in.mp4", "out.mp4", pass: 1, totalDurationSeconds: 100);
+                Assert.DoesNotContain(twoPassArgs, a => a.Contains('\u2212'));
+                Assert.DoesNotContain(twoPassArgs, a => a.Contains(','));
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = prev;
+            }
+        }
+
+        [Fact]
+        public void SubMillisecondTrim_AndDashRelativeOutput_AreHandledSafely()
+        {
+            Assert.Throws<ArgumentException>(() =>
+                CommandBuilder.Build(new ConversionSettings { VideoCodec = "libx264", Crf = 64 }, "in.mp4", "out.mkv"));
+            Assert.Throws<ArgumentException>(() =>
+                CommandBuilder.Build(new ConversionSettings { TrimStartSeconds = 1, TrimEndSeconds = 1.00001 }, "in.mp4", "out.mkv"));
+
+            var list = CommandBuilder.BuildArguments(
+                new ConversionSettings { TrimStartSeconds = 1, TrimEndSeconds = 1.0005 }, "in.mp4", "-dash.mkv");
+            Assert.Contains("0.0005", list);
+            Assert.Equal(".\\-dash.mkv", list[list.Count - 1]);
+        }
     }
 }

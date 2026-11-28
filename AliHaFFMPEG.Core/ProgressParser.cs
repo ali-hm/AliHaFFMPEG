@@ -36,7 +36,7 @@ namespace AliHaFFMPEG.Core
                 case "out_time_ms":
                     // ffmpeg reports microseconds here (out_time_ms is a legacy alias with the same unit)
                     if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var micro) &&
-                        micro > 0)
+                        double.IsFinite(micro) && micro > 0)
                     {
                         result.OutputSeconds = micro / 1000000.0;
                     }
@@ -51,9 +51,11 @@ namespace AliHaFFMPEG.Core
                     break;
 
                 case "speed":
-                    var numeric = value.EndsWith("x") ? value.Substring(0, value.Length - 1) : value;
+                    var numeric = value.EndsWith("x", StringComparison.OrdinalIgnoreCase)
+                        ? value.Substring(0, value.Length - 1)
+                        : value;
                     if (double.TryParse(numeric, NumberStyles.Float, CultureInfo.InvariantCulture, out var speed) &&
-                        speed > 0)
+                        double.IsFinite(speed) && speed > 0)
                     {
                         result.Speed = speed;
                     }

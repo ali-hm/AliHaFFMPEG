@@ -9,24 +9,45 @@ namespace AliHaFFMPEG.Core
     {
         public static string FindTool(string fileName)
         {
-            // look next to the application executable first, then in PATH
-            var local = Path.Combine(AppContext.BaseDirectory, fileName);
-            if (File.Exists(local))
+            return FindTool(fileName, AppContext.BaseDirectory, Environment.GetEnvironmentVariable("PATH"));
+        }
+
+        internal static string FindTool(string fileName, string baseDirectory, string pathVar)
+        {
+            if (string.IsNullOrWhiteSpace(fileName))
             {
-                return local;
+                return null;
             }
 
-            var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-            foreach (var dir in pathVar.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            if (!string.IsNullOrEmpty(baseDirectory))
+            {
+                try
+                {
+                    var local = Path.GetFullPath(Path.Combine(baseDirectory, fileName));
+                    if (File.Exists(local))
+                    {
+                        return local;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (NotSupportedException)
+                {
+                }
+            }
+
+            foreach (var dir in (pathVar ?? string.Empty).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 try
                 {
                     var cleaned = dir.Trim().Trim('"').Trim();
-                    if (string.IsNullOrEmpty(cleaned))
+                    // Ignore relative, drive-relative (C:foo), or drive-root-relative (\foo) PATH entries.
+                    if (string.IsNullOrEmpty(cleaned) || !Path.IsPathFullyQualified(cleaned))
                     {
                         continue;
                     }
-                    var candidate = Path.Combine(cleaned, fileName);
+                    var candidate = Path.GetFullPath(Path.Combine(cleaned, fileName));
                     if (File.Exists(candidate))
                     {
                         return candidate;

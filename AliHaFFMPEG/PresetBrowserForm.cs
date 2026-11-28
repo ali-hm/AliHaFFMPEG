@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Generic;
+using System.Drawing;
 using System.Windows.Forms;
 using AliHaFFMPEG.Core;
+using Microsoft.Win32;
 
 namespace AliHaFFMPEG
 {
@@ -14,17 +15,39 @@ namespace AliHaFFMPEG
         {
             InitializeComponent();
             AppIcon.Apply(this);
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        }
+
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(ApplyThemeColors));
+            }
+        }
+
+        private void ApplyThemeColors()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            lblHint.ForeColor = SystemInformation.HighContrast
+                ? SystemColors.ControlText
+                : Color.FromArgb(85, 85, 85);
         }
 
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
+            ApplyThemeColors();
 
             var row = 0;
             foreach (var pair in BuiltInPresets.All)
             {
-                var item = new ListViewItem(pair.Key) { Tag = pair.Value };
-                item.SubItems.Add(BuiltInPresets.Describe(pair.Value));
+                var desc = BuiltInPresets.Describe(pair.Value);
+                var item = new ListViewItem(pair.Key) { Tag = pair.Value, ToolTipText = desc };
+                item.SubItems.Add(desc);
                 lvPresets.Items.Add(item);
                 row++;
             }

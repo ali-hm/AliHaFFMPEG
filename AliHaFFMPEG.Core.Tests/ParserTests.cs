@@ -48,6 +48,24 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Theory]
+        [InlineData("out_time_us=Infinity")]
+        [InlineData("out_time_ms=NaN")]
+        [InlineData("speed=Infinityx")]
+        [InlineData("speed=NaNx")]
+        public void NonFiniteValues_AreIgnored(string line)
+        {
+            Assert.False(ProgressParser.Parse(line).Updated);
+        }
+
+        [Fact]
+        public void Speed_HandlesUppercaseMultiplier()
+        {
+            var p = ProgressParser.Parse("speed=3.5X");
+            Assert.True(p.Updated);
+            Assert.Equal(3.5, p.Speed.Value, 6);
+        }
+
+        [Theory]
         [InlineData("frame=123")]
         [InlineData("progress=end")]
         [InlineData("progress=continue")]
@@ -102,10 +120,19 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
-        public void FormatDuration_HandlesOver24Hours()
+        public void FormatSeconds_PreservesSubMillisecondPrecision()
+        {
+            Assert.Equal("0.0001", TimeParser.FormatSeconds(0.0001));
+            Assert.Equal("0.0005", TimeParser.FormatSeconds(0.0005));
+        }
+
+        [Fact]
+        public void FormatDuration_HandlesOver24Hours_AndHugeValuesWithoutOverflow()
         {
             Assert.Equal("00:00:00", TimeParser.FormatDuration(-5));
+            Assert.Equal("00:00:00", TimeParser.FormatDuration(double.NaN));
             Assert.Equal("25:01:01", TimeParser.FormatDuration(90061.9));
+            Assert.Equal("99999:59:59", TimeParser.FormatDuration(1e20));
         }
     }
 
@@ -120,18 +147,44 @@ namespace AliHaFFMPEG.Core.Tests
 }";
 
         [Fact]
-        public void Json_IsParsedIntoMediaInfo()
+        public void Json_IsParsedIntoMediaInfo_EvenUnderCommaDecimalCulture()
         {
-            var info = MediaInfoReader.ParseMediaInfoJson(SampleJson);
+            var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+                var info = MediaInfoReader.ParseMediaInfoJson(SampleJson);
+                Assert.NotNull(info);
+                Assert.True(info.HasVideoStream);
+                Assert.False(info.IsStillImage);
+                Assert.Equal("h264", info.VideoCodec);
+                Assert.Equal("aac", info.AudioCodec);
+                Assert.Equal(128.0, info.AudioBitrateKbps.Value, 3);
+                Assert.Equal(0, info.SubtitleCount);
+                Assert.Equal(1920, info.Width.Value);
+                Assert.Equal(1080, info.Height.Value);
+                Assert.Equal(123.456, info.DurationSeconds.Value, 3);
+                Assert.Equal("4.2 Mb/s", info.Bitrate);
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = prev;
+            }
+        }
+
+        [Fact]
+        public void Json_IdentifiesStillImage_AndReturnsNullForEmptyObject()
+        {
+            Assert.Null(MediaInfoReader.ParseMediaInfoJson("{}"));
+            var pngJson = @"{
+  ""streams"": [{ ""codec_type"": ""video"", ""codec_name"": ""png"", ""width"": 64, ""height"": 64 }],
+  ""format"": { ""format_name"": ""png_pipe"" }
+}";
+            var info = MediaInfoReader.ParseMediaInfoJson(pngJson);
             Assert.NotNull(info);
-            Assert.Equal("h264", info.VideoCodec);
-            Assert.Equal("aac", info.AudioCodec);
-            Assert.Equal(128.0, info.AudioBitrateKbps.Value, 3);
-            Assert.Equal(0, info.SubtitleCount);
-            Assert.Equal(1920, info.Width.Value);
-            Assert.Equal(1080, info.Height.Value);
-            Assert.Equal(123.456, info.DurationSeconds.Value, 3);
-            Assert.Equal("4.2 Mb/s", info.Bitrate);
+            Assert.True(info.HasVideoStream);
+            Assert.True(info.IsStillImage);
         }
 
         [Fact]

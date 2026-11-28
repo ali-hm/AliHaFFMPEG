@@ -171,12 +171,13 @@ namespace AliHaFFMPEG.Core
             },
             ["Animated GIF (10 fps, 480px)"] = new MyPreset
             {
+                Scale = "480",
                 Format = "gif"
             }
         };
         static BuiltInPresets()
         {
-            // every built-in carries its own name so it can be looked up and shown
+            // Backfill PresetName so built-ins work anywhere a saved MyPreset is expected.
             foreach (var pair in All)
             {
                 if (string.IsNullOrEmpty(pair.Value.PresetName))

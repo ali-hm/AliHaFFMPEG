@@ -1,7 +1,10 @@
 name: build-and-test
 
 # Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
-# Validates every push and pull request: full solution build + 140+ unit tests.
+# Validates every push and pull request: full solution build, Core unit tests, and WinForms UI tests.
+
+permissions:
+  contents: read
 
 on:
   push:
@@ -27,5 +30,15 @@ jobs:
       - name: Build (Release)
         run: dotnet build AliHaFFMPEG.sln -c Release --no-restore
 
-      - name: Test
+      - name: Test Core
         run: dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build
+
+      - name: Ensure ffmpeg for UI tests
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+          }
+
+      - name: Test UI (FlaUI)
+        run: dotnet test AliHaFFMPEG.UiTests -c Release --no-build

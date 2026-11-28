@@ -9,7 +9,7 @@ choose a preset, watch real progress with ETA. No command line required
 ## Features
 
 - **Files & Queue tab**: select a single file, use **Add Files**, or **drag & drop**
-  a whole folder of media; per-file status (Pending / Converting / Done / Failed),
+  a whole folder of media; per-file status (Pending / Converting / Done / Failed / Canceled),
   Retry Failed, Clear, Remove Selected
 - **Live media info**: resolution, codecs, duration and bitrate via ffprobe
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
@@ -103,9 +103,9 @@ pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0
 6. Pushes the branch **and the tag**. The tag push triggers the `release`
    workflow (`.github/workflows/release.yml`), which re-verifies the tag
    matches `<Version>`, builds, tests, zips and attaches the asset.
-7. Also creates the GitHub Release itself (without assets) so the notes are
-   deterministic; if the workflow created it first, the script just refreshes
-   the notes. Without `gh` installed, it simply lets the workflow do it.
+7. Creates the GitHub Release shell (without assets) if it does not already exist;
+   once the workflow attaches the zip and checksums, CI updates the notes with the
+   SHA256 digest. Without `gh` installed, the workflow creates the release itself.
 
 **Dry runs** (nothing pushed or published):
 

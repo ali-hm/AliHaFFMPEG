@@ -144,16 +144,24 @@ namespace AliHaFFMPEG.UiTests
                 TimeSpan.FromSeconds(3), "PresetBrowserForm Apply did not update lblPresetInfo.");
             _output.WriteLine("PASS: PresetBrowserForm -> selected 'Half the size' and clicked Apply");
 
-            // Save custom preset via PresetNameForm -> verify saved -> Delete it cleanly
+            // Save custom preset with blank name shows validation dialog instead of closing PresetNameForm
             InvokeButtonAsync(WaitById(win, "btnSavePreset"));
             var saveDialog = WaitForDialog(session, "Preset");
             var txtPresetName = WaitById(saveDialog, "txtPresetName").AsTextBox();
+            txtPresetName.Text = "   ";
+            InvokeButtonAsync(WaitById(saveDialog, "btnOK"));
+            var blankNameWarning = WaitForDialog(session, "Save Preset");
+            CloseModalButton(blankNameWarning, "OK");
+            WaitForCondition(() => GetOpenDialogs(session).Any(d => (d.Title ?? string.Empty).Contains("Preset")),
+                TimeSpan.FromSeconds(3), "PresetNameForm closed on empty name.");
+
+            // Save custom preset via PresetNameForm -> verify saved -> Delete it cleanly
             txtPresetName.Text = "FlaUiSmokePreset";
             InvokeButtonAsync(WaitById(saveDialog, "btnOK"));
             WaitUntilNoDialogs(session);
             WaitForCondition(() => ReadText(lblPresetInfo).Contains("FlaUiSmokePreset (saved)"),
                 TimeSpan.FromSeconds(3), "Saved preset did not appear in lblPresetInfo.");
-            _output.WriteLine("PASS: btnSavePreset -> PresetNameForm saved 'FlaUiSmokePreset'");
+            _output.WriteLine("PASS: btnSavePreset -> PresetNameForm validated blank input and saved 'FlaUiSmokePreset'");
 
             InvokeButtonAsync(WaitById(win, "btnDeletePreset"));
             var confirmDel = WaitForDialog(session, "Confirm");
@@ -259,6 +267,8 @@ namespace AliHaFFMPEG.UiTests
                 var ctrl = WaitById(about, id);
                 Assert.False(string.IsNullOrWhiteSpace(ctrl.Name), $"AboutForm.{id} has empty UIA Name.");
             }
+            Assert.StartsWith("Releases on GitHub", WaitById(about, "lnkReleases").Name, StringComparison.Ordinal);
+            Assert.StartsWith("Source code on GitHub", WaitById(about, "lnkGithub").Name, StringComparison.Ordinal);
             _output.WriteLine("PASS: AboutForm -> all links, labels, and action buttons present with UIA names");
 
             // Escape closes AboutForm via CancelButton
@@ -278,11 +288,7 @@ namespace AliHaFFMPEG.UiTests
         public void ClickThrough_LiveConversion_QueueLifecycle_AndClear()
         {
             var ffmpeg = AppSession.LocateFfmpeg();
-            if (string.IsNullOrEmpty(ffmpeg))
-            {
-                _output.WriteLine("SKIPPED live conversion: ffmpeg.exe not available on this machine.");
-                return;
-            }
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for live conversion UI tests.");
 
             using var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg));
             var win = session.MainWindow;
@@ -343,9 +349,10 @@ namespace AliHaFFMPEG.UiTests
             WaitForCondition(() =>
                 {
                     var text = ReadText(txtLog);
-                    return !text.Contains("No conversion log yet") && text.Length > 20;
+                    return !text.Contains("No conversion log yet") &&
+                           text.Contains("ffmpeg version", StringComparison.OrdinalIgnoreCase);
                 },
-                TimeSpan.FromSeconds(5), "txtLog did not populate with live ffmpeg output.");
+                TimeSpan.FromSeconds(5), "txtLog did not populate with complete live ffmpeg output from char 0.");
             _output.WriteLine("PASS: Command & Log -> txtLog populated with real ffmpeg output");
 
             // Select queue row and remove it via Remove Selected, restoring lblQueueEmpty
@@ -369,6 +376,18 @@ namespace AliHaFFMPEG.UiTests
             WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
                 TimeSpan.FromSeconds(20),
                 () => "Second conversion did not finish cleanly. Progress=" + ReadText(lblProgress));
+
+            // Re-clicking Convert when single-file Done item is already in queue must report Queue finished
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+            var queueFinishedModal = WaitForDialog(session, "Queue finished");
+            CloseModalButton(queueFinishedModal, "OK");
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnConvert on completed single-file queue -> opens 'Queue finished' instead of duplicating");
+
+            // Overwrite mode ("Keep name only") prompts before overwriting existing file
+            SelectTab(win, "Settings");
+            SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
+            SelectTab(win, "Files");
             InvokeButtonAsync(WaitById(win, "btnClearQueue"));
             WaitForCondition(() =>
                 {
@@ -376,7 +395,109 @@ namespace AliHaFFMPEG.UiTests
                     return empty != null && !empty.IsOffscreen;
                 },
                 TimeSpan.FromSeconds(3), "lblQueueEmpty did not reappear after Clear Queue.");
-            _output.WriteLine("PASS: btnClearQueue -> emptied queue and restored lblQueueEmpty empty state");
+
+            var existingOutFile = Path.Combine(secondOut, Path.GetFileNameWithoutExtension(inputClip) + ".mkv");
+            File.WriteAllText(existingOutFile, "sentinel");
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+            var overwriteModal = WaitForDialog(session, "Overwrite");
+            CloseModalButton(overwriteModal, "No");
+            WaitUntilNoDialogs(session);
+            Assert.Equal("sentinel", File.ReadAllText(existingOutFile));
+            _output.WriteLine("PASS: Keep name only -> overwrite confirmation declined without modifying existing file");
+
+            InvokeButtonAsync(WaitById(win, "btnClearQueue"));
+            WaitForCondition(() =>
+                {
+                    var empty = win.FindFirstDescendant(cf => cf.ByAutomationId("lblQueueEmpty"));
+                    return empty != null && !empty.IsOffscreen;
+                },
+                TimeSpan.FromSeconds(3), "lblQueueEmpty did not reappear after final Clear Queue.");
+        }
+
+        [Fact]
+        public void ClickThrough_CancelMidRun_RetryFailed_TwoPass_AndSettingsPersistence()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for UI conversion regression tests.");
+
+            var persistedTemp = Path.Combine(Path.GetTempPath(), "aliha_persist_" + Guid.NewGuid().ToString("N"));
+            var persistedData = Path.Combine(persistedTemp, "data");
+            var customDest = Path.Combine(persistedTemp, "dest");
+            Directory.CreateDirectory(persistedData);
+            Directory.CreateDirectory(customDest);
+            var settingsJsonPath = Path.Combine(persistedData, "settings.json");
+            File.WriteAllText(settingsJsonPath,
+                "{\n  \"DestFolder\": \"" + customDest.Replace("\\", "\\\\") + "\",\n" +
+                "  \"ShutdownWhenDone\": false,\n  \"NotifyWhenDone\": false,\n" +
+                "  \"UpdateRepository\": \"custom-owner/custom-repo\"\n}");
+
+            try
+            {
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), persistedData))
+                {
+                    var win = session.MainWindow;
+
+                    // Verify drive-relative destination rejects invalid path cleanly
+                    var txtDest = WaitById(win, "txtDestFolder").AsTextBox();
+                    Assert.Equal(customDest, txtDest.Text);
+
+                    var longClip = Path.Combine(session.TempRoot, "long_clip.mp4");
+                    CreateSampleClip(ffmpeg, longClip, durationSeconds: 8.0, size: "640x360");
+                    WaitById(win, "txtFilePath").AsTextBox().Text = longClip;
+
+                    txtDest.Text = "C:relative";
+                    InvokeButtonAsync(WaitById(win, "btnConvert"));
+                    var invalidDest = WaitForDialog(session, "Invalid destination");
+                    CloseModalButton(invalidDest, "OK");
+                    WaitUntilNoDialogs(session);
+
+                    txtDest.Text = customDest;
+
+                    // Slow re-encode so we can reliably Stop mid-conversion and Retry Failed
+                    SelectTab(win, "Settings");
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+                    SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "veryslow");
+
+                    SelectTab(win, "Files");
+                    var btnConvert = WaitById(win, "btnConvert");
+                    InvokeButtonAsync(btnConvert);
+                    WaitForCondition(() => ReadText(btnConvert).Contains("Stop", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(5), "btnConvert did not switch to Stop.");
+                    InvokeButtonAsync(btnConvert);
+
+                    var lblProgress = WaitById(win, "lblProgress");
+                    WaitForCondition(() => ReadText(lblProgress).Contains("canceled", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), () => "Cancel did not report canceled status: " + ReadText(lblProgress));
+
+                    // Retry Failed resets canceled row back to Pending
+                    InvokeButtonAsync(WaitById(win, "btnRetryFailed"));
+                    WaitForCondition(() => ReadText(lblProgress).Contains("reset to Pending", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(3), "Retry Failed did not reset canceled item.");
+
+                    // Switch to 2-pass Fit in 25 MB preset on short clip and verify conversion completes
+                    InvokeButtonAsync(WaitById(win, "btnClearQueue"));
+                    var shortClip = Path.Combine(session.TempRoot, "short_clip.mp4");
+                    CreateSampleClip(ffmpeg, shortClip, durationSeconds: 0.6, size: "160x120");
+                    WaitById(win, "txtFilePath").AsTextBox().Text = shortClip;
+                    SelectTab(win, "Settings");
+                    SelectComboItemContaining(session, WaitById(win, "cmbQuickPreset").AsComboBox(), "Fit in 25 MB");
+                    SelectTab(win, "Files");
+                    InvokeButtonAsync(btnConvert);
+                    WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
+                        TimeSpan.FromSeconds(30), () => "2-pass conversion failed: " + ReadText(lblProgress));
+                }
+
+                // Verify settings.json preserved custom DestFolder and UpdateRepository on graceful exit
+                var saved = File.ReadAllText(settingsJsonPath);
+                Assert.Contains("custom-owner/custom-repo", saved);
+                Assert.Contains("dest", saved);
+            }
+            finally
+            {
+                try { Directory.Delete(persistedTemp, true); } catch { }
+            }
         }
 
         private static void InvokeButtonAsync(AutomationElement element)
@@ -643,8 +764,9 @@ namespace AliHaFFMPEG.UiTests
             Assert.True(res.Success, messageFactory());
         }
 
-        private static void CreateSampleClip(string ffmpegExe, string outputPath)
+        private static void CreateSampleClip(string ffmpegExe, string outputPath, double durationSeconds = 0.5, string size = "160x120")
         {
+            var durText = durationSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpegExe,
@@ -654,8 +776,8 @@ namespace AliHaFFMPEG.UiTests
             };
             foreach (var arg in new[]
             {
-                "-y", "-f", "lavfi", "-i", "color=c=blue:s=160x120:d=0.5:r=24",
-                "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+                "-y", "-f", "lavfi", "-i", $"color=c=blue:s={size}:d={durText}:r=24",
+                "-f", "lavfi", "-i", $"sine=frequency=440:duration={durText}",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", outputPath
             })
             {
@@ -711,13 +833,14 @@ namespace AliHaFFMPEG.UiTests
                 return null;
             }
 
-            public static AppSession Launch(ITestOutputHelper output, string prependPathDir = null)
+            public static AppSession Launch(ITestOutputHelper output, string prependPathDir = null, string customDataDir = null)
             {
                 var exePath = Path.Combine(AppContext.BaseDirectory, "AliHaFFMPEG.exe");
                 Assert.True(File.Exists(exePath), "AliHaFFMPEG.exe not found at " + exePath);
 
                 var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_flaui_" + Guid.NewGuid().ToString("N"));
-                var dataDir = Path.Combine(tempRoot, "data");
+                Directory.CreateDirectory(tempRoot);
+                var dataDir = customDataDir ?? Path.Combine(tempRoot, "data");
                 Directory.CreateDirectory(dataDir);
 
                 var psi = new ProcessStartInfo(exePath)

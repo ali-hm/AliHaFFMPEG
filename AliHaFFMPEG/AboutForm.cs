@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using AliHaFFMPEG.Core;
+using Microsoft.Win32;
 
 namespace AliHaFFMPEG
 {
@@ -14,13 +16,19 @@ namespace AliHaFFMPEG
         private readonly string _installDirectory;
         private readonly string _repository;
         private readonly Action _onToolsChanged;
+        private readonly Func<bool> _isConversionRunning;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
         private UpdateInfo _update;
         private bool _busy;
-        private bool _checkingUpdate;
+        private Task _activeCheckTask;
+        public bool ToolsChanged { get; private set; }
 
-        public AboutForm(string ffmpegPath, string installDirectory, string repository, Action onToolsChanged = null)
+        public AboutForm(
+            string installDirectory,
+            string repository,
+            Action onToolsChanged = null,
+            Func<bool> isConversionRunning = null)
         {
             InitializeComponent();
             AppIcon.Apply(this);
@@ -30,11 +38,50 @@ namespace AliHaFFMPEG
                 ? repository.Trim()
                 : UpdateChecker.DefaultRepository;
             _onToolsChanged = onToolsChanged;
+            _isConversionRunning = isConversionRunning;
 
             lblFfmpeg.TextChanged += OnStackedTextChanged;
             lblStatus.TextChanged += OnStackedTextChanged;
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
+            ApplyThemeColors();
             StackAboutContent();
+        }
+
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(ApplyThemeColors));
+            }
+        }
+
+        private void ApplyThemeColors()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            if (SystemInformation.HighContrast)
+            {
+                lblFfmpeg.ForeColor = SystemColors.ControlText;
+                lnkReleases.LinkColor = SystemColors.HotTrack;
+                lnkReleases.ActiveLinkColor = SystemColors.HotTrack;
+                lnkReleases.VisitedLinkColor = SystemColors.HotTrack;
+                lnkGithub.LinkColor = SystemColors.HotTrack;
+                lnkGithub.ActiveLinkColor = SystemColors.HotTrack;
+                lnkGithub.VisitedLinkColor = SystemColors.HotTrack;
+            }
+            else
+            {
+                lblFfmpeg.ForeColor = Color.FromArgb(85, 85, 85);
+                lnkReleases.LinkColor = Color.FromArgb(0, 90, 158);
+                lnkReleases.ActiveLinkColor = Color.FromArgb(0, 63, 115);
+                lnkReleases.VisitedLinkColor = Color.FromArgb(91, 44, 142);
+                lnkGithub.LinkColor = Color.FromArgb(0, 90, 158);
+                lnkGithub.ActiveLinkColor = Color.FromArgb(0, 63, 115);
+                lnkGithub.VisitedLinkColor = Color.FromArgb(91, 44, 142);
+            }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -60,6 +107,8 @@ namespace AliHaFFMPEG
             BeginInvoke(new Action(StackAboutContent));
         }
 
+        private int ScalePx(int px) => (int)Math.Round(px * DeviceDpi / 96.0);
+
         /// <summary>Repositions wrapped labels and buttons top-down so variable-height text never overlaps lower controls.</summary>
         private void StackAboutContent()
         {
@@ -67,24 +116,30 @@ namespace AliHaFFMPEG
             _stacking = true;
             try
             {
+                var gap6 = ScalePx(6);
+                var gap8 = ScalePx(8);
+                var gap10 = ScalePx(10);
+                var padBottom = ScalePx(16);
+
                 var y = lblDescription.Top;
-                lblFfmpeg.Top = y + lblDescription.Height + 6;
-                y = lblFfmpeg.Top + lblFfmpeg.Height + 6;
+                lblFfmpeg.Top = y + lblDescription.Height + gap6;
+                y = lblFfmpeg.Top + lblFfmpeg.Height + gap6;
                 lblStatus.Top = y;
-                y += lblStatus.Height + 8;
+                y += lblStatus.Height + gap8;
                 lnkReleases.Top = y;
+                y += lnkReleases.Height + gap6;
                 lnkGithub.Top = y;
-                y += Math.Max(lnkReleases.Height, lnkGithub.Height) + 10;
+                y += lnkGithub.Height + gap10;
                 btnCheckUpdate.Top = y;
                 btnInstallUpdate.Top = y;
-                y += btnCheckUpdate.Height + 8;
+                y += btnCheckUpdate.Height + gap8;
                 btnDownloadFfmpeg.Top = y;
                 btnOpenDataFolder.Top = y;
-                y += btnDownloadFfmpeg.Height + 8;
+                y += btnDownloadFfmpeg.Height + gap8;
                 progressBar1.Top = y;
-                y += progressBar1.Height + 8;
+                y += progressBar1.Height + gap8;
                 btnClose.Top = y;
-                ClientSize = new System.Drawing.Size(ClientSize.Width, y + btnClose.Height + 16);
+                ClientSize = new Size(ClientSize.Width, y + btnClose.Height + padBottom);
             }
             finally
             {
@@ -99,9 +154,12 @@ namespace AliHaFFMPEG
             lblVersion.Text = AppVersion.GetTitle();
             lblAuthor.Text = "Author: Ali Hamidi";
             Text = AppVersion.GetTitle();
-            lnkReleases.Text = "github.com/" + _repository + "/releases";
-            lnkGithub.Text = "github.com/" + _repository;
+            lnkReleases.Text = "Releases on GitHub (" + _repository + ")";
+            lnkReleases.AccessibleName = lnkReleases.Text;
+            lnkGithub.Text = "Source code on GitHub (" + _repository + ")";
+            lnkGithub.AccessibleName = lnkGithub.Text;
             lblStatus.Text = "Ready.";
+            ApplyThemeColors();
             StackAboutContent();
 
             _ = RefreshFfmpegInfoAsync();
@@ -167,13 +225,22 @@ namespace AliHaFFMPEG
             btnInstallUpdate.Enabled = enabled && _update != null && !string.IsNullOrEmpty(_update.AssetUrl);
         }
 
-        private async Task CheckForUpdatesAsync(bool silent)
+        private Task CheckForUpdatesAsync(bool silent)
         {
-            if (_checkingUpdate)
+            if (_activeCheckTask != null && !_activeCheckTask.IsCompleted)
             {
-                return;
+                if (!silent && !IsDisposed)
+                {
+                    lblStatus.Text = "Checking GitHub for updates...";
+                }
+                return _activeCheckTask;
             }
-            _checkingUpdate = true;
+            _activeCheckTask = RunCheckForUpdatesAsync(silent);
+            return _activeCheckTask;
+        }
+
+        private async Task RunCheckForUpdatesAsync(bool silent)
+        {
             try
             {
                 if (!silent && !IsDisposed)
@@ -231,16 +298,23 @@ namespace AliHaFFMPEG
                 }
                 btnInstallUpdate.Enabled = false;
             }
-            finally
-            {
-                _checkingUpdate = false;
-            }
         }
 
         private async void btnCheckUpdate_Click(object sender, EventArgs e)
         {
             if (_busy)
             {
+                return;
+            }
+            var inFlight = _activeCheckTask;
+            if (inFlight != null && !inFlight.IsCompleted)
+            {
+                lblStatus.Text = "Checking GitHub for updates...";
+                await inFlight.ConfigureAwait(true);
+                if (!IsDisposed && !Disposing && _update == null)
+                {
+                    await CheckForUpdatesAsync(false).ConfigureAwait(true);
+                }
                 return;
             }
             await CheckForUpdatesAsync(false).ConfigureAwait(true);
@@ -250,6 +324,11 @@ namespace AliHaFFMPEG
         {
             if (_busy)
             {
+                return;
+            }
+            if (_isConversionRunning?.Invoke() == true)
+            {
+                lblStatus.Text = "Stop the active conversion before installing an update.";
                 return;
             }
             if (_update == null || string.IsNullOrEmpty(_update.AssetUrl))
@@ -301,7 +380,11 @@ namespace AliHaFFMPEG
                 }
 
                 lblStatus.Text = "Verifying checksum...";
-                AppUpdater.VerifyDownloadedFile(target, _update);
+                await Task.Run(() => AppUpdater.VerifyDownloadedFile(target, _update), _cts.Token).ConfigureAwait(true);
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
 
                 var script = AppUpdater.CreateApplyScript(target, _installDirectory, "AliHaFFMPEG.exe", Environment.ProcessId);
                 lblStatus.Text = "Installing - the app will close and restart automatically.";
@@ -377,13 +460,15 @@ namespace AliHaFFMPEG
                     .DownloadAndInstallAsync(_installDirectory, progress, FfmpegManager.DefaultBuildRepository, _cts.Token)
                     .ConfigureAwait(true);
 
+                ToolsChanged = true;
+                _onToolsChanged?.Invoke();
+
                 if (IsDisposed || Disposing)
                 {
                     return;
                 }
 
                 lblStatus.Text = report;
-                _onToolsChanged?.Invoke();
                 await RefreshFfmpegInfoAsync().ConfigureAwait(true);
             }
             catch (OperationCanceledException)
@@ -409,9 +494,13 @@ namespace AliHaFFMPEG
 
         private void OpenUrl(string url)
         {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return;
+            }
             try
             {
-                Process.Start(new ProcessStartInfo(url)
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri)
                 {
                     UseShellExecute = true
                 });

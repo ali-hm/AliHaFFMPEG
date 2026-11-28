@@ -16,6 +16,8 @@ namespace AliHaFFMPEG
         public QueueStatus Status { get; set; }
         public double? TotalSeconds { get; set; }
         public double? AudioBitrateKbps { get; set; }
+        public bool? HasVideoStream { get; set; }
+        public bool IsStillImage { get; set; }
         public string Error { get; set; }
     }
 }

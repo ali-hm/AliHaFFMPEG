@@ -43,9 +43,15 @@ namespace AliHaFFMPEG.Core
                     throw new ArgumentException(option + " must not contain control characters.");
                 }
             }
-            if (option == "Tune" || option == "EncoderPreset" || option == "PixFormat" ||
-                option == "Profile" || option == "Level" || option == "Subtitles" ||
-                option == "Format" || option == "VideoCodec" || option == "AudioCodec")
+            if (string.Equals(option, "Tune", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "EncoderPreset", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "PixFormat", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "Profile", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "Level", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "Subtitles", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "Format", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "VideoCodec", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(option, "AudioCodec", StringComparison.OrdinalIgnoreCase))
             {
                 if (value.IndexOfAny(new[] { ' ', '\t', '=' }) >= 0)
                 {
@@ -156,12 +162,27 @@ namespace AliHaFFMPEG.Core
 
             foreach (var token in tokens)
             {
-                var bare = token.Split(new[] { '=', ':' }, 2)[0];
+                var bare = token.Trim().Split(new[] { '=', ':', ' ', '\t' }, 2)[0];
                 if (string.Equals(bare, "-progress", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new ArgumentException(
                         "ExtraArgs must not set '-progress' - the app owns the progress pipe. " +
                         "Remove it from Extra Args.");
+                }
+            }
+
+            if (tokens.Count > 0)
+            {
+                var last = tokens[tokens.Count - 1];
+                if (string.Equals(last, "-i", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-vf", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-filter:v", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-filter_complex", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-af", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-filter:a", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(last, "-map", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ArgumentException($"ExtraArgs flag '{last}' requires a value.");
                 }
             }
 
@@ -280,30 +301,38 @@ namespace AliHaFFMPEG.Core
                 return false;
             }
             var raw = text.Trim();
+            foreach (var ch in raw)
+            {
+                if (char.IsWhiteSpace(ch))
+                {
+                    return false;
+                }
+            }
+
             var t = raw.ToLowerInvariant();
             double multiplier = 1.0;
-            if (t.EndsWith("mbps"))
+            if (t.EndsWith("mbps", StringComparison.Ordinal))
             {
-                t = t.Substring(0, t.Length - 4).Trim();
+                t = t.Substring(0, t.Length - 4);
                 multiplier = 1000.0;
             }
-            else if (t.EndsWith("kbps"))
+            else if (t.EndsWith("kbps", StringComparison.Ordinal))
             {
-                t = t.Substring(0, t.Length - 4).Trim();
+                t = t.Substring(0, t.Length - 4);
                 multiplier = 1.0;
             }
-            else if (t.EndsWith("k"))
+            else if (t.EndsWith("k", StringComparison.Ordinal))
             {
                 t = t.Substring(0, t.Length - 1);
             }
-            else if (t.EndsWith("m"))
+            else if (t.EndsWith("m", StringComparison.Ordinal))
             {
                 t = t.Substring(0, t.Length - 1);
                 multiplier = 1000.0;
             }
-            else if (t.EndsWith("bps"))
+            else if (t.EndsWith("bps", StringComparison.Ordinal))
             {
-                t = t.Substring(0, t.Length - 3).Trim();
+                t = t.Substring(0, t.Length - 3);
                 multiplier = 1.0 / 1000.0;
             }
             if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ||
@@ -316,8 +345,13 @@ namespace AliHaFFMPEG.Core
             {
                 number /= 1000.0;
             }
-            kbps = number * multiplier;
-            return double.IsFinite(kbps) && kbps > 0 && kbps < 1000000;
+            var candidate = number * multiplier;
+            if (!double.IsFinite(candidate) || candidate <= 0 || candidate >= 1000000)
+            {
+                return false;
+            }
+            kbps = candidate;
+            return true;
         }
     }
 }

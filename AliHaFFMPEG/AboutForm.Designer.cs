@@ -8,6 +8,7 @@
         {
             if (disposing)
             {
+                Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
                 _cts.Dispose();
                 components?.Dispose();
             }
@@ -95,6 +96,7 @@
             lnkReleases.AutoSize = true;
             lnkReleases.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
             lnkReleases.Location = new System.Drawing.Point(22, 214);
+            lnkReleases.MaximumSize = new System.Drawing.Size(520, 0);
             lnkReleases.Name = "lnkReleases";
             lnkReleases.TabIndex = 6;
             lnkReleases.TabStop = true;
@@ -108,7 +110,8 @@
             lnkGithub.ActiveLinkColor = System.Drawing.Color.FromArgb(0, 63, 115);
             lnkGithub.AutoSize = true;
             lnkGithub.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
-            lnkGithub.Location = new System.Drawing.Point(322, 214);
+            lnkGithub.Location = new System.Drawing.Point(22, 236);
+            lnkGithub.MaximumSize = new System.Drawing.Size(520, 0);
             lnkGithub.Name = "lnkGithub";
             lnkGithub.TabIndex = 7;
             lnkGithub.TabStop = true;

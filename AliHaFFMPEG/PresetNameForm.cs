@@ -16,7 +16,17 @@ namespace AliHaFFMPEG
 
         private void btnOK_Click(object sender, EventArgs e)
         {
-            PresetName = txtPresetName.Text;
+            var trimmed = (txtPresetName.Text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                MessageBox.Show(this, "Enter a preset name.", "Save Preset",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtPresetName.Focus();
+                return;
+            }
+            PresetName = trimmed;
+            DialogResult = DialogResult.OK;
+            Close();
         }
 
         private void PresetNameForm_Load(object sender, EventArgs e)

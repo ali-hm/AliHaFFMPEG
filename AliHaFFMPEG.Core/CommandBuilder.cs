@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 
@@ -15,22 +16,9 @@ namespace AliHaFFMPEG.Core
             "h264_amf", "hevc_amf", "av1_amf"
         };
 
-        public static readonly string[] AudioOnlyFormats = { "mp3", "m4a", "wav" };
-
         public static bool IsAudioOnlyFormat(string format)
         {
-            if (string.IsNullOrEmpty(format))
-            {
-                return false;
-            }
-
-            var container = ContainerCatalog.Find(format);
-            if (container != null)
-            {
-                return container.AudioOnly;
-            }
-
-            return AudioOnlyFormats.Contains(format, StringComparer.OrdinalIgnoreCase);
+            return !string.IsNullOrEmpty(format) && ContainerCatalog.Find(format)?.AudioOnly == true;
         }
 
         /// <summary>ffmpeg's MP3 encoder is called libmp3lame - accept the friendly alias too.</summary>
@@ -264,7 +252,8 @@ namespace AliHaFFMPEG.Core
             double? totalDurationSeconds = null,
             double? sourceAudioKbps = null,
             int? pass = null,
-            string passLogFile = null)
+            string passLogFile = null,
+            bool isStillImage = false)
         {
             if (s == null)
             {
@@ -284,11 +273,40 @@ namespace AliHaFFMPEG.Core
             var reEncodingVideo = !isAudioOnly && !isGif && !string.IsNullOrEmpty(videoCodec) && !isCopyVideo;
 
             var extraTokens = FfmpegArgValidator.TokenizeExtraArgs(s.ExtraArgs);
-            var hasExtraMovflags = extraTokens.Any(t => string.Equals(t, "-movflags", StringComparison.OrdinalIgnoreCase));
+            var hasExtraMovflags = extraTokens.Any(t =>
+                string.Equals(t, "-movflags", StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith("-movflags=", StringComparison.OrdinalIgnoreCase));
             var hasExtraNoAudio = extraTokens.Any(t => string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase));
+            var hasExtraStrict = extraTokens.Any(t =>
+                string.Equals(t, "-strict", StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith("-strict=", StringComparison.OrdinalIgnoreCase));
             var hasExtraVideoTag = extraTokens.Any(t =>
                 string.Equals(t, "-tag:v", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(t, "-vtag", StringComparison.OrdinalIgnoreCase));
+                t.StartsWith("-tag:v=", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(t, "-vtag", StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith("-vtag=", StringComparison.OrdinalIgnoreCase));
+
+            // Hoist any additional "-i <path>" inputs so they precede -map and output options.
+            var extraInputs = new List<string>();
+            if (extraTokens.Count > 1)
+            {
+                var withoutExtraInputs = new List<string>(extraTokens.Count);
+                for (var i = 0; i < extraTokens.Count; i++)
+                {
+                    if (string.Equals(extraTokens[i], "-i", StringComparison.OrdinalIgnoreCase) &&
+                        i + 1 < extraTokens.Count)
+                    {
+                        extraInputs.Add("-i");
+                        extraInputs.Add(extraTokens[i + 1]);
+                        i++;
+                    }
+                    else
+                    {
+                        withoutExtraInputs.Add(extraTokens[i]);
+                    }
+                }
+                extraTokens = withoutExtraInputs;
+            }
 
             // Merge user -vf/-filter:v into the builder's -vf chain (scale or GIF palette)
             // because ffmpeg silently drops earlier -vf flags when multiple are specified.
@@ -331,6 +349,11 @@ namespace AliHaFFMPEG.Core
                 args.Add(inputPath);
             }
 
+            if (extraInputs.Count > 0)
+            {
+                args.AddRange(extraInputs);
+            }
+
             if (s.TrimEndSeconds.HasValue)
             {
                 if (hasPositiveTrimStart)
@@ -361,7 +384,7 @@ namespace AliHaFFMPEG.Core
             else if (isGif)
             {
                 args.Add("-map");
-                args.Add("0:v:0");
+                args.Add("0:V:0");
             }
             else
             {
@@ -451,7 +474,9 @@ namespace AliHaFFMPEG.Core
                 var scaleHeight = string.IsNullOrEmpty(s.ScaleHeight) ? "480" : s.ScaleHeight.Trim();
                 var prefix = extraVideoFilters.Count > 0 ? string.Join(",", extraVideoFilters) + "," : string.Empty;
                 args.Add("-vf");
-                args.Add($"{prefix}fps=10,scale=-2:{scaleHeight}:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
+                args.Add(isStillImage
+                    ? $"{prefix}scale=-2:{scaleHeight}:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse"
+                    : $"{prefix}fps=10,scale=-2:{scaleHeight}:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
                 args.Add("-an");
                 args.Add("-loop");
                 args.Add("0");
@@ -460,7 +485,7 @@ namespace AliHaFFMPEG.Core
             if (pass == 1 || pass == 2)
             {
                 args.Add("-pass");
-                args.Add(pass.Value.ToString());
+                args.Add(pass.Value.ToString(CultureInfo.InvariantCulture));
                 if (!string.IsNullOrEmpty(passLogFile))
                 {
                     args.Add("-passlogfile");
@@ -488,6 +513,12 @@ namespace AliHaFFMPEG.Core
                 {
                     args.Add("-c:a");
                     args.Add(audioCodec);
+                    // ffmpeg marks its native opus encoder experimental without -strict -2.
+                    if (!hasExtraStrict && string.Equals(audioCodec, "opus", StringComparison.OrdinalIgnoreCase))
+                    {
+                        args.Add("-strict");
+                        args.Add("-2");
+                    }
                 }
 
                 if (!string.IsNullOrEmpty(s.AudioBitrate) && !string.IsNullOrEmpty(audioCodec) && !isCopyAudio)
@@ -526,7 +557,11 @@ namespace AliHaFFMPEG.Core
 
             if (!string.IsNullOrEmpty(outputPath))
             {
-                args.Add(outputPath);
+                // Avoid ffmpeg treating a dash-prefixed relative output filename as an option.
+                var safeOutput = !Path.IsPathRooted(outputPath) && outputPath.StartsWith("-", StringComparison.Ordinal)
+                    ? "." + Path.DirectorySeparatorChar + outputPath
+                    : outputPath;
+                args.Add(safeOutput);
             }
 
             return args;
@@ -535,13 +570,23 @@ namespace AliHaFFMPEG.Core
         public static string Build(ConversionSettings s, string inputPath, string outputPath,
             double? totalDurationSeconds = null, double? sourceAudioKbps = null)
         {
-            var args = BuildArguments(s, inputPath, outputPath, totalDurationSeconds, sourceAudioKbps);
+            return Build(s, inputPath, outputPath, totalDurationSeconds, sourceAudioKbps, isStillImage: false);
+        }
+
+        public static string Build(ConversionSettings s, string inputPath, string outputPath,
+            double? totalDurationSeconds, double? sourceAudioKbps, bool isStillImage)
+        {
+            var args = BuildArguments(s, inputPath, outputPath, totalDurationSeconds, sourceAudioKbps, isStillImage: isStillImage);
             return FormatCommandLine(args, inputPath, outputPath);
         }
 
         public static string FormatCommandLine(IList<string> args, string inputPath = null, string outputPath = null)
         {
             var sb = new StringBuilder();
+            var normalizedDashOutput = !string.IsNullOrEmpty(outputPath) &&
+                !Path.IsPathRooted(outputPath) && outputPath.StartsWith("-", StringComparison.Ordinal)
+                ? "." + Path.DirectorySeparatorChar + outputPath
+                : outputPath;
             for (var i = 0; i < args.Count; i++)
             {
                 if (i > 0)
@@ -550,7 +595,8 @@ namespace AliHaFFMPEG.Core
                 }
                 var arg = args[i];
                 var alwaysQuote = (i > 0 && args[i - 1] == "-i" && arg == inputPath) ||
-                                  (i == args.Count - 1 && !string.IsNullOrEmpty(outputPath) && arg == outputPath);
+                                  (i == args.Count - 1 && !string.IsNullOrEmpty(outputPath) &&
+                                   (arg == outputPath || arg == normalizedDashOutput));
                 sb.Append(FormatDisplayArg(arg, alwaysQuote));
             }
             return sb.ToString();
@@ -564,7 +610,7 @@ namespace AliHaFFMPEG.Core
             }
 
             var needsQuote = alwaysQuote || arg.Length == 0 ||
-                             arg.IndexOfAny(new[] { ' ', '\t', '"', ';', '[', ']' }) >= 0;
+                             arg.IndexOfAny(new[] { ' ', '\t', '"', ';', '[', ']', '&', '|', '<', '>', '(', ')', '^', '\'', '%', '$' }) >= 0;
             if (!needsQuote)
             {
                 return arg;
@@ -665,7 +711,7 @@ namespace AliHaFFMPEG.Core
                 // mpeg4/mpeg2video: map 0-51 (crf range) onto 1-31 (qscale range)
                 var qscale = 1 + (int)Math.Round(crf * 30.0 / 51.0);
                 args.Add("-q:v");
-                args.Add(Math.Max(1, Math.Min(31, qscale)).ToString());
+                args.Add(Math.Max(1, Math.Min(31, qscale)).ToString(CultureInfo.InvariantCulture));
                 return;
             }
 
@@ -676,7 +722,7 @@ namespace AliHaFFMPEG.Core
                     ? Math.Max(4, crf)
                     : crf;
                 args.Add("-crf");
-                args.Add(effectiveCrf.ToString());
+                args.Add(effectiveCrf.ToString(CultureInfo.InvariantCulture));
                 if (NeedsZeroBitrateForCrf(codec))
                 {
                     args.Add("-b:v");
@@ -693,14 +739,14 @@ namespace AliHaFFMPEG.Core
                 args.Add("-rc");
                 args.Add("vbr");
                 args.Add("-cq");
-                args.Add(crf.ToString());
+                args.Add(crf.ToString(CultureInfo.InvariantCulture));
                 args.Add("-b:v");
                 args.Add("0");
             }
             else if (videoCodec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
             {
                 args.Add("-global_quality");
-                args.Add(Math.Max(1, crf).ToString());
+                args.Add(Math.Max(1, crf).ToString(CultureInfo.InvariantCulture));
             }
             else if (videoCodec.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
             {
@@ -711,14 +757,14 @@ namespace AliHaFFMPEG.Core
                 args.Add("-rc");
                 args.Add("cqp");
                 args.Add("-qp_i");
-                args.Add(qp.ToString());
+                args.Add(qp.ToString(CultureInfo.InvariantCulture));
                 args.Add("-qp_p");
-                args.Add(qp.ToString());
+                args.Add(qp.ToString(CultureInfo.InvariantCulture));
             }
             else
             {
                 args.Add("-crf");
-                args.Add(crf.ToString());
+                args.Add(crf.ToString(CultureInfo.InvariantCulture));
             }
         }
 
@@ -734,6 +780,10 @@ namespace AliHaFFMPEG.Core
                 throw new ArgumentNullException(nameof(s));
             }
 
+            if (s.Crf.HasValue && (s.Crf.Value < 0 || s.Crf.Value > 63))
+            {
+                throw new ArgumentException("CRF must be between 0 and 63.");
+            }
             FfmpegArgValidator.RequireSafeCodecName("VideoCodec", s.VideoCodec);
             FfmpegArgValidator.RequireSafeCodecName("AudioCodec", NormalizeAudioCodec(s.AudioCodec));
             FfmpegArgValidator.RequireSafeFlagValue("EncoderPreset", s.EncoderPreset);
@@ -763,10 +813,16 @@ namespace AliHaFFMPEG.Core
             {
                 throw new ArgumentException("Trim end must be positive.");
             }
-            if (s.TrimStartSeconds.HasValue && s.TrimEndSeconds.HasValue &&
-                s.TrimEndSeconds.Value <= s.TrimStartSeconds.Value)
+            if (s.TrimStartSeconds.HasValue && s.TrimEndSeconds.HasValue)
             {
-                throw new ArgumentException("Trim end must be after trim start - nothing would be converted.");
+                if (s.TrimEndSeconds.Value <= s.TrimStartSeconds.Value)
+                {
+                    throw new ArgumentException("Trim end must be after trim start - nothing would be converted.");
+                }
+                if (s.TrimEndSeconds.Value - s.TrimStartSeconds.Value < 0.0001)
+                {
+                    throw new ArgumentException("Trim duration must be at least 0.0001 seconds.");
+                }
             }
             if (totalDurationSeconds.HasValue && totalDurationSeconds.Value > 0)
             {
@@ -818,7 +874,7 @@ namespace AliHaFFMPEG.Core
                 audioKbps = 128.0;
             }
 
-            return (int)Math.Max(64, Math.Round(totalKbps - audioKbps));
+            return (int)Math.Clamp(Math.Round(totalKbps - audioKbps), 64.0, 1_000_000.0);
         }
     }
 }

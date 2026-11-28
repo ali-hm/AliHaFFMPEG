@@ -38,7 +38,16 @@ namespace AliHaFFMPEG.Core
                 return false;
             }
             var trimmed = repository.Trim();
-            return SafeRepository.IsMatch(trimmed) && !trimmed.Contains("..");
+            if (!SafeRepository.IsMatch(trimmed) || trimmed.Contains("..", StringComparison.Ordinal))
+            {
+                return false;
+            }
+            var parts = trimmed.Split('/');
+            return parts.Length == 2 &&
+                   !parts[0].StartsWith(".", StringComparison.Ordinal) &&
+                   !parts[0].EndsWith(".", StringComparison.Ordinal) &&
+                   !parts[1].StartsWith(".", StringComparison.Ordinal) &&
+                   !parts[1].EndsWith(".", StringComparison.Ordinal);
         }
 
         public static string BuildApiUrl(string repository)
@@ -116,21 +125,24 @@ namespace AliHaFFMPEG.Core
                 var root = doc.RootElement;
                 if (root.ValueKind != JsonValueKind.Object ||
                     root.TryGetProperty("message", out _) ||
+                    GetBool(root, "draft") ||
+                    GetBool(root, "prerelease") ||
                     !root.TryGetProperty("tag_name", out var tagProp) ||
                     tagProp.ValueKind != JsonValueKind.String)
                 {
-                    // GitHub error payload (404 / 403 / rate limited)
+                    // GitHub error or non-stable release payload
                     return null;
                 }
 
                 var tagName = tagProp.GetString();
+                var htmlUrl = GetString(root, "html_url");
                 var info = new UpdateInfo
                 {
                     TagName = tagName,
                     Version = ParseVersionFromTag(tagName),
                     ReleaseName = GetString(root, "name"),
                     Notes = GetString(root, "body"),
-                    HtmlUrl = GetString(root, "html_url")
+                    HtmlUrl = IsHttpsUrl(htmlUrl) ? htmlUrl : null
                 };
 
                 if (root.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
@@ -148,8 +160,9 @@ namespace AliHaFFMPEG.Core
                     if (picked.HasValue)
                     {
                         var asset = picked.Value;
+                        var assetUrl = GetString(asset, "browser_download_url");
                         info.AssetName = GetString(asset, "name");
-                        info.AssetUrl = GetString(asset, "browser_download_url");
+                        info.AssetUrl = IsHttpsUrl(assetUrl) ? assetUrl : null;
                         info.AssetSize = GetLong(asset, "size");
                         info.ExpectedSha256 = FindSha256ForAsset(root, info.AssetName);
                     }
@@ -164,9 +177,9 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Looks up the SHA256 paired with <paramref name="assetName"/> in release notes
-        /// (same line as the asset name) or falls back to a SHA256SUMS.txt asset marker
-        /// ("url:&lt;...&gt;"). Returns null when no hash is published.
+        /// Looks up the SHA256 paired with <paramref name="assetName"/> in a published
+        /// SHA256SUMS.txt asset ("url:&lt;...&gt;") first, falling back to release notes text
+        /// (same line as the exact asset name) when no SHA256SUMS.txt asset is present.
         /// </summary>
         public static string FindSha256ForAsset(JsonElement root, string assetName)
         {
@@ -177,16 +190,6 @@ namespace AliHaFFMPEG.Core
 
             try
             {
-                var notes = GetString(root, "body");
-                if (!string.IsNullOrEmpty(notes))
-                {
-                    var hashFromNotes = ExtractSha256ForAssetFromText(notes, assetName);
-                    if (hashFromNotes != null)
-                    {
-                        return hashFromNotes;
-                    }
-                }
-
                 if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var asset in assets.EnumerateArray())
@@ -194,11 +197,21 @@ namespace AliHaFFMPEG.Core
                         if (string.Equals(GetString(asset, "name"), "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                         {
                             var sumsUrl = GetString(asset, "browser_download_url");
-                            if (!string.IsNullOrEmpty(sumsUrl))
+                            if (IsHttpsUrl(sumsUrl))
                             {
                                 return "url:" + sumsUrl;
                             }
                         }
+                    }
+                }
+
+                var notes = GetString(root, "body");
+                if (!string.IsNullOrEmpty(notes))
+                {
+                    var hashFromNotes = ExtractSha256ForAssetFromText(notes, assetName);
+                    if (hashFromNotes != null)
+                    {
+                        return hashFromNotes;
                     }
                 }
             }
@@ -210,8 +223,8 @@ namespace AliHaFFMPEG.Core
 
         /// <summary>
         /// Extracts a 64-hex SHA256 from release notes only from a line that explicitly names
-        /// <paramref name="assetName"/> (e.g. "SHA256 (AliHaFFMPEG-win-x64.zip): &lt;hex&gt;" or
-        /// "&lt;hex&gt;  AliHaFFMPEG-win-x64.zip"), preventing mismatching hashes from other assets.
+        /// <paramref name="assetName"/> as a whole token (e.g. "SHA256 (AliHaFFMPEG-win-x64.zip): &lt;hex&gt;"
+        /// or "&lt;hex&gt;  AliHaFFMPEG-win-x64.zip"), preventing mismatching hashes from other assets.
         /// </summary>
         public static string ExtractSha256ForAssetFromText(string text, string assetName)
         {
@@ -220,9 +233,13 @@ namespace AliHaFFMPEG.Core
                 return null;
             }
 
+            var tokenRegex = new Regex(
+                @"(?:^|[\s(:""'\[])" + Regex.Escape(assetName) + @"(?:$|[\s):""'\]])",
+                RegexOptions.IgnoreCase);
+
             foreach (var line in text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
             {
-                if (line.IndexOf(assetName, StringComparison.OrdinalIgnoreCase) < 0)
+                if (!tokenRegex.IsMatch(line))
                 {
                     continue;
                 }
@@ -274,34 +291,47 @@ namespace AliHaFFMPEG.Core
                 : 0;
         }
 
+        private static bool GetBool(JsonElement obj, string name)
+        {
+            return obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.True;
+        }
+
+        private static bool IsHttpsUrl(string value)
+        {
+            return !string.IsNullOrEmpty(value) &&
+                   Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+                   uri.Scheme == Uri.UriSchemeHttps;
+        }
+
         /// <summary>Returns the newer release, or null when up to date / unreachable.</summary>
-        public static async Task<UpdateInfo> CheckForUpdateAsync(
+        public static Task<UpdateInfo> CheckForUpdateAsync(
             string repository, Version currentVersion, CancellationToken cancellationToken = default)
+        {
+            return CheckForUpdateAsync(repository, currentVersion, handler: null, cancellationToken);
+        }
+
+        internal static async Task<UpdateInfo> CheckForUpdateAsync(
+            string repository, Version currentVersion, HttpMessageHandler handler, CancellationToken cancellationToken = default)
         {
             if (!IsValidRepository(repository))
             {
                 return null;
             }
 
-            using (var client = CreateClient())
+            var json = await Downloader.GetHttpsStringAsync(
+                BuildApiUrl(repository),
+                TimeSpan.FromSeconds(15),
+                acceptGitHubJson: true,
+                maxBytes: 4 * 1024 * 1024,
+                handler,
+                cancellationToken).ConfigureAwait(false);
+            var info = ParseLatestRelease(json);
+            if (info?.Version == null)
             {
-                var json = await client.GetStringAsync(BuildApiUrl(repository), cancellationToken).ConfigureAwait(false);
-                var info = ParseLatestRelease(json);
-                if (info?.Version == null)
-                {
-                    return null;
-                }
-
-                return NormalizeVersion(info.Version) > NormalizeVersion(currentVersion) ? info : null;
+                return null;
             }
-        }
 
-        private static HttpClient CreateClient()
-        {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("AliHaFFMPEG-Updater");
-            client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            return client;
+            return NormalizeVersion(info.Version) > NormalizeVersion(currentVersion) ? info : null;
         }
     }
 }

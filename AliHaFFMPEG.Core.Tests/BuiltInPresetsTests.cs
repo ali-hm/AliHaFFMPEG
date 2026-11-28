@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using AliHaFFMPEG.Core;
 using Xunit;
@@ -57,13 +58,24 @@ namespace AliHaFFMPEG.Core.Tests
                     Subtitles = preset.Subs,
                     ExtraArgs = preset.ExtraArgs,
                     QualityMode = preset.QualityMode == "TargetSizeMb" ? QualityMode.TargetSizeMb : QualityMode.Crf,
-                    TargetSizeMb = preset.TargetSizeMb == null ? (double?)null : double.Parse(preset.TargetSizeMb)
+                    TargetSizeMb = preset.TargetSizeMb == null
+                        ? (double?)null
+                        : double.Parse(preset.TargetSizeMb, CultureInfo.InvariantCulture)
                 };
 
                 var args = CommandBuilder.Build(settings, "in.mkv", "out." + preset.Format, 600);
                 Assert.False(string.IsNullOrWhiteSpace(args), $"Empty command for {pair.Key}");
                 Assert.EndsWith($"\"out.{preset.Format}\"", args, StringComparison.Ordinal);
+                Assert.NotNull(ContainerCatalog.Find(preset.Format));
+                Assert.Empty(CompatibilityChecker.Validate(settings, preset.Format));
             }
+        }
+
+        [Fact]
+        public void AnimatedGifPreset_ExplicitlyDeclaresScale480()
+        {
+            var gif = BuiltInPresets.All["Animated GIF (10 fps, 480px)"];
+            Assert.Equal("480", gif.Scale);
         }
 
         [Fact]

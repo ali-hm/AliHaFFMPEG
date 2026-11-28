@@ -86,7 +86,7 @@ namespace AliHaFFMPEG.Core
                 if (flags.All(c => "VASFDXBS.EILT".IndexOf(c) >= 0))
                 {
                     var name = tokens[1];
-                    if (name == "=" || name.StartsWith("."))
+                    if (name == "=" || name.StartsWith(".", StringComparison.Ordinal))
                     {
                         // header row such as " V..... = Video"
                         continue;
@@ -126,21 +126,7 @@ namespace AliHaFFMPEG.Core
             return preferred.Where(p => available.Contains(p.Name)).ToList();
         }
 
-        /// <summary>Runs "ffmpeg -encoders" and returns the encoders this build supports.</summary>
-        public static HashSet<string> DetectAvailable(string ffmpegPath)
-        {
-            if (string.IsNullOrEmpty(ffmpegPath))
-            {
-                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            }
-
-            var output = ProcessRunner.CaptureStdout(ffmpegPath, new[] { "-hide_banner", "-encoders" }, 15000);
-            return string.IsNullOrEmpty(output)
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : ParseEncoderList(output);
-        }
-
-        /// <summary>Async variant of DetectAvailable for UI startup.</summary>
+        /// <summary>Async encoder query for UI startup.</summary>
         public static async Task<HashSet<string>> DetectAvailableAsync(string ffmpegPath, CancellationToken ct = default)
         {
             if (string.IsNullOrEmpty(ffmpegPath))

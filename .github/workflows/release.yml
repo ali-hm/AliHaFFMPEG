@@ -25,10 +25,14 @@ jobs:
       - name: Resolve tag
         id: tag
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $tag = "${{ github.event.inputs.tag }}"
-          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = "${{ github.ref_name }}" }
+          $tag = $env:INPUT_TAG
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = $env:REF_NAME }
           if ([string]::IsNullOrWhiteSpace($tag)) { throw "No tag supplied." }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Invalid release tag format '$tag' (expected vX.Y.Z)." }
           "tag=$tag" >> $env:GITHUB_OUTPUT
           Write-Host "Releasing $tag"
 
@@ -37,10 +41,12 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RESOLVED_TAG: ${{ steps.tag.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          $tag = "${{ steps.tag.outputs.tag }}"
+          $tag = $env:RESOLVED_TAG
           $skip = "false"
-          if ("${{ github.event_name }}" -ne "workflow_dispatch") {
+          if ($env:EVENT_NAME -ne "workflow_dispatch") {
             $json = gh release view $tag --json assets 2>$null
             if ($LASTEXITCODE -eq 0 -and $json) {
               $data = $json | ConvertFrom-Json
@@ -70,11 +76,13 @@ jobs:
       - name: Verify tag matches <Version>
         if: steps.check_existing.outputs.skip != 'true'
         shell: pwsh
+        env:
+          RESOLVED_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           [xml]$xml = Get-Content "AliHaFFMPEG/AliHaFFMPEG.csproj"
           $version = $xml.Project.PropertyGroup.Version
           $expected = "v$version"
-          $tag = "${{ steps.tag.outputs.tag }}"
+          $tag = $env:RESOLVED_TAG
           if ($tag -ne $expected) {
             throw "Tag '$tag' does not match <Version>$version</Version> ($expected). Bump the csproj or retag."
           }
@@ -120,8 +128,10 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          RESOLVED_TAG: ${{ steps.tag.outputs.tag }}
+          PACKAGE_SHA256: ${{ steps.package.outputs.sha256 }}
         run: |
-          $tag = "${{ steps.tag.outputs.tag }}"
+          $tag = $env:RESOLVED_TAG
           $changelog = ./scripts/Get-ReleaseNotes.ps1 -Tag $tag
           $notes = @(
             "Self-contained Windows build of AliHa FFMPEG $tag (x64).",
@@ -130,7 +140,7 @@ jobs:
             "",
             $changelog,
             "",
-            "SHA256 (AliHaFFMPEG-win-x64.zip): ${{ steps.package.outputs.sha256 }}"
+            "SHA256 (AliHaFFMPEG-win-x64.zip): $($env:PACKAGE_SHA256)"
           ) -join "`r`n"
           $notes | Set-Content -NoNewline RELEASE_NOTES.md
 
