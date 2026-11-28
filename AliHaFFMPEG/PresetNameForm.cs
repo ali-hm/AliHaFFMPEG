@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace AliHaFFMPEG
 {
@@ -12,6 +13,27 @@ namespace AliHaFFMPEG
         {
             InitializeComponent();
             AppIcon.Apply(this);
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+            ApplyThemeColors();
+        }
+
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(ApplyThemeColors));
+            }
+        }
+
+        private void ApplyThemeColors()
+        {
+            if (IsDisposed)
+            {
+                return;
+            }
+            var highContrast = SystemInformation.HighContrast;
+            WorkbenchTheme.ApplyForm(this);
+            WorkbenchTheme.StylePrimaryButton(btnOK, highContrast);
         }
 
         private void btnOK_Click(object sender, EventArgs e)
@@ -32,6 +54,7 @@ namespace AliHaFFMPEG
         private void PresetNameForm_Load(object sender, EventArgs e)
         {
             txtPresetName.Text = PresetName;
+            ApplyThemeColors();
         }
     }
 }

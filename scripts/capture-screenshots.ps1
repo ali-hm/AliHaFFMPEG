@@ -1,98 +1,163 @@
 <#
 .SYNOPSIS
-    Captures README screenshots of the running AliHa FFMPEG app (Files, Settings, Command tabs).
+    Captures README screenshots of the running AliHa FFMPEG Dark Studio workbench (4 inspector tabs).
 .DESCRIPTION
-    Launches the Debug build (or attaches to a running instance), brings the main window
-    to the foreground, selects each tab via SendKeys (Ctrl+Tab), and saves a cropped
-    screenshot of the app window to docs/screenshots/*.png.
-    Usage: pwsh ./scripts/capture-screenshots.ps1
+    Launches the Release build (or Debug if Release is absent) with an isolated temp
+    ALIHA_DATA_DIR and ALIHA_SKIP_UPDATE_CHECK=1, selects each inspector tab cleanly
+    (Video, Audio & Trim, Advanced, Command & Log), saves PNGs to docs/screenshots/*.png,
+    and closes the temporary instance.
+    Usage: powershell -File ./scripts/capture-screenshots.ps1 (or pwsh ./scripts/capture-screenshots.ps1)
 #>
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
-$exe = Join-Path $root "AliHaFFMPEG\bin\Debug\net10.0-windows\AliHaFFMPEG.exe"
+$exe = Join-Path $root "AliHaFFMPEG\bin\Release\net10.0-windows\AliHaFFMPEG.exe"
+if (-not (Test-Path $exe)) {
+    $exe = Join-Path $root "AliHaFFMPEG\bin\Debug\net10.0-windows\AliHaFFMPEG.exe"
+}
+if (-not (Test-Path $exe)) {
+    throw "AliHaFFMPEG.exe not found in Release or Debug bin folders. Build the solution first."
+}
+
 $outDir = Join-Path $root "docs\screenshots"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
 $sig = @"
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class Win32 {
+    public delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr hWndParent, EnumChildProc lpEnumFunc, IntPtr lParam);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
     public const int SW_RESTORE = 9;
+    public const uint PW_RENDERFULLCONTENT = 2;
+    public const uint WM_LBUTTONDOWN = 0x0201;
+    public const uint WM_LBUTTONUP = 0x0202;
+    public const uint WM_KEYDOWN = 0x0100;
+    public const uint WM_KEYUP = 0x0101;
+    public const int VK_ESCAPE = 0x1B;
+    public const int VK_RIGHT = 0x27;
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT { public int Left, Top, Right, Bottom; }
+    public static IntPtr FindChildByClass(IntPtr parent, string targetClass) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, (child, _) => {
+            var sb = new StringBuilder(64);
+            GetClassName(child, sb, sb.Capacity);
+            if (sb.ToString().IndexOf(targetClass, StringComparison.OrdinalIgnoreCase) >= 0) {
+                found = child;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
 }
 "@
 Add-Type -TypeDefinition $sig | Out-Null
 
-function Get-AppProcess {
-    $p = Get-Process -Name "AliHaFFMPEG" -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-    if (-not $p) {
-        Write-Host "Launching $exe ..." -ForegroundColor Green
-        $p = Start-Process -FilePath $exe -PassThru
-        $p.WaitForInputIdle(15000) | Out-Null
-        Start-Sleep -Seconds 3
-        $p = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-    }
-    return $p
-}
+$tempData = Join-Path ([System.IO.Path]::GetTempPath()) ("aliha_shots_" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $tempData | Out-Null
+$proc = $null
 
-function Capture-Tab([string]$name, [int]$tabIndex) {
-    $p = Get-AppProcess
-    if (-not $p -or $p.MainWindowHandle -eq 0) { throw "App window not found." }
-    $h = $p.MainWindowHandle
+try {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo($exe)
+    $psi.WorkingDirectory = Split-Path $exe -Parent
+    $psi.UseShellExecute = $false
+    $psi.Environment["ALIHA_DATA_DIR"] = $tempData
+    $psi.Environment["ALIHA_SKIP_UPDATE_CHECK"] = "1"
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.WaitForInputIdle(15000) | Out-Null
+    Start-Sleep -Seconds 3
+
+    $h = $proc.MainWindowHandle
+    if ($h -eq 0) { throw "Main window handle not found." }
+
+    # Dismiss possible "ffmpeg not found" dialog if ffmpeg.exe is not next to exe or on PATH.
+    $modals = Get-Process -Name "AliHaFFMPEG" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Id -eq $proc.Id -and $_.MainWindowHandle -ne 0 -and $_.MainWindowHandle -ne $h }
+    foreach ($m in $modals) {
+        [Win32]::PostMessage($m.MainWindowHandle, [Win32]::WM_KEYDOWN, [IntPtr][Win32]::VK_ESCAPE, [IntPtr]::Zero) | Out-Null
+        [Win32]::PostMessage($m.MainWindowHandle, [Win32]::WM_KEYUP, [IntPtr][Win32]::VK_ESCAPE, [IntPtr]::Zero) | Out-Null
+        Start-Sleep -Milliseconds 300
+    }
+
     [Win32]::ShowWindow($h, [Win32]::SW_RESTORE) | Out-Null
     [Win32]::SetForegroundWindow($h) | Out-Null
-    Start-Sleep -Milliseconds 600
+    Start-Sleep -Milliseconds 500
 
-    # Select tab: focus tab control then Ctrl+Tab tabIndex times from first tab.
-    # Simpler + robust: send Ctrl+1/2/3? WinForms TabControl has no such shortcut,
-    # so use Home then Ctrl+Tab steps.
-    [System.Windows.Forms.SendKeys]::SendWait("{HOME}")
-    Start-Sleep -Milliseconds 200
-    for ($i = 0; $i -lt $tabIndex; $i++) {
-        [System.Windows.Forms.SendKeys]::SendWait("^{TAB}")
-        Start-Sleep -Milliseconds 400
+    $tabHwnd = [Win32]::FindChildByClass($h, "SysTabControl32")
+    if ($tabHwnd -eq [IntPtr]::Zero) { throw "TabControl child window not found." }
+
+    function Save-WindowShot([string]$fileName) {
+        Start-Sleep -Milliseconds 350
+        $rect = New-Object Win32+RECT
+        [Win32]::GetWindowRect($h, [ref]$rect) | Out-Null
+        $w = $rect.Right - $rect.Left
+        $hgt = $rect.Bottom - $rect.Top
+        if ($w -le 0 -or $hgt -le 0) { throw "Got empty window rect." }
+
+        $bmp = New-Object System.Drawing.Bitmap($w, $hgt)
+        try {
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+                $hdc = $g.GetHdc()
+                try {
+                    if (-not [Win32]::PrintWindow($h, $hdc, [Win32]::PW_RENDERFULLCONTENT)) {
+                        $g.ReleaseHdc($hdc)
+                        $hdc = [IntPtr]::Zero
+                        $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $hgt)))
+                    }
+                }
+                finally {
+                    if ($hdc -ne [IntPtr]::Zero) { $g.ReleaseHdc($hdc) }
+                }
+            }
+            finally { $g.Dispose() }
+            $path = Join-Path $outDir "$fileName.png"
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            Write-Host "Saved $path (${w}x${hgt})" -ForegroundColor Green
+        }
+        finally { $bmp.Dispose() }
     }
-    Start-Sleep -Milliseconds 600
 
-    # Dismiss a possible "ffmpeg not found" modal so the main window shows.
-    $modal = Get-Process -Name "AliHaFFMPEG" -ErrorAction SilentlyContinue |
-        Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowHandle -ne $h }
-    foreach ($m in $modal) {
-        [Win32]::SetForegroundWindow($m.MainWindowHandle) | Out-Null
-        Start-Sleep -Milliseconds 300
-        [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
-        Start-Sleep -Milliseconds 300
+    function Select-FirstTab {
+        $tabY = 12
+        $tabX = 24
+        $lParam = [IntPtr]((($tabY -band 0xFFFF) -shl 16) -bor ($tabX -band 0xFFFF))
+        [Win32]::PostMessage($tabHwnd, [Win32]::WM_LBUTTONDOWN, [IntPtr]1, $lParam) | Out-Null
+        [Win32]::PostMessage($tabHwnd, [Win32]::WM_LBUTTONUP, [IntPtr]0, $lParam) | Out-Null
     }
-    [Win32]::SetForegroundWindow($h) | Out-Null
-    Start-Sleep -Milliseconds 400
 
-    $rect = New-Object Win32+RECT
-    [Win32]::GetWindowRect($h, [ref]$rect) | Out-Null
-    $w = $rect.Right - $rect.Left; $hgt = $rect.Bottom - $rect.Top
-    if ($w -le 0 -or $hgt -le 0) { throw "Got empty window rect." }
-
-    $bmp = New-Object System.Drawing.Bitmap($w, $hgt)
-    try {
-        $g = [System.Drawing.Graphics]::FromImage($bmp)
-        try { $g.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $hgt))) }
-        finally { $g.Dispose() }
-        $path = Join-Path $outDir "$name.png"
-        $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
-        Write-Host "Saved $path (${w}x${hgt})" -ForegroundColor Green
+    function Step-NextTab {
+        [Win32]::PostMessage($tabHwnd, [Win32]::WM_KEYDOWN, [IntPtr][Win32]::VK_RIGHT, [IntPtr]0) | Out-Null
+        [Win32]::PostMessage($tabHwnd, [Win32]::WM_KEYUP, [IntPtr][Win32]::VK_RIGHT, [IntPtr]0) | Out-Null
     }
-    finally { $bmp.Dispose() }
+
+    $tabNames = @("video-tab", "audio-trim-tab", "advanced-tab", "command-and-log")
+    Select-FirstTab
+    Save-WindowShot $tabNames[0]
+    for ($i = 1; $i -lt $tabNames.Count; $i++) {
+        Step-NextTab
+        Save-WindowShot $tabNames[$i]
+    }
+}
+finally {
+    if ($proc -and -not $proc.HasExited) {
+        try { $proc.CloseMainWindow() | Out-Null } catch {}
+        Start-Sleep -Milliseconds 500
+        if (-not $proc.HasExited) {
+            try { Stop-Process -Id $proc.Id -Force } catch {}
+        }
+    }
+    Remove-Item -Path $tempData -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Capture-Tab "files-and-queue" 0
-Capture-Tab "settings" 1
-Capture-Tab "command-and-log" 2
-
-Write-Host ""
-Write-Host "Done. Review the PNGs, then close the app (it was left running for inspection)."

@@ -19,6 +19,7 @@ namespace AliHaFFMPEG
             AppDomain.CurrentDomain.UnhandledException += (_, e) =>
                 ReportUnhandledException(e.ExceptionObject as Exception, fatal: e.IsTerminating);
             TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();
+            Application.SetColorMode(SystemInformation.HighContrast ? SystemColorMode.Classic : SystemColorMode.Dark);
             Application.Run(new MainForm());
         }
 

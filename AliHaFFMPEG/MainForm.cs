@@ -27,7 +27,15 @@ namespace AliHaFFMPEG
             WriteIndented = true
         };
 
+        private sealed class BuiltInPresetListItem
+        {
+            public string Name { get; set; }
+            public string Summary { get; set; }
+            public override string ToString() => Name;
+        }
+
         private List<CRFItem> _crfItems;
+        private readonly List<BuiltInPresetListItem> _allBuiltInPresets = new List<BuiltInPresetListItem>();
         private MyPreset _currentPreset;
         private Dictionary<string, MyPreset> savedPresets = new Dictionary<string, MyPreset>(StringComparer.OrdinalIgnoreCase);
         private bool _rebindingPresets;
@@ -90,13 +98,11 @@ namespace AliHaFFMPEG
                     UpdateMediaInfoAsync(txtFilePath.Text);
                 }
             };
-            tabs.SelectedIndexChanged += (_, _) =>
-            {
-                if (tabs.SelectedTab == tabFiles)
-                {
-                    CenterQueueEmptyLabel();
-                }
-            };
+            tabs.DrawItem += (_, e) => WorkbenchTheme.DrawInspectorTabItem(tabs, e);
+            Resize += (_, _) => UpdateWrappedLabelWidths();
+            pnlSidebar.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
+            pnlInspectorFooter.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
+            pnlMediaFooter.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             ApplyThemeColors();
         }
@@ -118,12 +124,56 @@ namespace AliHaFFMPEG
                 return;
             }
             var highContrast = SystemInformation.HighContrast;
-            lblQueueEmpty.BackColor = SystemColors.Window;
-            lblQueueEmpty.ForeColor = highContrast ? SystemColors.WindowText : Color.FromArgb(85, 85, 85);
-            lblPresetInfo.ForeColor = highContrast ? SystemColors.ControlText : Color.FromArgb(0, 90, 158);
-            lblHwHint.ForeColor = highContrast ? SystemColors.ControlText : Color.FromArgb(85, 85, 85);
-            lblCodecInfo.ForeColor = highContrast ? SystemColors.ControlText : Color.FromArgb(51, 51, 51);
-            lblWarnings.ForeColor = highContrast ? SystemColors.ControlText : Color.Firebrick;
+            WorkbenchTheme.ApplyForm(this);
+
+            pnlSidebar.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.SidebarBg;
+            pnlTopBar.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.WindowBg;
+            pnlIoBar.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.CardBg;
+            pnlQueueCard.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.CardBg;
+            pnlMediaFooter.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.QueueFooterBg;
+            pnlInspectorCard.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.CardBg;
+            tlpInspectorHeader.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.CardBg;
+            pnlInspectorFooter.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.HintStripBg;
+            pnlStatusBar.BackColor = highContrast ? SystemColors.Control : WorkbenchTheme.FooterBg;
+
+            lstBuiltInPresets.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.SidebarBg;
+            lstBuiltInPresets.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            lstBuiltInPresets.ItemHeight = ScalePx(44);
+            lstBuiltInPresets.Invalidate();
+
+            lstQueue.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.InputBg;
+            lstQueue.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            lstQueue.BorderStyle = highContrast ? BorderStyle.Fixed3D : BorderStyle.None;
+
+            txtCommandLine.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.LogBg;
+            txtCommandLine.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            txtAdvancedCommandPreview.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.LogBg;
+            txtAdvancedCommandPreview.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            txtLog.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.LogBg;
+            txtLog.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+
+            lblSidebarTitle.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            labelQueue.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            lblInspectorTitle.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            lblQueueCount.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
+            lblActiveSummary.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.AccentText;
+
+            lblQueueEmpty.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.InputBg;
+            lblQueueEmpty.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextMuted;
+            lblMediaInfo.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblPresetInfo.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.AccentText;
+            lblHwHint.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
+            lblCodecInfo.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblWarnings.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.StatusFailed;
+            lblProgress.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+
+            lblPresetModified.BackColor = highContrast ? SystemColors.Highlight : WorkbenchTheme.BadgeModifiedBg;
+            lblPresetModified.ForeColor = highContrast ? SystemColors.HighlightText : WorkbenchTheme.BadgeModifiedFg;
+
+            WorkbenchTheme.StylePrimaryButton(btnConvert, highContrast);
+            WorkbenchTheme.ConfigureInspectorTabs(tabs, highContrast);
+            RefreshQuickFlagChips();
+
             foreach (ListViewItem lvi in lstQueue.Items)
             {
                 if (lvi.Tag is QueueItem item)
@@ -141,11 +191,11 @@ namespace AliHaFFMPEG
             }
             return status switch
             {
-                QueueStatus.Converting => Color.FromArgb(148, 76, 0),
-                QueueStatus.Done => Color.FromArgb(20, 108, 46),
-                QueueStatus.Failed => Color.Firebrick,
-                QueueStatus.Canceled => Color.DimGray,
-                _ => SystemColors.WindowText
+                QueueStatus.Converting => WorkbenchTheme.StatusConverting,
+                QueueStatus.Done => WorkbenchTheme.StatusDone,
+                QueueStatus.Failed => WorkbenchTheme.StatusFailed,
+                QueueStatus.Canceled => WorkbenchTheme.StatusCanceled,
+                _ => WorkbenchTheme.StatusPending
             };
         }
 
@@ -179,17 +229,21 @@ namespace AliHaFFMPEG
             cmbOutputFormat.SelectedIndex = 0;
             cmbOutputName.SelectedIndex = 0;
 
-            cmbQuickPreset.Items.Add(string.Empty);
-            foreach (var name in BuiltInPresets.All.Keys)
+            _allBuiltInPresets.Clear();
+            foreach (var kvp in BuiltInPresets.All)
             {
-                cmbQuickPreset.Items.Add(name);
+                _allBuiltInPresets.Add(new BuiltInPresetListItem
+                {
+                    Name = kvp.Key,
+                    Summary = BuiltInPresets.Describe(kvp.Value)
+                });
             }
-            cmbQuickPreset.SelectedIndex = 0;
+            PopulateBuiltInPresetsList(null);
 
             cmbQualityMode.SelectedIndex = 0;
 
-            lblPresetInfo.Text = "Active preset: none - pick one from Quick Preset, or click Presets... to browse all " +
-                                 BuiltInPresets.All.Count + " built-in presets.";
+            lblPresetInfo.Text = "Active preset: none. Pick a preset from the left sidebar or Browse All Presets.";
+            SetPresetModified(false);
             LoadPresets();
             LoadUiSettings();
             _uiSettingsLoaded = true;
@@ -199,6 +253,7 @@ namespace AliHaFFMPEG
             colStatus.Width = ScalePx(150);
             lstQueue_SizeChanged(lstQueue, EventArgs.Empty);
             ApplyThemeColors();
+            UpdateWrappedLabelWidths();
             lblProgress.Text = "Ready.";
 
             if (_settingsCorrupt)
@@ -377,15 +432,16 @@ namespace AliHaFFMPEG
 
             var hwCount = hardware?.Count ?? 0;
             var hwSummary = detecting
-                ? "Probing hardware encoders...   |   "
+                ? "Probing hardware encoders... | "
                 : hwCount > 0
-                    ? "Hardware encoders ready: " + string.Join(", ", hardware) + "   |   "
-                    : "No usable hardware encoders detected (CPU encoding).   |   ";
+                    ? "HW ready: " + string.Join(", ", hardware) + " | "
+                    : "CPU encoding | ";
 
             lblHwHint.Text = hwSummary +
                              EncoderCatalog.AvailableVideoEncoders(available).Count + " video / " +
                              EncoderCatalog.AvailableAudioEncoders(available).Count + " audio encoders, " +
                              ContainerCatalog.All.Length + " containers.";
+            UpdateWrappedLabelWidths();
         }
 
         private static bool RestoreComboSelection(ComboBox cmb, string value, int defaultIndex)
@@ -706,7 +762,8 @@ namespace AliHaFFMPEG
                 savedPresets[newName] = _currentPreset;
                 SavePresets();
                 RebindPresets(newName);
-                lblPresetInfo.Text = "Active preset: " + newName + " (saved)   ->   " +
+                SetPresetModified(false);
+                lblPresetInfo.Text = "Active preset: " + newName + " (saved) - " +
                                      BuiltInPresets.Describe(_currentPreset);
             }
         }
@@ -730,14 +787,15 @@ namespace AliHaFFMPEG
             if (cmbSavedPresets.SelectedItem is MyPreset next)
             {
                 ApplyPreset(next);
-                lblPresetInfo.Text = "Active preset: " + next.PresetName + " (saved)   ->   " +
+                SetPresetModified(false);
+                lblPresetInfo.Text = "Active preset: " + next.PresetName + " (saved) - " +
                                      BuiltInPresets.Describe(next);
             }
             else
             {
                 _missingCodecWarning = null;
-                lblPresetInfo.Text = "Active preset: none - pick one from Quick Preset, or click Presets... to browse all " +
-                                     BuiltInPresets.All.Count + " built-in presets.";
+                SetPresetModified(false);
+                lblPresetInfo.Text = "Active preset: none. Pick a preset from the left sidebar or Browse All Presets.";
                 BuildParams();
             }
         }
@@ -751,26 +809,191 @@ namespace AliHaFFMPEG
 
             if (cmbSavedPresets.SelectedItem is MyPreset myPreset)
             {
-                // applying a saved preset invalidates the quick preset selection
-                MarkQuickPresetDirty();
+                ClearBuiltInPresetSelection();
                 ApplyPreset(myPreset);
-                lblPresetInfo.Text = "Active preset: " + myPreset.PresetName + " (saved)   ->   " +
+                SetPresetModified(false);
+                lblPresetInfo.Text = "Active preset: " + myPreset.PresetName + " (saved) - " +
                                      BuiltInPresets.Describe(myPreset);
             }
         }
 
-        private void cmbQuickPreset_SelectedIndexChanged(object sender, EventArgs e)
+        private void PopulateBuiltInPresetsList(string filter)
+        {
+            var query = (filter ?? string.Empty).Trim();
+            var previousName = (lstBuiltInPresets.SelectedItem as BuiltInPresetListItem)?.Name;
+
+            _suppressQuickPresetReset = true;
+            lstBuiltInPresets.BeginUpdate();
+            try
+            {
+                lstBuiltInPresets.Items.Clear();
+                foreach (var item in _allBuiltInPresets)
+                {
+                    if (!string.IsNullOrEmpty(query) &&
+                        item.Name.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0 &&
+                        item.Summary.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+                    {
+                        continue;
+                    }
+                    lstBuiltInPresets.Items.Add(item);
+                }
+
+                if (!string.IsNullOrEmpty(previousName))
+                {
+                    SelectBuiltInPresetByName(previousName);
+                }
+            }
+            finally
+            {
+                lstBuiltInPresets.EndUpdate();
+                _suppressQuickPresetReset = false;
+            }
+        }
+
+        private void SelectBuiltInPresetByName(string presetName)
+        {
+            if (string.IsNullOrEmpty(presetName))
+            {
+                return;
+            }
+            for (var i = 0; i < lstBuiltInPresets.Items.Count; i++)
+            {
+                if (lstBuiltInPresets.Items[i] is BuiltInPresetListItem item &&
+                    string.Equals(item.Name, presetName, StringComparison.OrdinalIgnoreCase))
+                {
+                    lstBuiltInPresets.SelectedIndex = i;
+                    return;
+                }
+            }
+        }
+
+        private void ClearBuiltInPresetSelection()
+        {
+            if (lstBuiltInPresets.SelectedIndex >= 0)
+            {
+                _suppressQuickPresetReset = true;
+                try
+                {
+                    lstBuiltInPresets.SelectedIndex = -1;
+                }
+                finally
+                {
+                    _suppressQuickPresetReset = false;
+                }
+            }
+        }
+
+        private void txtPresetFilter_TextChanged(object sender, EventArgs e)
+        {
+            PopulateBuiltInPresetsList(txtPresetFilter.Text);
+        }
+
+        private void lstBuiltInPresets_SelectedIndexChanged(object sender, EventArgs e)
         {
             if (_rebindingPresets || _suppressQuickPresetReset || _applyingPreset)
             {
                 return;
             }
 
-            if (cmbQuickPreset.SelectedIndex > 0 && cmbQuickPreset.SelectedItem is string name &&
-                BuiltInPresets.All.TryGetValue(name, out var preset))
+            if (lstBuiltInPresets.SelectedItem is BuiltInPresetListItem item &&
+                BuiltInPresets.All.TryGetValue(item.Name, out var preset))
             {
+                if (cmbSavedPresets.SelectedIndex >= 0)
+                {
+                    _rebindingPresets = true;
+                    try { cmbSavedPresets.SelectedIndex = -1; }
+                    finally { _rebindingPresets = false; }
+                }
+
                 ApplyPreset(preset);
-                lblPresetInfo.Text = "Active preset: " + name + "   ->   " + BuiltInPresets.Describe(preset);
+                SetPresetModified(false);
+                lblPresetInfo.Text = "Active preset: " + item.Name + " - " + item.Summary;
+            }
+        }
+
+        private void lstBuiltInPresets_DrawItem(object sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lstBuiltInPresets.Items.Count)
+            {
+                return;
+            }
+
+            if (!(lstBuiltInPresets.Items[e.Index] is BuiltInPresetListItem item))
+            {
+                return;
+            }
+
+            var hc = SystemInformation.HighContrast;
+            var selected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            var bg = hc
+                ? (selected ? SystemColors.Highlight : SystemColors.Window)
+                : (selected ? WorkbenchTheme.SelectedRowBg : WorkbenchTheme.SidebarBg);
+            var titleColor = hc
+                ? (selected ? SystemColors.HighlightText : SystemColors.WindowText)
+                : (selected ? Color.White : WorkbenchTheme.TextPrimary);
+            var subColor = hc
+                ? (selected ? SystemColors.HighlightText : SystemColors.GrayText)
+                : (selected ? WorkbenchTheme.TextPrimary : WorkbenchTheme.TextMuted);
+
+            using (var backBrush = new SolidBrush(bg))
+            {
+                e.Graphics.FillRectangle(backBrush, e.Bounds);
+            }
+
+            if (selected)
+            {
+                var barWidth = Math.Max(3, ScalePx(3));
+                using var barBrush = new SolidBrush(hc ? SystemColors.HighlightText : WorkbenchTheme.AccentBorder);
+                e.Graphics.FillRectangle(barBrush, e.Bounds.X, e.Bounds.Y + 2, barWidth, Math.Max(1, e.Bounds.Height - 4));
+            }
+
+            var padX = ScalePx(10);
+            var topPad = ScalePx(4);
+            var titleHeight = Math.Max(ScalePx(18), e.Font?.Height ?? 16);
+            var titleRect = new Rectangle(
+                e.Bounds.X + padX,
+                e.Bounds.Y + topPad,
+                Math.Max(20, e.Bounds.Width - padX - ScalePx(6)),
+                titleHeight);
+            var subRect = new Rectangle(
+                e.Bounds.X + padX,
+                e.Bounds.Y + topPad + titleHeight,
+                Math.Max(20, e.Bounds.Width - padX - ScalePx(6)),
+                Math.Max(14, e.Bounds.Height - topPad - titleHeight - ScalePx(2)));
+
+            using var titleFont = new Font(lstBuiltInPresets.Font, FontStyle.Bold);
+            using var subFont = new Font(lstBuiltInPresets.Font.FontFamily, Math.Max(7.5F, lstBuiltInPresets.Font.Size - 0.75F));
+
+            TextRenderer.DrawText(
+                e.Graphics,
+                item.Name,
+                titleFont,
+                titleRect,
+                titleColor,
+                TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+
+            TextRenderer.DrawText(
+                e.Graphics,
+                item.Summary,
+                subFont,
+                subRect,
+                subColor,
+                TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+
+            if (!hc && e.Index < lstBuiltInPresets.Items.Count - 1)
+            {
+                using var sepPen = new Pen(WorkbenchTheme.BorderSubtle);
+                e.Graphics.DrawLine(sepPen, e.Bounds.Left + padX, e.Bounds.Bottom - 1, e.Bounds.Right - ScalePx(6), e.Bounds.Bottom - 1);
+            }
+
+            e.DrawFocusRectangle();
+        }
+
+        private void SetPresetModified(bool modified)
+        {
+            if (lblPresetModified != null && !lblPresetModified.IsDisposed)
+            {
+                lblPresetModified.Visible = modified;
             }
         }
 
@@ -784,23 +1007,24 @@ namespace AliHaFFMPEG
                 }
 
                 ApplyPreset(frm.SelectedPreset);
+                SetPresetModified(false);
 
-                // reflect the choice in the Quick Preset combo so it stays visible
-                var index = cmbQuickPreset.Items.IndexOf(frm.SelectedPreset.PresetName);
-                if (index >= 0)
+                if (!string.IsNullOrEmpty(txtPresetFilter.Text))
                 {
-                    _suppressQuickPresetReset = true;
-                    try
-                    {
-                        cmbQuickPreset.SelectedIndex = index;
-                    }
-                    finally
-                    {
-                        _suppressQuickPresetReset = false;
-                    }
+                    txtPresetFilter.Text = string.Empty;
                 }
 
-                lblPresetInfo.Text = "Active preset: " + frm.SelectedPreset.PresetName + "   ->   " +
+                _suppressQuickPresetReset = true;
+                try
+                {
+                    SelectBuiltInPresetByName(frm.SelectedPreset.PresetName);
+                }
+                finally
+                {
+                    _suppressQuickPresetReset = false;
+                }
+
+                lblPresetInfo.Text = "Active preset: " + frm.SelectedPreset.PresetName + " - " +
                                      BuiltInPresets.Describe(frm.SelectedPreset);
             }
         }
@@ -837,7 +1061,7 @@ namespace AliHaFFMPEG
                     }
                 }
             }
-            // a manual setting change invalidates the selected quick preset
+            // a manual setting change marks the active preset as modified
             MarkQuickPresetDirty();
             BuildParams();
         }
@@ -850,18 +1074,10 @@ namespace AliHaFFMPEG
             }
 
             var changed = false;
-            if (cmbQuickPreset.SelectedIndex > 0)
+            if (lstBuiltInPresets.SelectedIndex >= 0)
             {
-                _suppressQuickPresetReset = true;
-                try
-                {
-                    cmbQuickPreset.SelectedIndex = 0;
-                    changed = true;
-                }
-                finally
-                {
-                    _suppressQuickPresetReset = false;
-                }
+                ClearBuiltInPresetSelection();
+                changed = true;
             }
 
             if (!_rebindingPresets && cmbSavedPresets.SelectedIndex >= 0)
@@ -878,9 +1094,13 @@ namespace AliHaFFMPEG
                 }
             }
 
-            if (changed && lblPresetInfo != null)
+            if (changed)
             {
-                lblPresetInfo.Text = "Active preset: custom settings (changed by hand).";
+                SetPresetModified(true);
+                if (lblPresetInfo != null)
+                {
+                    lblPresetInfo.Text = "Active preset: custom settings (modified).";
+                }
             }
         }
 
@@ -914,6 +1134,11 @@ namespace AliHaFFMPEG
             BuildParams();
         }
 
+        private void txtDestFolder_TextChanged(object sender, EventArgs e)
+        {
+            BuildParams();
+        }
+
         private void BuildParams()
         {
             CapturePreset();
@@ -927,25 +1152,99 @@ namespace AliHaFFMPEG
             }
             catch (ArgumentException ex)
             {
-                txtCommandLine.Text = string.Empty;
+                UpdateCommandPreview(string.Empty);
                 ConversionSettings lenient;
                 try { lenient = BuildSettings(strict: false); } catch { lenient = new ConversionSettings(); }
                 UpdateInfoLabels(lenient);
+                UpdateActiveSummary(lenient);
                 lblWarnings.Visible = true;
                 lblWarnings.Text = "Invalid setting: " + ex.Message;
+                UpdateWrappedLabelWidths();
                 return;
             }
             UpdateInfoLabels(settings);
+            UpdateActiveSummary(settings);
+            UpdateWrappedLabelWidths();
 
             if (!string.IsNullOrEmpty(txtFilePath.Text) && File.Exists(txtFilePath.Text))
             {
-                txtCommandLine.Text = CommandBuilder.Build(settings, txtFilePath.Text,
-                    ComputeOutputPath(txtFilePath.Text), _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage);
+                UpdateCommandPreview(CommandBuilder.Build(settings, txtFilePath.Text,
+                    ComputeOutputPath(txtFilePath.Text), _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage));
             }
             else
             {
-                txtCommandLine.Text = CommandBuilder.Build(settings, null, null, _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage);
+                UpdateCommandPreview(CommandBuilder.Build(settings, null, null, _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage));
             }
+        }
+
+        private void UpdateCommandPreview(string commandText)
+        {
+            var value = commandText ?? string.Empty;
+            txtCommandLine.Text = value;
+            txtAdvancedCommandPreview.Text = value;
+        }
+
+        private void UpdateActiveSummary(ConversionSettings settings)
+        {
+            if (lblActiveSummary == null || lblActiveSummary.IsDisposed || settings == null)
+            {
+                return;
+            }
+
+            var format = (settings.Format ?? "mkv").ToUpperInvariant();
+            if (CommandBuilder.IsAudioOnlyFormat(settings.Format))
+            {
+                var audio = string.IsNullOrEmpty(settings.AudioCodec) ? "Auto audio" : settings.AudioCodec;
+                lblActiveSummary.Text = audio + " | " + format;
+                return;
+            }
+            if (string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase))
+            {
+                lblActiveSummary.Text = "GIF";
+                return;
+            }
+
+            var video = string.IsNullOrEmpty(settings.VideoCodec)
+                ? "Auto video"
+                : string.Equals(settings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase)
+                    ? "Copy video"
+                    : settings.VideoCodec;
+
+            var quality = string.Empty;
+            if (!string.Equals(settings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(settings.VideoCodec) &&
+                !CommandBuilder.IgnoresQualitySettings(settings.VideoCodec))
+            {
+                quality = settings.QualityMode switch
+                {
+                    QualityMode.Bitrate when !string.IsNullOrEmpty(settings.VideoBitrate) => " | " + settings.VideoBitrate,
+                    QualityMode.TargetSizeMb when settings.TargetSizeMb.HasValue => " | " + settings.TargetSizeMb.Value.ToString("0.#", CultureInfo.InvariantCulture) + " MB",
+                    _ when settings.Crf.HasValue => " | CRF " + settings.Crf.Value.ToString(CultureInfo.InvariantCulture),
+                    _ => string.Empty
+                };
+            }
+
+            lblActiveSummary.Text = video + quality + " | " + format;
+        }
+
+        private void ToggleQuickFlag(string flagSequence)
+        {
+            if (converting)
+            {
+                return;
+            }
+            txtExtraArgs.Text = FfmpegArgValidator.ToggleExtraArg(txtExtraArgs.Text, flagSequence);
+        }
+
+        private void RefreshQuickFlagChips()
+        {
+            var extra = txtExtraArgs.Text;
+            var highContrast = SystemInformation.HighContrast;
+            WorkbenchTheme.StyleChipButton(btnFlagFaststart, FfmpegArgValidator.HasExtraArg(extra, "-movflags +faststart"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagNoAudio, FfmpegArgValidator.HasExtraArg(extra, "-an"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagNoVideo, FfmpegArgValidator.HasExtraArg(extra, "-vn"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagMapAll, FfmpegArgValidator.HasExtraArg(extra, "-map 0"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagDeinterlace, FfmpegArgValidator.HasExtraArg(extra, "-vf yadif"), highContrast);
         }
 
         private ConversionSettings BuildSettings(bool strict = true)
@@ -1108,13 +1407,19 @@ namespace AliHaFFMPEG
             cmbAudioBitrate.Enabled = !isGif && !string.IsNullOrEmpty(audioCodec) && !isCopyAudio;
             cmbSubs.Enabled = !isAudioOnly && !isGif;
             cmbOutputName.Enabled = true;
+            RefreshQuickFlagChips();
         }
 
         private void SetConvertingUiState(bool isConverting)
         {
-            tabSettings.Enabled = !isConverting;
+            pnlSidebar.Enabled = !isConverting;
+            tlpVideoGrid.Enabled = !isConverting;
+            tlpAudioGrid.Enabled = !isConverting;
+            txtExtraArgs.Enabled = !isConverting;
+            flpQuickFlags.Enabled = !isConverting;
             txtFilePath.Enabled = !isConverting;
             btnSelectFile.Enabled = !isConverting;
+            btnQueueFile.Enabled = !isConverting;
             txtDestFolder.Enabled = !isConverting;
             btnSelectDestFolder.Enabled = !isConverting;
             btnAddFiles.Enabled = !isConverting;
@@ -1147,6 +1452,22 @@ namespace AliHaFFMPEG
             {
                 AddFilesToQueue(ofd.FileNames);
             }
+        }
+
+        private void btnQueueFile_Click(object sender, EventArgs e)
+        {
+            if (converting)
+            {
+                return;
+            }
+            var path = (txtFilePath.Text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                MessageBox.Show(this, "Select an existing media file first.", "Queue File",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            AddFilesToQueue(new[] { path });
         }
 
         private void btnSelectDestFolder_Click(object sender, EventArgs e)
@@ -1285,9 +1606,14 @@ namespace AliHaFFMPEG
 
         private void UpdateQueueEmptyState()
         {
+            var count = lstQueue?.Items.Count ?? 0;
+            if (lblQueueCount != null && !lblQueueCount.IsDisposed)
+            {
+                lblQueueCount.Text = count == 1 ? "1 item" : $"{count} items";
+            }
             if (lblQueueEmpty != null && !lblQueueEmpty.IsDisposed)
             {
-                lblQueueEmpty.Visible = lstQueue.Items.Count == 0;
+                lblQueueEmpty.Visible = count == 0;
                 CenterQueueEmptyLabel();
             }
         }
@@ -1297,11 +1623,50 @@ namespace AliHaFFMPEG
             if (lblQueueEmpty != null && lstQueue != null && !lblQueueEmpty.IsDisposed)
             {
                 var inset = ScalePx(8);
-                lblQueueEmpty.Left = inset;
+                lblQueueEmpty.Left = lstQueue.Left + inset;
                 lblQueueEmpty.Width = Math.Max(100, lstQueue.ClientSize.Width - (inset * 2));
-                lblQueueEmpty.Top = lstQueue.Top + Math.Max(ScalePx(4), (lstQueue.Height - lblQueueEmpty.Height) / 2);
+                lblQueueEmpty.Top = lstQueue.Top + Math.Max(ScalePx(28), (lstQueue.Height - lblQueueEmpty.Height) / 2);
                 lblQueueEmpty.BringToFront();
             }
+        }
+
+        private void UpdateWrappedLabelWidths()
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            if (pnlSidebar != null && lblHwHint != null && !lblHwHint.IsDisposed)
+            {
+                var sideW = Math.Max(ScalePx(160), pnlSidebar.ClientSize.Width - pnlSidebar.Padding.Horizontal - ScalePx(4));
+                lblHwHint.MaximumSize = new Size(sideW, 0);
+            }
+
+            if (pnlMediaFooter != null && lblMediaInfo != null && !lblMediaInfo.IsDisposed)
+            {
+                var mediaW = Math.Max(ScalePx(180), pnlMediaFooter.ClientSize.Width - pnlMediaFooter.Padding.Horizontal - ScalePx(4));
+                lblMediaInfo.MaximumSize = new Size(mediaW, 0);
+            }
+
+            if (pnlInspectorFooter != null)
+            {
+                var footW = Math.Max(ScalePx(200), pnlInspectorFooter.ClientSize.Width - pnlInspectorFooter.Padding.Horizontal - ScalePx(4));
+                if (lblPresetInfo != null && !lblPresetInfo.IsDisposed)
+                {
+                    lblPresetInfo.MaximumSize = new Size(footW, 0);
+                }
+                if (lblCodecInfo != null && !lblCodecInfo.IsDisposed)
+                {
+                    lblCodecInfo.MaximumSize = new Size(footW, 0);
+                }
+                if (lblWarnings != null && !lblWarnings.IsDisposed)
+                {
+                    lblWarnings.MaximumSize = new Size(footW, 0);
+                }
+            }
+
+            CenterQueueEmptyLabel();
         }
 
         private void lblQueueEmpty_Click(object sender, EventArgs e)
@@ -1720,7 +2085,7 @@ namespace AliHaFFMPEG
                             }
 
                             var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, item.OutputPath);
-                            txtCommandLine.Text = displayCmd;
+                            UpdateCommandPreview(displayCmd);
                             _currentPass = 1;
                             _totalPasses = 1;
                             exitCode = await RunFfmpegAsync(args, displayCmd).ConfigureAwait(true);
@@ -1891,7 +2256,7 @@ namespace AliHaFFMPEG
                 }
 
                 var pass1Cmd = CommandBuilder.FormatCommandLine(pass1Args, item.InputPath, null);
-                txtCommandLine.Text = pass1Cmd;
+                UpdateCommandPreview(pass1Cmd);
                 _currentPass = 1;
                 _totalPasses = 2;
                 var code1 = await RunFfmpegAsync(pass1Args, pass1Cmd).ConfigureAwait(true);
@@ -1901,7 +2266,7 @@ namespace AliHaFFMPEG
                 }
 
                 var pass2Cmd = CommandBuilder.FormatCommandLine(pass2Args, item.InputPath, item.OutputPath);
-                txtCommandLine.Text = pass2Cmd;
+                UpdateCommandPreview(pass2Cmd);
                 _currentPass = 2;
                 _totalPasses = 2;
                 return await RunFfmpegAsync(pass2Args, pass2Cmd).ConfigureAwait(true);
@@ -2381,7 +2746,7 @@ namespace AliHaFFMPEG
                 var sb = new StringBuilder();
                 sb.AppendLine("Input:    " + item.InputPath);
                 sb.AppendLine("Output:   " + item.OutputPath);
-                sb.AppendLine("Command:  ffmpeg " + (_lastRunArgs ?? "<see Command tab>"));
+                sb.AppendLine("Command:  ffmpeg " + (_lastRunArgs ?? "<see Command & Log tab>"));
                 sb.AppendLine("ExitCode: " + exitCode);
                 sb.AppendLine("Finished: " + DateTime.Now);
                 sb.AppendLine();

@@ -1,41 +1,37 @@
 # AliHa FFMPEG
 
-A friendly Windows GUI on top of **ffmpeg** for everyday media conversion: pick a file,
-choose a preset, watch real progress with ETA. No command line required
-(the full ffmpeg command is previewed live for those who want it).
+A dark-themed Windows GUI on top of **ffmpeg** for everyday media conversion: pick a file,
+choose a preset from the live-filtered sidebar, fine-tune any video, audio, trim, or raw CLI
+parameter, and watch real progress with ETA.
 
-![Main window](docs/screenshots/files-and-queue.png)
+![Main workbench](docs/screenshots/video-tab.png)
 
 ## Features
 
-- **Files & Queue tab**: select a single file, use **Add Files**, or **drag & drop**
-  a whole folder of media; per-file status (Pending / Converting / Done / Failed / Canceled),
-  Retry Failed, Clear, Remove Selected
+- **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, and a 4-tab parameter inspector (`Video`, `Audio & Trim`, `Advanced`, `Command & Log`)
+- **Searchable preset sidebar**: 18 built-in one-click presets with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
+- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders; per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
 - **Live media info**: resolution, codecs, duration and bitrate via ffprobe
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
-- **18 built-in one-click presets** (plus your own saved ones):
-  Web/YouTube 1080p, Half the size (x265), Fit in 25 MB, Old TV / USB player (H.264 High@4.1),
-  Discord / WhatsApp (small), Remux (copy), MP3 / M4A / WAV audio extract,
-  Web 720p, Tiny e-mail file, x264 ultrafast, x265 archive, 10-bit HEVC,
-  Vertical video (TikTok/Reels), Loudness fix (EBU R128), Deinterlace, Animated GIF
-- **Settings tab**: video/audio codec, CRF, preset, tune, pixel format, profile/level,
-  scale, frame rate, subtitle handling (copy/mov_text/drop), trim start/end, extra args
+- **Full parameter control**: video/audio codec, quality mode (CRF, fixed bitrate, or target file size MB), preset, tune, pixel format, profile/level, scale, frame rate, container, output naming mode, subtitle handling (copy/mov_text/drop), trim start/end
+- **Advanced tab & quick flags**: raw extra FFmpeg arguments with one-click toggle chips (`+faststart`, `-an`, `-vn`, `-map 0`, `yadif`) and live synchronized command preview
 - **Hardware encoding**: NVENC / QSV / AMF are auto-detected and listed when present
 - **Codec/container compatibility warnings** before a conversion starts
-- **Quality modes**: CRF, fixed video bitrate, or target file size (MB)
-- **Command & Log tab**: see exactly what ffmpeg runs, copy it, live log,
-  per-job log files, open last log
-- **Self-updating**: checks GitHub releases silently on startup, one-click
-  download + install; can also **download an official ffmpeg build by itself**
-- Options: notify when done, shut down PC when done, open output folder
+- **Command & Log tab**: inspect and copy the exact ffmpeg command, view live output log, and open per-job log files
+- **Self-updating & High Contrast support**: checks GitHub releases silently on startup, one-click download + install, optional ffmpeg build downloader, and automatic OS High Contrast adaptation
+- **Options**: notify when done, shut down PC when done, open output folder
 
 ## Screenshots
 
-| Files & Queue | Settings | Command & Log |
-|---|---|---|
-| ![Files & Queue](docs/screenshots/files-and-queue.png) | ![Settings](docs/screenshots/settings.png) | ![Command & Log](docs/screenshots/command-and-log.png) |
+| Video | Audio & Trim |
+|---|---|
+| ![Video tab](docs/screenshots/video-tab.png) | ![Audio and Trim tab](docs/screenshots/audio-trim-tab.png) |
 
-> Screenshots were captured from a Debug build on a 150% display-scaled
+| Advanced | Command & Log |
+|---|---|
+| ![Advanced tab](docs/screenshots/advanced-tab.png) | ![Command and Log tab](docs/screenshots/command-and-log.png) |
+
+> Screenshots were captured from a Release build on a 100% display-scaled
 > Windows 11 machine. Your layout may differ slightly with display scaling.
 
 ## Quick start

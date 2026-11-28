@@ -1,50 +1,56 @@
 # AliHa FFMPEG Design Direction
 
-Design Read: Desktop media conversion workbench for Windows users, in a calm native WinForms language, Dial: ENERGY 1 / RHYTHM 1 / MOTION 1.
+Design Read: Dark Studio split-pane desktop media conversion workbench for Windows users, in a calm `.NET 10` WinForms language, Dial: ENERGY 1 / RHYTHM 1 / MOTION 1.
 
 ## Identity & Dials
 
 - **Product:** Native Windows WinForms GUI over `ffmpeg` and `ffprobe` for single-file and batch media conversion.
-- **Dial:** `ENERGY 1 / RHYTHM 1 / MOTION 1` (calm utility chrome, consistent structured control grids, no decorative animation).
-- **Focal point per screen:**
-  - `Files & Queue`: bold `Convert` primary action and the file queue with live progress bar.
-  - `Settings`: active preset readout (`lblPresetInfo`) above the three-column codec, output, and trim controls.
-  - `Command & Log`: read-only `ffmpeg` command preview and rolling output log.
-  - `About`: app version, detected `ffmpeg` binary, and update/download actions.
-- **Identity motif:** Native Windows controls paired with one restrained steel-blue accent (`#005A9E`) for active preset readouts and external links, and crisp monospace (`Consolas`) strictly for live `ffmpeg` output.
+- **Dial:** `ENERGY 1 / RHYTHM 1 / MOTION 1` (quiet dark chrome, disciplined split-pane hierarchy, zero decorative animation).
+- **Focal point per region:**
+  - **Left Preset Sidebar (`264px`):** Custom saved presets dropdown (`Save` / `Del`), live search box (`txtPresetFilter`), all 18 built-in presets with concise technical subtitles and `Browse All...`, `Modified` dirty badge, and detected GPU summary.
+  - **Main Workbench (`tlpMain`):** Top action bar with primary `#005A9E` `Convert` CTA, compact `File` and `Output` bar (`Browse...`, `Queue File`, `Open Output`), live media/queue card (`lblMediaInfo`, `lblQueueCount`), and bottom 4-tab Parameter Inspector.
+  - **Inspector Tabs:** `Video` (codec, quality mode, CRF/bitrate/size, preset, scale, FPS, pixel format, profile, level, tune), `Audio & Trim` (container, audio codec/bitrate, subtitles, trim start/end, output naming), `Advanced` (raw `ExtraArgs`, 5 quick-toggle flag chips, live command preview), and `Command & Log` (`Copy`, `Open Last Log`, live CLI preview, rolling log).
+  - **Dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`):** Coherent Dark Studio surfaces with OS `HighContrast` fallback.
+- **Identity motif:** Matte slate surfaces (`#1C1E22` / `#22252B` / `#23262D`) paired with one restrained steel-blue accent (`#005A9E` CTA, `#7CC0FF` active text, `#3898FF` active tab indicator/focus border) and monospace (`Consolas`) reserved for CLI previews and live `ffmpeg` logs.
 
 ## Color Palette
 
-Every pairing below was verified with `antislop-human/contrast-check.py` against both `#FFFFFF` (ListView/TextBox window surface) and `#F0F0F0` (WinForms `SystemColors.Control` surface).
+Implemented in `AliHaFFMPEG/WorkbenchTheme.cs` with automatic `SystemColors.*` and `SystemColorMode.Classic` fallback whenever `SystemInformation.HighContrast` is active. Every Dark Studio pairing below was verified with `antislop-human/contrast-check.py`.
 
-| Role | Value | Surface | Measured Ratio | Reason (R-31) |
+| Role | Hex | Surface | Measured Ratio | Purpose (R-25, R-31) |
 |---|---|---|---|---|
-| Primary surface | `SystemColors.Control` (`#F0F0F0`) | Form / tabs | Native | Matches Windows desktop chrome without custom skinning |
-| Input / list surface | `SystemColors.Window` (`#FFFFFF`) | Lists / inputs | Native | Separates editable inputs and queue rows from chrome |
-| Primary ink | `SystemColors.ControlText` (`#000000`) | `#F0F0F0` / `#FFFFFF` | 18.4:1 / 21.0:1 | Maximum legibility for labels, inputs, and pending rows |
-| Secondary ink | `#333333` | `#F0F0F0` / `#FFFFFF` | 11.09:1 / 12.63:1 | Steps codec reference details cleanly below primary labels |
-| Muted ink | `#555555` | `#F0F0F0` / `#FFFFFF` | 6.54:1 / 7.46:1 | Hardware probe hints, empty-state copy, and binary path notes |
-| Accent (links & active preset) | `#005A9E` | `#F0F0F0` / `#FFFFFF` | 6.23:1 / 7.10:1 | One deliberate accent for GitHub links and active preset summary |
-| Active link | `#003F73` | `#F0F0F0` | 9.41:1 | Clear pressed-link feedback |
-| Visited link | `#5B2C8E` | `#F0F0F0` / `#FFFFFF` | 8.39:1 / 9.56:1 | Distinguishes visited links while exceeding AA |
-| Status: Converting | `#944C00` | `#FFFFFF` | 6.38:1 | Warm amber paired with `"Converting..."` text |
-| Status: Done | `#146C2E` | `#FFFFFF` | 6.53:1 | Deep green paired with `"Done"` text |
-| Status: Failed / Warning | `Firebrick` (`#B22222`) | `#FFFFFF` / `#F0F0F0` | 6.68:1 / 5.86:1 | Error and compatibility warning highlight paired with explicit text |
-| Status: Canceled | `DimGray` (`#696969`) | `#FFFFFF` | 5.49:1 | Neutral muted tone paired with `"Canceled"` text |
+| Window canvas (`WindowBg`) | `#1C1E22` | Root form | Base | Main workbench frame and dialog backdrop |
+| Sidebar surface (`SidebarBg`) | `#22252B` | Left preset rail | Base | Grounds preset browser and GPU hint away from main canvas |
+| Inspector / card surface (`CardBg`) | `#23262D` | Tabs / headers | Base | Active tab page and inspector card surface |
+| Input / queue surface (`InputBg`) | `#181A1F` | Inputs / queue | Base | Recessed input controls, dropdowns, and queue list |
+| Log / footer surfaces (`LogBg` / `FooterBg`) | `#15171B` / `#181A1E` | Logs / statusbar | Base | Low-glare rolling output log and persistent bottom status bar |
+| Primary ink (`TextPrimary`) | `#F3F4F6` | `#1C1E22` / `#23262D` / `#181A1F` | 15.17:1 / 13.76:1 / 15.82:1 | Labels, inputs, active values, and secondary buttons |
+| Secondary ink (`TextSecondary`) | `#CBD5E1` | `#181A1E` / `#1F2228` / `#181A1F` | 11.73:1 / 10.73:1 / 11.72:1 | Checkboxes, inactive chips, and inspector summary banner |
+| Muted ink (`TextMuted`) | `#B4BCC8` | `#22252B` / `#23262D` / `#202228` | 8.02:1 / 7.91:1 / 8.30:1 | Hints, empty prompts, inactive tabs, and `Canceled` status |
+| Primary CTA (`AccentPrimary`) | `#005A9E` | `#FFFFFF` foreground | 7.10:1 | Primary `Convert`, `Apply Preset`, `OK`, and `Check for Updates` buttons |
+| Selected / accent text (`AccentText`) | `#7CC0FF` | `#23262D` / `#22252B` / `#1C1E22` | 7.82:1 / 7.93:1 / 8.62:1 | Active tab labels, preset readout, and GitHub links |
+| Visited link (`VisitedLink`) | `#C792EA` | `#23262D` / `#1C1E22` | 6.29:1 / 6.94:1 | Visited external links |
+| Interactive control border (`BorderControl`) | `#707887` | `#282C34` / `#23262D` / `#181A1F` | 3.15:1 / 3.41:1 / 3.92:1 | Button and inactive chip borders (WCAG 1.4.11 >= 3.0:1) |
+| Active border (`AccentBorder`) | `#3898FF` | `#1C1E22` / `#23262D` | 5.65:1 / 5.12:1 | Active tab underline, CTA border, and active chip outline |
+| Modified badge (`BadgeModifiedFg` / `Bg`) | `#FCD34D` on `#3D2E14` | `#3D2E14` | 9.11:1 | Flags when an active built-in preset was customized |
+| Status: Converting (`StatusConverting`) | `#FCD34D` | `#181A1F` | 12.07:1 | Warm amber paired with `"Converting..."` text |
+| Status: Done (`StatusDone`) | `#4ADE80` | `#181A1F` | 9.99:1 | Bright mint green paired with `"Done"` text |
+| Status: Failed / Warning (`StatusFailed`) | `#FCA5A5` | `#181A1F` / `#23262D` | 9.17:1 / 7.98:1 | Soft coral error and compatibility warnings with explicit text |
+| Status: Pending (`StatusPending`) | `#E2E8F0` | `#181A1F` | 14.12:1 | Crisp light neutral paired with `"Pending"` text |
 
-Status is never communicated by color alone: every queue row and warning displays explicit status text.
+Status is never communicated by color alone: every queue row, badge, toggle chip, and warning displays explicit text.
 
 ## Typography
 
-- **UI font:** `Segoe UI`, 9pt regular for controls and labels (native Windows legibility and DPI scaling).
-- **Emphasis:** `Segoe UI`, 9pt bold for `lblPresetInfo` and `lblWarnings`, 9.5pt bold for `btnConvert`, 16pt bold for `AboutForm` title (`lblTitle`).
-- **Monospace:** `Consolas`, 8.5pt strictly for `txtLog` (raw `ffmpeg` stderr/stdout); never used for decorative headings.
+- **UI font:** `Segoe UI`, 9pt regular for controls, tabs, and labels (native Windows legibility and DPI scaling).
+- **Emphasis:** `Segoe UI`, 8.5pt-9pt bold for `lblSidebarTitle`, `lblActiveSummary`, `lblPresetInfo`, `lblWarnings`, and `btnConvert`; 15pt bold for `AboutForm` title (`lblTitle`).
+- **Monospace:** `Consolas`, 8.5pt strictly for `txtCommandLine`, `txtAdvancedCommandPreview`, `txtExtraArgs`, `txtLog`, and `PresetBrowserForm` preview.
 
 ## Layout, States & Accessibility
 
-- **Layout:** Three task-ordered tabs (`Files & Queue`, `Settings`, `Command & Log`) with top-to-bottom, left-to-right visual flow. No decorative dividers, cards, badges, or shadows.
-- **UI States (R-27):** Every data surface renders explicit empty, loading, and error states (queue empty prompt, media info default/probing text, log idle/running text, compatibility warning banner).
+- **Layout:** Responsive `Dock` and `TableLayoutPanel` two-column workbench (`ClientSize = 1140x720`, `MinimumSize = 1040x680`) keeping queue, paths, presets, and parameters visible together while adapting cleanly across default, resized, and maximized windows.
+- **UI States (R-27):** Every data surface renders explicit empty, loading, and error states (queue empty prompt, preset search empty match state, media info default/probing text, log idle/running text, compatibility warning banner).
 - **Keyboard & Screen Readers (R-32, R-39):**
-  - `TabIndex` follows visual order on every tab and dialog, with each `Label` immediately preceding its paired control.
-  - Every input, list, progress bar, and short-label button (`...`, `Del`) defines `AccessibleName`.
+  - `TabIndex` follows visual order across sidebar, toolbar, I/O strip, queue, all 4 inspector tabs, and statusbar, with each `Label` immediately preceding its paired control.
+  - Every input, list, progress bar, toggle chip, and short-label button (`...`, `Del`) defines `AccessibleName`; dynamic status readouts (`lblMediaInfo`) use `AccessibleDescription` so UIA exposes live `Text`.
   - Every modal dialog sets `AcceptButton` and `CancelButton` so `Enter` and `Escape` work natively.

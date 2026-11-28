@@ -42,19 +42,20 @@ namespace AliHaFFMPEG.UiTests
             using var session = AppSession.Launch(_output);
             var win = session.MainWindow;
 
-            // Files & Queue initial empty states
+            // Workbench initial empty states (sidebar + queue + inspector visible together)
             var lblQueueEmpty = WaitById(win, "lblQueueEmpty");
             Assert.False(lblQueueEmpty.IsOffscreen);
             Assert.Contains("Queue is empty", ReadText(lblQueueEmpty));
-            _output.WriteLine("PASS: Files & Queue -> lblQueueEmpty visible with prompt");
+            Assert.Equal("0 items", ReadText(WaitById(win, "lblQueueCount")));
+            _output.WriteLine("PASS: Workbench -> lblQueueEmpty visible and lblQueueCount starts at 0 items");
 
             var lblMediaInfo = WaitById(win, "lblMediaInfo");
             Assert.Contains("Media info appears here", ReadText(lblMediaInfo));
-            _output.WriteLine("PASS: Files & Queue -> lblMediaInfo shows empty-state prompt");
+            _output.WriteLine("PASS: Workbench -> lblMediaInfo shows empty-state prompt");
 
             var lblProgress = WaitById(win, "lblProgress");
             Assert.Equal("Ready.", ReadText(lblProgress));
-            _output.WriteLine("PASS: Files & Queue -> lblProgress starts at Ready.");
+            _output.WriteLine("PASS: Workbench -> lblProgress starts at Ready.");
 
             // Clicking Retry Failed when nothing failed leaves queue empty cleanly
             InvokeButtonAsync(WaitById(win, "btnRetryFailed"));
@@ -76,8 +77,20 @@ namespace AliHaFFMPEG.UiTests
             WaitUntilNoDialogs(session);
             _output.WriteLine("PASS: btnOpenOutput (empty) -> opens 'Open Output' dialog and dismisses cleanly");
 
-            // Audit UIA3 names on Files & Queue
-            AssertInteractiveControlsNamed(win, "Files & Queue");
+            // Audit UIA3 names on default Video tab + sidebar + queue + toolbar
+            AssertInteractiveControlsNamed(win, "Video");
+
+            // Audit UIA3 names on Audio & Trim tab
+            SelectTab(win, "Audio");
+            AssertInteractiveControlsNamed(win, "Audio & Trim");
+
+            // Audit UIA3 names on Advanced tab and verify quick-flag chips exist
+            SelectTab(win, "Advanced");
+            foreach (var chipId in new[] { "btnFlagFaststart", "btnFlagNoAudio", "btnFlagNoVideo", "btnFlagMapAll", "btnFlagDeinterlace" })
+            {
+                Assert.False(WaitById(win, chipId).IsOffscreen);
+            }
+            AssertInteractiveControlsNamed(win, "Advanced");
 
             // Switch to Command & Log tab -> verify empty log state and Open Last Log modal
             SelectTab(win, "Command");
@@ -92,11 +105,7 @@ namespace AliHaFFMPEG.UiTests
             _output.WriteLine("PASS: btnOpenLastLog (before first run) -> opens 'Log' info dialog and dismisses cleanly");
 
             AssertInteractiveControlsNamed(win, "Command & Log");
-
-            // Audit UIA3 names on Settings tab
-            SelectTab(win, "Settings");
-            AssertInteractiveControlsNamed(win, "Settings");
-            _output.WriteLine("PASS: UIA3 accessibility check -> 0 unnamed interactive controls across all 3 tabs");
+            _output.WriteLine("PASS: UIA3 accessibility check -> 0 unnamed interactive controls across all 4 tabs");
         }
 
         [Fact]
@@ -105,19 +114,22 @@ namespace AliHaFFMPEG.UiTests
             using var session = AppSession.Launch(_output);
             var win = session.MainWindow;
 
-            SelectTab(win, "Settings");
-
             // Wait for startup async encoder refresh to settle before interacting with codec dropdowns
-            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
                 TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
 
-            // Quick Preset dropdown selection updates lblPresetInfo and codec/format
-            var cmbQuickPreset = WaitById(win, "cmbQuickPreset").AsComboBox();
-            SelectComboItemContaining(session, cmbQuickPreset, "Web / YouTube 1080p");
+            // Filter and select a built-in preset from the left sidebar
+            var txtPresetFilter = WaitById(win, "txtPresetFilter").AsTextBox();
+            txtPresetFilter.Text = "YouTube";
+            Wait.UntilInputIsProcessed();
+            SelectBuiltInPreset(win, "Web / YouTube 1080p");
             var lblPresetInfo = WaitById(win, "lblPresetInfo");
             WaitForCondition(() => ReadText(lblPresetInfo).Contains("Web / YouTube 1080p"),
-                TimeSpan.FromSeconds(3), "lblPresetInfo did not update after selecting Quick Preset.");
-            _output.WriteLine("PASS: cmbQuickPreset -> applied Web / YouTube 1080p and updated lblPresetInfo");
+                TimeSpan.FromSeconds(3), "lblPresetInfo did not update after selecting built-in preset.");
+            AssertModifiedBadge(win, expectedVisible: false);
+            txtPresetFilter.Text = string.Empty;
+            Wait.UntilInputIsProcessed();
+            _output.WriteLine("PASS: sidebar preset filter + lstBuiltInPresets -> applied Web / YouTube 1080p cleanly");
 
             // Presets... modal opens, lists all 18 presets, closes on Escape
             InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
@@ -142,6 +154,7 @@ namespace AliHaFFMPEG.UiTests
             WaitUntilNoDialogs(session);
             WaitForCondition(() => ReadText(lblPresetInfo).Contains("Half the size"),
                 TimeSpan.FromSeconds(3), "PresetBrowserForm Apply did not update lblPresetInfo.");
+            AssertModifiedBadge(win, expectedVisible: false);
             _output.WriteLine("PASS: PresetBrowserForm -> selected 'Half the size' and clicked Apply");
 
             // Save custom preset with blank name shows validation dialog instead of closing PresetNameForm
@@ -171,9 +184,12 @@ namespace AliHaFFMPEG.UiTests
             WaitUntilNoDialogs(session);
             _output.WriteLine("PASS: btnDeletePreset -> confirmed and deleted 'FlaUiSmokePreset'");
 
-            // Quality modes: Bitrate and Target Size toggle inputs and trigger empty-value warnings
+            // Quality modes on Video tab: Bitrate and Target Size toggle inputs and trigger empty-value warnings
+            SelectTab(win, "Video");
+            SelectBuiltInPreset(win, "Web / YouTube 1080p");
             var cmbQualityMode = WaitById(win, "cmbQualityMode").AsComboBox();
             SelectComboItemContaining(session, cmbQualityMode, "Video Bitrate");
+            AssertModifiedBadge(win, expectedVisible: true);
             var txtVideoBitrate = WaitById(win, "txtVideoBitrate");
             var cmbCrf = WaitById(win, "cmbCrf");
             WaitForCondition(() => txtVideoBitrate.IsEnabled && !cmbCrf.IsEnabled,
@@ -181,7 +197,7 @@ namespace AliHaFFMPEG.UiTests
             var lblWarnings = WaitById(win, "lblWarnings");
             WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("no bitrate is set"),
                 TimeSpan.FromSeconds(3), "Missing bitrate warning was not shown.");
-            _output.WriteLine("PASS: cmbQualityMode=Video Bitrate -> enabled txtVideoBitrate, disabled cmbCrf, showed warning");
+            _output.WriteLine("PASS: cmbQualityMode=Video Bitrate -> enabled txtVideoBitrate, disabled cmbCrf, showed Modified badge and warning");
 
             SelectComboItemContaining(session, cmbQualityMode, "Target Size");
             var txtTargetSize = WaitById(win, "txtTargetSizeMB");
@@ -202,19 +218,9 @@ namespace AliHaFFMPEG.UiTests
                 _output.WriteLine("PASS: cmbVideoCodec=ffv1 -> disabled quality controls and cleared missing-size warning");
             }
 
-            // Incompatible codec/container (libx264 + webm) surfaces compatibility warning
+            // Video settings -> Audio & Trim settings -> WebM warning + control updates
             SelectComboItemExact(session, cmbVideoCodec, "libx264");
             SelectComboItemContaining(session, cmbQualityMode, "CRF");
-            var cmbOutputFormat = WaitById(win, "cmbOutputFormat").AsComboBox();
-            if (TrySelectComboItemExact(session, cmbOutputFormat, "webm"))
-            {
-                WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
-                    TimeSpan.FromSeconds(3), "WebM + libx264 warning did not appear.");
-                _output.WriteLine("PASS: libx264 + webm -> lblWarnings displayed WebM compatibility warning");
-            }
-
-            // Remaining codec, filter, naming, trim, and extra-args controls flow into live command preview
-            SelectComboItemExact(session, cmbOutputFormat, "mkv");
             SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "fast");
             SelectComboItemExact(session, WaitById(win, "cmbTune").AsComboBox(), "animation");
             SelectComboItemExact(session, WaitById(win, "cmbPixFormat").AsComboBox(), "yuv420p");
@@ -222,14 +228,35 @@ namespace AliHaFFMPEG.UiTests
             SelectComboItemExact(session, WaitById(win, "cmbLevel").AsComboBox(), "4.1");
             SelectComboItemExact(session, WaitById(win, "cmbScale").AsComboBox(), "720");
             SelectComboItemExact(session, WaitById(win, "cmbFps").AsComboBox(), "30");
+
+            SelectTab(win, "Audio");
+            var cmbOutputFormat = WaitById(win, "cmbOutputFormat").AsComboBox();
+            if (TrySelectComboItemExact(session, cmbOutputFormat, "webm"))
+            {
+                WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
+                    TimeSpan.FromSeconds(3), "WebM + libx264 warning did not appear.");
+                _output.WriteLine("PASS: libx264 + webm -> lblWarnings displayed WebM compatibility warning");
+            }
+            SelectComboItemExact(session, cmbOutputFormat, "mkv");
             SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
             SelectComboItemExact(session, WaitById(win, "cmbAudioBitrate").AsComboBox(), "192k");
             SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "drop");
             SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
             WaitById(win, "txtTrimStart").AsTextBox().Text = "1";
             WaitById(win, "txtTrimEnd").AsTextBox().Text = "5";
-            WaitById(win, "txtExtraArgs").AsTextBox().Text = "-movflags +faststart";
-            _output.WriteLine("PASS: Settings controls -> preset/tune/pixfmt/profile/level/scale/fps/audio/subs/naming/trim/extra-args updated");
+
+            // Advanced tab quick-flag chips toggle txtExtraArgs and sync txtAdvancedCommandPreview
+            SelectTab(win, "Advanced");
+            var txtExtraArgs = WaitById(win, "txtExtraArgs").AsTextBox();
+            var txtAdvPreview = WaitById(win, "txtAdvancedCommandPreview");
+            txtExtraArgs.Text = "-movflags +faststart";
+            InvokeButtonAsync(WaitById(win, "btnFlagNoAudio"));
+            WaitForCondition(() => ReadText(txtExtraArgs).Contains("-an") && ReadText(txtAdvPreview).Contains("-an"),
+                TimeSpan.FromSeconds(3), "btnFlagNoAudio did not add -an to Extra Args and Advanced preview.");
+            InvokeButtonAsync(WaitById(win, "btnFlagNoAudio"));
+            WaitForCondition(() => !ReadText(txtExtraArgs).Contains("-an"),
+                TimeSpan.FromSeconds(3), "btnFlagNoAudio toggle did not remove -an.");
+            _output.WriteLine("PASS: Video/Audio/Advanced controls & quick-flag chips updated command preview");
 
             // Command & Log live command preview and Copy Command button
             SelectTab(win, "Command");
@@ -244,7 +271,7 @@ namespace AliHaFFMPEG.UiTests
                            cmd.Contains("-sn") &&
                            cmd.Contains("-movflags +faststart");
                 },
-                TimeSpan.FromSeconds(3), "txtCommandLine did not reflect edited Settings controls.");
+                TimeSpan.FromSeconds(3), "txtCommandLine did not reflect edited inspector controls.");
             InvokeButtonAsync(WaitById(win, "btnCopyCommand"));
             Wait.UntilInputIsProcessed();
             _output.WriteLine("PASS: Command & Log -> live command preview verified and btnCopyCommand invoked cleanly");
@@ -256,7 +283,6 @@ namespace AliHaFFMPEG.UiTests
             using var session = AppSession.Launch(_output);
             var win = session.MainWindow;
 
-            SelectTab(win, "Settings");
             InvokeButtonAsync(WaitById(win, "btnAbout"));
 
             var about = WaitForDialog(session, "AliHa");
@@ -293,12 +319,13 @@ namespace AliHaFFMPEG.UiTests
             var win = session.MainWindow;
 
             // Wait for startup hardware encoder probe so lblHwHint has settled before layout checks.
-            SelectTab(win, "Settings");
-            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
                 TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
 
-            // Trigger a multi-line warning on Settings to verify wrapped lblWarnings + btnAbout containment.
+            // Trigger a multi-line warning to verify wrapped lblWarnings containment at all window sizes.
+            SelectTab(win, "Video");
             SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+            SelectTab(win, "Audio");
             SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "webm");
             SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
             SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "mov_text");
@@ -306,19 +333,25 @@ namespace AliHaFFMPEG.UiTests
             WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
                 TimeSpan.FromSeconds(3), "Multi-line WebM warning did not appear.");
 
-            // Check default, intermediate resized, and maximized window sizes across all 3 tabs.
+            // Check default, minimum (1040x680), intermediate (1240x710), and maximized window sizes across all 4 tabs.
             AssertAllTabsLayout(win, "Default");
 
             var hwnd = win.Properties.NativeWindowHandle.ValueOrDefault;
             Assert.NotEqual(IntPtr.Zero, hwnd);
-            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1180, 700, SwpNomove | SwpNozorder | SwpNoactivate);
-            WaitForCondition(() => win.BoundingRectangle.Width >= 1160 && win.BoundingRectangle.Height >= 680,
-                TimeSpan.FromSeconds(3), "Main window did not resize to 1180x700.");
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1040, 680, SwpNomove | SwpNozorder | SwpNoactivate);
+            WaitForCondition(() => win.BoundingRectangle.Width >= 1020 && win.BoundingRectangle.Height >= 660,
+                TimeSpan.FromSeconds(3), "Main window did not resize to 1040x680.");
             Wait.UntilInputIsProcessed();
-            AssertAllTabsLayout(win, "Resized(1180x700)");
+            AssertAllTabsLayout(win, "Minimum(1040x680)");
+
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1240, 710, SwpNomove | SwpNozorder | SwpNoactivate);
+            WaitForCondition(() => win.BoundingRectangle.Width >= 1220 && win.BoundingRectangle.Height >= 690,
+                TimeSpan.FromSeconds(3), "Main window did not resize to 1240x710.");
+            Wait.UntilInputIsProcessed();
+            AssertAllTabsLayout(win, "Resized(1240x710)");
 
             win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
-            WaitForCondition(() => win.BoundingRectangle.Width > 1250 && win.BoundingRectangle.Height > 720,
+            WaitForCondition(() => win.BoundingRectangle.Width > 1250 && win.BoundingRectangle.Height >= 710,
                 TimeSpan.FromSeconds(3), "Main window did not maximize.");
             Wait.UntilInputIsProcessed();
             AssertAllTabsLayout(win, "Maximized");
@@ -327,7 +360,6 @@ namespace AliHaFFMPEG.UiTests
             Wait.UntilInputIsProcessed();
 
             // Check modal containment and non-overlapping vertical layout on all 3 dialogs.
-            SelectTab(win, "Settings");
             InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
             var presetsDialog = WaitForDialog(session, "Presets");
             AssertControlsContained(presetsDialog, "PresetBrowserForm", "lvPresets", "lblHint", "btnCancel", "btnApply");
@@ -376,14 +408,12 @@ namespace AliHaFFMPEG.UiTests
             Directory.CreateDirectory(outputDir);
             CreateSampleClip(ffmpeg, inputClip);
 
-            // Pick fast Remux (copy) preset so live conversion finishes quickly and deterministically
-            SelectTab(win, "Settings");
-            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+            // Pick fast Remux (copy) preset from left sidebar so live conversion finishes quickly and deterministically
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
                 TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
-            SelectComboItemContaining(session, WaitById(win, "cmbQuickPreset").AsComboBox(), "Remux (copy");
+            SelectBuiltInPreset(win, "Remux (copy");
 
-            // Return to Files & Queue, set paths, toggle checkboxes safely (leave unchecked), run Convert
-            SelectTab(win, "Files");
+            // Set paths, toggle checkboxes safely (leave unchecked), run Convert
             WaitById(win, "txtFilePath").AsTextBox().Text = inputClip;
             WaitById(win, "txtDestFolder").AsTextBox().Text = outputDir;
 
@@ -412,13 +442,14 @@ namespace AliHaFFMPEG.UiTests
             Assert.True(new FileInfo(outputFiles[0]).Length > 0, "Converted output file is empty.");
             _output.WriteLine("PASS: btnConvert -> converted live clip to " + Path.GetFileName(outputFiles[0]));
 
-            // Queue now has 1 Done row and lblQueueEmpty is hidden
+            // Queue now has 1 Done row, lblQueueCount shows 1 item, and lblQueueEmpty is hidden
+            Assert.Equal("1 item", ReadText(WaitById(win, "lblQueueCount")));
             var lblQueueEmpty = win.FindFirstDescendant(cf => cf.ByAutomationId("lblQueueEmpty"));
             Assert.True(lblQueueEmpty == null || lblQueueEmpty.IsOffscreen, "lblQueueEmpty should be hidden while queue is non-empty.");
             var queueItems = WaitById(win, "lstQueue").FindAllDescendants(cf =>
                 cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
             Assert.Single(queueItems);
-            _output.WriteLine("PASS: lstQueue -> shows 1 completed row and hides lblQueueEmpty");
+            _output.WriteLine("PASS: lstQueue -> shows 1 completed row, updates lblQueueCount, and hides lblQueueEmpty");
 
             // Command & Log tab shows real ffmpeg output
             SelectTab(win, "Command");
@@ -432,8 +463,7 @@ namespace AliHaFFMPEG.UiTests
                 TimeSpan.FromSeconds(5), "txtLog did not populate with complete live ffmpeg output from char 0.");
             _output.WriteLine("PASS: Command & Log -> txtLog populated with real ffmpeg output");
 
-            // Select queue row and remove it via Remove Selected, restoring lblQueueEmpty
-            SelectTab(win, "Files");
+            // Select queue row (always visible above inspector) and remove it via Remove Selected, restoring lblQueueEmpty
             SelectRow(queueItems[0]);
             InvokeButtonAsync(WaitById(win, "btnRemoveSelected"));
             WaitForCondition(() =>
@@ -442,6 +472,7 @@ namespace AliHaFFMPEG.UiTests
                     return empty != null && !empty.IsOffscreen;
                 },
                 TimeSpan.FromSeconds(3), "lblQueueEmpty did not reappear after Remove Selected.");
+            Assert.Equal("0 items", ReadText(WaitById(win, "lblQueueCount")));
             _output.WriteLine("PASS: btnRemoveSelected -> removed selected queue item and restored lblQueueEmpty");
 
             // Queue a second clip via Clear Queue lifecycle check
@@ -462,9 +493,8 @@ namespace AliHaFFMPEG.UiTests
             _output.WriteLine("PASS: btnConvert on completed single-file queue -> opens 'Queue finished' instead of duplicating");
 
             // Overwrite mode ("Keep name only") prompts before overwriting existing file
-            SelectTab(win, "Settings");
+            SelectTab(win, "Audio");
             SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
-            SelectTab(win, "Files");
             InvokeButtonAsync(WaitById(win, "btnClearQueue"));
             WaitForCondition(() =>
                 {
@@ -531,13 +561,12 @@ namespace AliHaFFMPEG.UiTests
                     txtDest.Text = customDest;
 
                     // Slow re-encode so we can reliably Stop mid-conversion and Retry Failed
-                    SelectTab(win, "Settings");
-                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+                    SelectTab(win, "Video");
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
                         TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
                     SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
                     SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "veryslow");
 
-                    SelectTab(win, "Files");
                     var btnConvert = WaitById(win, "btnConvert");
                     InvokeButtonAsync(btnConvert);
                     WaitForCondition(() => ReadText(btnConvert).Contains("Stop", StringComparison.OrdinalIgnoreCase),
@@ -558,9 +587,7 @@ namespace AliHaFFMPEG.UiTests
                     var shortClip = Path.Combine(session.TempRoot, "short_clip.mp4");
                     CreateSampleClip(ffmpeg, shortClip, durationSeconds: 0.6, size: "160x120");
                     WaitById(win, "txtFilePath").AsTextBox().Text = shortClip;
-                    SelectTab(win, "Settings");
-                    SelectComboItemContaining(session, WaitById(win, "cmbQuickPreset").AsComboBox(), "Fit in 25 MB");
-                    SelectTab(win, "Files");
+                    SelectBuiltInPreset(win, "Fit in 25 MB");
                     InvokeButtonAsync(btnConvert);
                     WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
                         TimeSpan.FromSeconds(30), () => "2-pass conversion failed: " + ReadText(lblProgress));
@@ -808,41 +835,99 @@ namespace AliHaFFMPEG.UiTests
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
+        private static void SelectBuiltInPreset(Window win, string nameContains)
+        {
+            var lst = WaitById(win, "lstBuiltInPresets");
+            var row = lst.FindAllDescendants(cf => cf.ByControlType(ControlType.ListItem))
+                .FirstOrDefault(r => (r.Name ?? string.Empty).Contains(nameContains, StringComparison.OrdinalIgnoreCase));
+            Assert.True(row != null, $"Built-in preset containing '{nameContains}' not found in sidebar.");
+            SelectRow(row);
+            Wait.UntilInputIsProcessed();
+        }
+
+        private static void AssertModifiedBadge(Window win, bool expectedVisible)
+        {
+            WaitForCondition(() =>
+            {
+                var badge = win.FindFirstDescendant(cf => cf.ByAutomationId("lblPresetModified"));
+                var visible = badge != null && !badge.IsOffscreen;
+                return visible == expectedVisible;
+            }, TimeSpan.FromSeconds(3), $"Expected lblPresetModified visible={expectedVisible}.");
+        }
+
+        private static void AssertRowOrder(AutomationElement root, string context, params string[] orderedIds)
+        {
+            for (var i = 0; i < orderedIds.Length - 1; i++)
+            {
+                var left = WaitById(root, orderedIds[i]).BoundingRectangle;
+                var right = WaitById(root, orderedIds[i + 1]).BoundingRectangle;
+                Assert.True(left.Right <= right.Left,
+                    $"{context}: {orderedIds[i]} right ({left.Right}) overlaps {orderedIds[i + 1]} left ({right.Left}).");
+            }
+        }
+
         private void AssertAllTabsLayout(Window win, string sizeLabel)
         {
+            // Persistent outer workbench chrome: sidebar, top toolbar, I/O bar, queue card, inspector footer, status bar.
+            AssertControlsContained(win, $"{sizeLabel} Sidebar",
+                "lblSidebarTitle", "txtPresetFilter", "cmbSavedPresets", "btnSavePreset", "btnDeletePreset",
+                "lstBuiltInPresets", "btnBrowsePresets", "lblHwHint");
+            AssertVerticalOrder(win, $"{sizeLabel} Sidebar stack",
+                "lblSidebarTitle", "txtPresetFilter", "cmbSavedPresets", "lstBuiltInPresets", "btnBrowsePresets", "lblHwHint");
+            AssertRowOrder(win, $"{sizeLabel} Saved preset row", "cmbSavedPresets", "btnSavePreset", "btnDeletePreset");
+
+            AssertControlsContained(win, $"{sizeLabel} TopToolbar",
+                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnAbout", "btnConvert");
+            AssertRowOrder(win, $"{sizeLabel} TopToolbar row",
+                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnAbout", "btnConvert");
+
+            AssertControlsContained(win, $"{sizeLabel} IOBar",
+                "label9", "txtFilePath", "btnSelectFile", "btnQueueFile",
+                "label12", "txtDestFolder", "btnSelectDestFolder", "btnOpenOutput");
+            AssertRowOrder(win, $"{sizeLabel} IOBar row",
+                "label9", "txtFilePath", "btnSelectFile", "btnQueueFile",
+                "label12", "txtDestFolder", "btnSelectDestFolder", "btnOpenOutput");
+
+            AssertControlsContained(win, $"{sizeLabel} QueueCard",
+                "labelQueue", "lblQueueCount", "lstQueue", "lblMediaInfo");
+            AssertRowOrder(win, $"{sizeLabel} Queue header", "labelQueue", "lblQueueCount");
+            AssertVerticalOrder(win, $"{sizeLabel} Queue vertical", "labelQueue", "lstQueue", "lblMediaInfo");
+
+            AssertControlsContained(win, $"{sizeLabel} InspectorHeaderAndFooter",
+                "lblInspectorTitle", "lblActiveSummary", "tabs", "lblPresetInfo", "lblCodecInfo", "lblWarnings",
+                "progressBar1", "lblProgress", "chkNotify", "chkShutdown");
+            AssertVerticalOrder(win, $"{sizeLabel} RightPane stack",
+                "btnConvert", "txtFilePath", "lstQueue", "lblMediaInfo", "lblInspectorTitle", "tabs",
+                "lblPresetInfo", "lblCodecInfo", "lblWarnings", "progressBar1", "lblProgress");
+            AssertRowOrder(win, $"{sizeLabel} Status row", "lblProgress", "chkNotify", "chkShutdown");
+
             var tabs = WaitById(win, "tabs");
 
-            SelectTab(win, "Files");
+            SelectTab(win, "Video");
             Wait.UntilInputIsProcessed();
-            AssertControlsContained(tabs, $"{sizeLabel} Files & Queue",
-                "label9", "txtFilePath", "btnSelectFile",
-                "label12", "txtDestFolder", "btnSelectDestFolder",
-                "labelQueue", "btnAddFiles", "lstQueue", "lblMediaInfo",
-                "btnClearQueue", "btnRemoveSelected", "btnRetryFailed",
-                "chkShutdown", "chkNotify", "btnConvert",
-                "progressBar1", "lblProgress", "btnOpenOutput");
-            AssertNoOverlap(WaitById(win, "txtFilePath"), WaitById(win, "btnSelectFile"), $"{sizeLabel} txtFilePath vs btnSelectFile");
-            AssertNoOverlap(WaitById(win, "txtDestFolder"), WaitById(win, "btnSelectDestFolder"), $"{sizeLabel} txtDestFolder vs btnSelectDestFolder");
-            AssertNoOverlap(WaitById(win, "labelQueue"), WaitById(win, "btnAddFiles"), $"{sizeLabel} labelQueue vs btnAddFiles");
-            AssertNoOverlap(WaitById(win, "chkNotify"), WaitById(win, "btnConvert"), $"{sizeLabel} chkNotify vs btnConvert");
-            AssertNoOverlap(WaitById(win, "lblProgress"), WaitById(win, "btnOpenOutput"), $"{sizeLabel} lblProgress vs btnOpenOutput");
-            AssertVerticalOrder(win, $"{sizeLabel} Files & Queue rows", "txtFilePath", "txtDestFolder", "btnAddFiles", "lstQueue", "lblMediaInfo", "btnConvert", "progressBar1", "btnOpenOutput");
+            AssertControlsContained(tabs, $"{sizeLabel} Video",
+                "cmbVideoCodec", "cmbQualityMode", "cmbCrf", "txtVideoBitrate", "txtTargetSizeMB",
+                "cmbPreset", "cmbScale", "cmbFps", "cmbPixFormat", "cmbProfile", "cmbLevel", "cmbTune");
 
-            SelectTab(win, "Settings");
+            SelectTab(win, "Audio");
             Wait.UntilInputIsProcessed();
-            AssertControlsContained(tabs, $"{sizeLabel} Settings",
-                "cmbQuickPreset", "btnBrowsePresets", "cmbSavedPresets", "btnDeletePreset", "btnSavePreset",
-                "cmbVideoCodec", "cmbQualityMode", "cmbOutputFormat", "txtVideoBitrate",
-                "txtTrimStart", "txtExtraArgs", "txtTargetSizeMB",
-                "lblPresetInfo", "lblHwHint", "lblCodecInfo", "lblWarnings", "btnAbout");
-            AssertVerticalOrder(win, $"{sizeLabel} Settings info stack", "cmbQualityMode", "lblPresetInfo", "lblHwHint", "lblCodecInfo", "lblWarnings");
-            AssertNoOverlap(WaitById(win, "lblWarnings"), WaitById(win, "btnAbout"), $"{sizeLabel} lblWarnings vs btnAbout");
+            AssertControlsContained(tabs, $"{sizeLabel} Audio & Trim",
+                "cmbOutputFormat", "cmbOutputName", "cmbAudioCodec", "cmbAudioBitrate",
+                "cmbSubs", "txtTrimStart", "txtTrimEnd");
+
+            SelectTab(win, "Advanced");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} Advanced",
+                "txtExtraArgs", "btnFlagFaststart", "btnFlagNoAudio", "btnFlagNoVideo",
+                "btnFlagMapAll", "btnFlagDeinterlace", "txtAdvancedCommandPreview");
+            AssertVerticalOrder(tabs, $"{sizeLabel} Advanced stack",
+                "txtExtraArgs", "btnFlagFaststart", "txtAdvancedCommandPreview");
 
             SelectTab(win, "Command");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Command & Log",
                 "btnCopyCommand", "btnOpenLastLog", "txtCommandLine", "txtLog");
-            AssertVerticalOrder(win, $"{sizeLabel} Command & Log stack", "btnCopyCommand", "txtCommandLine", "txtLog");
+            AssertVerticalOrder(tabs, $"{sizeLabel} Command & Log stack", "btnCopyCommand", "txtCommandLine", "txtLog");
         }
 
         private static void AssertControlsContained(AutomationElement container, string scope, params string[] ids)

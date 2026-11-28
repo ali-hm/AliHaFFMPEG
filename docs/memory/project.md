@@ -18,7 +18,7 @@ Fast orientation map for AI coding sessions. For full API catalogs, module inven
 ## Architecture & Component Boundaries
 
 - **Strict two-layer split:** `AliHaFFMPEG` (thin stateful WinForms UI) -> `AliHaFFMPEG.Core` (UI-free static services & DTOs). Core has `0` UI references and `0` dependency cycles.
-- **Entry points:** `AliHaFFMPEG/Program.cs` (`STAThread`, `HighDpiMode.SystemAware`, global exception hooks) -> `MainForm` (`Files & Queue`, `Settings`, `Command & Log`) and modal dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`).
+- **Entry points:** `AliHaFFMPEG/Program.cs` (`STAThread`, `HighDpiMode.SystemAware`, `SystemColorMode.Dark`/`Classic`, global exception hooks) -> `MainForm` (split-pane workbench with left preset sidebar + 4-tab parameter inspector `Video` / `Audio & Trim` / `Advanced` / `Command & Log`), `WorkbenchTheme` (Dark Studio palette + OS High Contrast fallback), and modal dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`).
 - **Key runtime flows:**
   - *Startup:* `MainForm_Load` loads `presets.json` and `settings.json` before optional missing-`ffmpeg` prompt, then triggers async encoder/GPU probes (`EncoderCatalog`) and silent release check (`UpdateChecker`).
   - *Inspection & command preview:* `txtFilePath_TextChanged` (100ms debounce) -> `MediaInfoReader.GetMediaInfoAsync` -> `CommandBuilder.BuildArguments` + `CompatibilityChecker.Validate`.

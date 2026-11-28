@@ -191,5 +191,27 @@ namespace AliHaFFMPEG.Core.Tests
         {
             Assert.Null(UpdateChecker.ParseVersionFromTag("vv2.0"));
         }
+
+        [Fact]
+        public void ToggleExtraArg_AddsRemovesAndPreservesQuotedSiblings()
+        {
+            var added = FfmpegArgValidator.ToggleExtraArg(string.Empty, "-movflags +faststart");
+            Assert.Equal("-movflags +faststart", added);
+            Assert.True(FfmpegArgValidator.HasExtraArg(added, "-movflags +faststart"));
+
+            var combined = FfmpegArgValidator.ToggleExtraArg(@"-metadata ""title=My Video"" -movflags +faststart", "-an");
+            Assert.Equal(@"-metadata ""title=My Video"" -movflags +faststart -an", combined);
+            Assert.True(FfmpegArgValidator.HasExtraArg(combined, "-an"));
+
+            var removed = FfmpegArgValidator.ToggleExtraArg(combined, "-MOVFLAGS +faststart");
+            Assert.Equal(@"-metadata ""title=My Video"" -an", removed);
+            Assert.False(FfmpegArgValidator.HasExtraArg(removed, "-movflags +faststart"));
+            Assert.True(FfmpegArgValidator.HasExtraArg(removed, "-an"));
+
+            // Unbalanced quotes must not be silently corrupted by flag appending
+            const string malformed = @"-metadata ""unclosed";
+            Assert.Equal(malformed, FfmpegArgValidator.ToggleExtraArg(malformed, "-an"));
+            Assert.False(FfmpegArgValidator.HasExtraArg(malformed, "-an"));
+        }
     }
 }

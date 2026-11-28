@@ -62,26 +62,14 @@ namespace AliHaFFMPEG
             {
                 return;
             }
-            if (SystemInformation.HighContrast)
-            {
-                lblFfmpeg.ForeColor = SystemColors.ControlText;
-                lnkReleases.LinkColor = SystemColors.HotTrack;
-                lnkReleases.ActiveLinkColor = SystemColors.HotTrack;
-                lnkReleases.VisitedLinkColor = SystemColors.HotTrack;
-                lnkGithub.LinkColor = SystemColors.HotTrack;
-                lnkGithub.ActiveLinkColor = SystemColors.HotTrack;
-                lnkGithub.VisitedLinkColor = SystemColors.HotTrack;
-            }
-            else
-            {
-                lblFfmpeg.ForeColor = Color.FromArgb(85, 85, 85);
-                lnkReleases.LinkColor = Color.FromArgb(0, 90, 158);
-                lnkReleases.ActiveLinkColor = Color.FromArgb(0, 63, 115);
-                lnkReleases.VisitedLinkColor = Color.FromArgb(91, 44, 142);
-                lnkGithub.LinkColor = Color.FromArgb(0, 90, 158);
-                lnkGithub.ActiveLinkColor = Color.FromArgb(0, 63, 115);
-                lnkGithub.VisitedLinkColor = Color.FromArgb(91, 44, 142);
-            }
+            var highContrast = SystemInformation.HighContrast;
+            WorkbenchTheme.ApplyForm(this);
+            WorkbenchTheme.StylePrimaryButton(btnClose, highContrast);
+            lblVersion.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            lblAuthor.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
+            lblDescription.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblFfmpeg.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
+            lblStatus.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

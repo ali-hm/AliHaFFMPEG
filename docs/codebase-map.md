@@ -18,7 +18,8 @@ AliHaFFMPEG/
 │   ├── launch.json                 # Debug launch profiles for Debug net10.0-windows
 │   └── tasks.json                  # dotnet build / clean tasks
 ├── AliHaFFMPEG/                    # WinForms Desktop UI (net10.0-windows)
-│   ├── Program.cs                  # STA entry, SystemAware DPI, global exception handlers
+│   ├── Program.cs                  # STA entry, SystemAware DPI, Dark/Classic color mode, global exception hooks
+│   ├── WorkbenchTheme.cs           # Dark Studio palette tokens, DWM dark titlebar, owner-draw tabs, High Contrast fallback
 │   ├── MainForm.cs / .Designer.cs / .resx
 │   ├── AboutForm.cs / .Designer.cs
 │   ├── PresetBrowserForm.cs / .Designer.cs
@@ -38,7 +39,7 @@ AliHaFFMPEG/
 │   ├── EncoderCatalog.cs           # Preferred video/audio encoders, -encoders parser, GPU probes
 │   ├── ConversionSettings.cs       # Core settings DTO + QualityMode enum
 │   ├── MyPreset.cs                 # JSON-serialized preset DTO
-│   ├── FfmpegArgValidator.cs       # Option/bitrate/fps/CRF/ExtraArgs validation & tokenization
+│   ├── FfmpegArgValidator.cs       # Option/bitrate/fps/CRF/ExtraArgs validation, tokenization & ToggleExtraArg
 │   ├── FfmpegLocator.cs            # App directory + qualified PATH tool discovery
 │   ├── MediaInfoReader.cs          # ffprobe invocation & stream/format JSON parsing
 │   ├── ProcessRunner.cs            # Async process capture with bounded pipes, timeout, cancellation
@@ -47,8 +48,8 @@ AliHaFFMPEG/
 │   ├── UpdateChecker.cs            # GitHub release API parsing, slug validation, SHA256SUMS lookup
 │   ├── Downloader.cs               # Shared HTTPS client, redirect checks, FfmpegManager zip install + rollback
 │   └── AppUpdater.cs               # AppVersion, SHA256 verification, atomic writes, batch self-updater
-├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 298 tests)
-├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 5 tests)
+├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 299 tests)
+├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 6 tests)
 ├── scripts/
 │   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
 │   ├── Get-NextVersion.ps1         # SemVer resolver (Major/Minor/Patch) from Conventional Commits and docs/CHANGELOG.md
@@ -59,7 +60,7 @@ AliHaFFMPEG/
 │   ├── codebase-map.md             # This repository navigation and impact guide
 │   ├── full-independent-software-audit.md
 │   ├── audit/                      # Audit phase artifacts (state, coverage, findings, fixes, tests, verdict)
-│   └── screenshots/                # README UI screenshots (files-and-queue, settings, command-and-log)
+│   └── screenshots/                # README UI screenshots (video-tab, audio-trim-tab, advanced-tab, command-and-log)
 ├── anti-slop/                      # Prior UI/code antislop audit ledger & report
 ├── AGENTS.md                       # Repository rules, antislop workflow, risk policy, completion criteria
 ├── DESIGN.md                       # WinForms visual system, dial, palette, WCAG AA ratios, accessibility
@@ -111,8 +112,8 @@ AliHaFFMPEG/
 
 | Project / Area | Files | Scope |
 |---|---|---|
-| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ParserTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `298` headless unit/integration tests covering Core logic, locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, and `cmd.exe /c` batch abort |
-| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `5` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` isolation and real `ffmpeg.exe` |
+| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ParserTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `299` headless unit/integration tests covering Core logic, locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, and `cmd.exe /c` batch abort |
+| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `6` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` isolation and real `ffmpeg.exe` |
 | CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---

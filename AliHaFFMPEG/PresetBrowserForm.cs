@@ -32,9 +32,10 @@ namespace AliHaFFMPEG
             {
                 return;
             }
-            lblHint.ForeColor = SystemInformation.HighContrast
-                ? SystemColors.ControlText
-                : Color.FromArgb(85, 85, 85);
+            var highContrast = SystemInformation.HighContrast;
+            WorkbenchTheme.ApplyForm(this);
+            WorkbenchTheme.StylePrimaryButton(btnApply, highContrast);
+            lblHint.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
         }
 
         protected override void OnLoad(EventArgs e)
