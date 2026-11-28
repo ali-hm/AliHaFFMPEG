@@ -106,6 +106,15 @@ Escalate risk whenever scope spreads into concurrency, security, persistence, or
 - Report exact validation results honestly: what passed, what failed, and what was skipped. Never describe source inspection, compilation, or Core unit tests as live GUI validation when the real UI was not executed.
 - Preserve unrelated working-tree changes. Do not commit, push, tag, reset, rebase, or discard changes unless explicitly requested by the user. When drafting commit messages, inspect the complete pending change set.
 
+## Commit Messages
+
+Follow [Conventional Commits](https://www.conventionalcommits.org/) for all commit messages so `scripts/release.ps1` can automatically determine `Major`, `Minor`, or `Patch` version bumps:
+
+- Use the header format `<type>[optional scope][!]: <concise imperative summary>` (for example, `feat: add WebP output preset`, `fix(core): guard zero-duration trim`, `docs: update release workflow`, `feat(core)!: change preset schema`).
+- Standard types: `feat` (new user-visible or operational capability; triggers `Minor`), `fix` (bug or security fix; triggers `Patch`), `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, and `revert`.
+- Mark breaking changes with `!:` in the header or a `BREAKING CHANGE: <description>` (or `BREAKING-CHANGE: <description>`) footer in the commit body; either triggers `Major`.
+- Keep the `Co-authored-by` trailer when creating commits on behalf of the user.
+
 ## Changelog
 
 Every changelog-worthy change must add or update entries in `docs/CHANGELOG.md`. Changelog organization is calendar-based and independent of manual releases or version announcements.

@@ -3,16 +3,18 @@
 .SYNOPSIS
     Release a new version. Two modes: Local (zip built here) or Remote (zip built by CI).
 .DESCRIPTION
-    Both modes take -Version, write it into the csproj, run the tests, commit
-    "Release vX.Y.Z", tag it and create the GitHub Release. They differ only in
-    who builds the zip:
+    Both modes accept an optional -Version x.y.z. When -Version is omitted,
+    scripts/Get-NextVersion.ps1 inspects Conventional Commits (and
+    docs/CHANGELOG.md) since the previous tag to pick Major, Minor, or Patch
+    automatically (or use -Bump Major|Minor|Patch to override).
 
     -Mode Local  - the zip is built on this machine:
-        pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0
+        pwsh ./scripts/release.ps1 -Mode Local
       1. Refuses to run on a dirty working tree (commit or stash first).
-      2. Writes <Version>2.2.0</Version> into AliHaFFMPEG/AliHaFFMPEG.csproj.
+      2. Resolves the target version (auto-detected or explicit -Version/-Bump)
+         and writes <Version>X.Y.Z</Version> into AliHaFFMPEG/AliHaFFMPEG.csproj.
       3. Runs the tests - a red build can never be released.
-      4. Commits the bump as "Release v2.2.0" and tags it v2.2.0.
+      4. Commits the bump as "chore(release): release vX.Y.Z" and tags it vX.Y.Z.
       5. Builds release/AliHaFFMPEG-win-x64.zip + SHA256SUMS.txt
          + RELEASE_NOTES.md (changelog from commits since the previous tag).
       6. Pushes the branch, then creates the GitHub Release and uploads the
@@ -20,8 +22,8 @@
          commit - no tag-push event, so CI does not build a second zip.
 
     -Mode Remote - the GitHub workflow builds the zip:
-        pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0
-      1-4. Same as Local (bump, test, commit, tag).
+        pwsh ./scripts/release.ps1 -Mode Remote
+      1-4. Same as Local (resolve/bump, test, commit, tag).
       5. Writes release/RELEASE_NOTES.md but does NOT build a zip.
       6. Pushes the branch and the tag - the tag push triggers the "release"
          workflow, which builds, zips and uploads the asset.
@@ -33,40 +35,44 @@
     Local mode refuses to start without it, Remote mode falls back to letting
     the workflow create the release.
 
-    Flags: -SkipBuild (Local: reuse the existing publish\ output; invalid in
-    Remote), -NoCommit, -NoTag, -NoPush (dry run: stop before any remote action).
+    Flags: -Version x.y.z (optional override), -Bump Auto|Major|Minor|Patch
+    (default Auto), -Yes (skip confirmation prompt for auto-detected bumps),
+    -SkipBuild (Local: reuse the existing publish\ output; invalid in Remote),
+    -NoCommit, -NoTag, -NoPush (dry run: stop before any remote action).
 #>
 param(
     [ValidateSet("Local", "Remote")]
     [string]$Mode = "",
     [string]$Version = "",
+    [ValidateSet("Auto", "Major", "Minor", "Patch")]
+    [string]$Bump = "Auto",
     [switch]$SkipBuild,
     [switch]$NoCommit,
     [switch]$NoTag,
-    [switch]$NoPush
+    [switch]$NoPush,
+    [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 $csproj = Join-Path $root "AliHaFFMPEG/AliHaFFMPEG.csproj"
 $notesScript = Join-Path $root "scripts/Get-ReleaseNotes.ps1"
+$nextVersionScript = Join-Path $root "scripts/Get-NextVersion.ps1"
 
 if ($Mode -eq "")
 {
     throw "Pass -Mode Local (zip built on this machine) or -Mode Remote (zip built by the GitHub workflow)."
 }
 
-if ($Version -eq "")
+if ($Version -ne "" -and $PSBoundParameters.ContainsKey("Bump") -and $Bump -ne "Auto")
 {
-    throw "-Version x.y.z is required in both modes, e.g. -Mode $Mode -Version 2.2.0."
+    throw "Pass either -Version or -Bump, not both."
 }
 
-if ($Version -notmatch '^\d+\.\d+\.\d+$')
+if ($Version -ne "" -and $Version -notmatch '^\d+\.\d+\.\d+$')
 {
     throw "Version must look like 2.2.0 (got '$Version')."
 }
-
-$Tag = "v$Version"
 
 if ($Mode -eq "Remote" -and $SkipBuild)
 {
@@ -92,6 +98,32 @@ if ($dirty.Count -gt 0)
 {
     throw "Working tree is not clean - commit or stash first:`r`n$($dirty -join "`r`n")"
 }
+
+$autoVersion = ($Version -eq "")
+if ($autoVersion)
+{
+    $versionInfo = (& $nextVersionScript -Bump $Bump -RepoRoot $root -AsJson) | ConvertFrom-Json
+    $Version = "$($versionInfo.nextVersion)"
+
+    Write-Host "Version resolution ($($versionInfo.level)):" -ForegroundColor Green
+    Write-Host "  $($versionInfo.reason)"
+    Write-Host "  Base: $($versionInfo.baseVersion) -> Next: $Version"
+    foreach ($sig in @($versionInfo.matchedSignals))
+    {
+        Write-Host "    $sig"
+    }
+
+    if (-not $NoPush -and -not $Yes)
+    {
+        $answer = Read-Host "Proceed with release v$Version ($($versionInfo.level))? [y/N]"
+        if ($answer -notmatch '^(?i)y(?:es)?$')
+        {
+            throw "Release aborted by user."
+        }
+    }
+}
+
+$Tag = "v$Version"
 
 $text = Get-Content $csproj -Raw
 if ($text -notmatch '<Version>\d+\.\d+\.\d+</Version>')
@@ -124,7 +156,7 @@ if ($LASTEXITCODE -ne 0) { throw "tests failed - refusing to release" }
 if ($bumped -and -not $NoCommit)
 {
     git -C $root add -- AliHaFFMPEG/AliHaFFMPEG.csproj
-    git -C $root commit -m "Release $Tag"
+    git -C $root commit -m "chore(release): release $Tag"
     if ($LASTEXITCODE -ne 0) { throw "git commit failed" }
     Write-Host "Committed release $Tag" -ForegroundColor Green
 }

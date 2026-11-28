@@ -50,7 +50,8 @@ AliHaFFMPEG/
 ├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 298 tests)
 ├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 5 tests)
 ├── scripts/
-│   ├── release.ps1                 # Local / Remote release bump, test gate, tag, zip/checksum, gh release
+│   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
+│   ├── Get-NextVersion.ps1         # SemVer resolver (Major/Minor/Patch) from Conventional Commits and docs/CHANGELOG.md
 │   ├── Get-ReleaseNotes.ps1        # Git log changelog generator between version tags
 │   └── capture-screenshots.ps1     # Automated screenshot capture helper for docs/screenshots/
 ├── docs/
@@ -112,7 +113,7 @@ AliHaFFMPEG/
 |---|---|---|
 | `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ParserTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `298` headless unit/integration tests covering Core logic, locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, and `cmd.exe /c` batch abort |
 | `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `5` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` isolation and real `ffmpeg.exe` |
-| CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
+| CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---
 

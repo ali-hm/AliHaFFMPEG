@@ -70,21 +70,27 @@ The solution contains four projects:
 
 ### Make a release
 
-Two modes. In **both** you pass `-Version`; the script writes it into the csproj,
-runs the tests, commits `Release vX.Y.Z`, tags it and creates the GitHub
-Release. They differ only in **who builds the zip**.
+Two modes. Pass an optional `-Version` (`X.Y.Z`) or omit it to let
+`scripts/Get-NextVersion.ps1` auto-detect `Major`, `Minor`, or `Patch` from
+Conventional Commits since the previous tag (or pass `-Bump Major|Minor|Patch`).
+The script writes the version into the csproj, runs the tests, commits
+`chore(release): release vX.Y.Z`, tags it and creates the GitHub Release.
+They differ only in **who builds the zip**.
 
 **Mode 1 (Local)** (zip built on this machine; needs [gh](https://cli.github.com)):
 
 ```powershell
-pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0
+pwsh ./scripts/release.ps1 -Mode Local                 # auto-detect version
+pwsh ./scripts/release.ps1 -Mode Local -Bump Minor     # explicit bump
+pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0  # explicit version
 ```
 
 1. Refuses a dirty working tree.
-2. Writes `<Version>2.2.0</Version>` into `AliHaFFMPEG/AliHaFFMPEG.csproj`
-   (single source of truth for the app version).
+2. Resolves the target version (auto-detected via Conventional Commits / changelog
+   or explicit `-Version`/`-Bump`) and writes `<Version>X.Y.Z</Version>` into
+   `AliHaFFMPEG/AliHaFFMPEG.csproj` (single source of truth for the app version).
 3. Runs the tests so a red build can never be released.
-4. Commits the bump as `Release v2.2.0` and creates the annotated tag `v2.2.0`.
+4. Commits the bump as `chore(release): release vX.Y.Z` and creates the annotated tag `vX.Y.Z`.
 5. Builds + zips `release/AliHaFFMPEG-win-x64.zip`, writes
    `release/SHA256SUMS.txt`, and writes `release/RELEASE_NOTES.md` from the
    commit subjects since the previous tag (`scripts/Get-ReleaseNotes.ps1`).
@@ -95,7 +101,7 @@ pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0
 **Mode 2 (Remote)** (the GitHub workflow builds the zip):
 
 ```powershell
-pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0
+pwsh ./scripts/release.ps1 -Mode Remote
 ```
 
 1-4. Same as Local.
@@ -110,11 +116,13 @@ pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0
 **Dry runs** (nothing pushed or published):
 
 ```powershell
-pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0 -NoPush     # full local zip
-pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0 -NoPush -SkipBuild   # reuse publish\
-pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0 -NoPush    # notes only
+pwsh ./scripts/Get-NextVersion.ps1                                 # preview next version
+pwsh ./scripts/release.ps1 -Mode Local -NoPush                     # full local zip
+pwsh ./scripts/release.ps1 -Mode Local -NoPush -SkipBuild          # reuse publish\
+pwsh ./scripts/release.ps1 -Mode Remote -NoPush                    # notes only
 ```
 
+`-Yes` skips the interactive confirmation prompt on auto-detected releases;
 `-NoCommit` / `-NoTag` stop before the matching step in either mode.
 
 No duplicate releases: Local never triggers CI (no tag push), and Remote's

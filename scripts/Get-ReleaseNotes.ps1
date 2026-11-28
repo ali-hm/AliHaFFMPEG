@@ -36,7 +36,14 @@ $range = if ($previous -ne "") { "$previous..HEAD" } else { "HEAD" }
 $lines = @()
 try
 {
-    $lines = @(git -C $root log --format=%s --no-merges $range -- 2>$null | Where-Object { "$_" -ne "" })
+    $lines = @(
+        git -C $root log --format=%s --no-merges $range -- 2>$null |
+            Where-Object {
+                "$_" -ne "" -and
+                "$_" -notmatch '^chore\(release\):\s*release v\d+\.\d+\.\d+$' -and
+                "$_" -notmatch '^Release v\d+\.\d+\.\d+$'
+            }
+    )
 }
 catch
 {

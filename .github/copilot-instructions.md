@@ -40,5 +40,6 @@ dotnet test AliHaFFMPEG.UiTests -c Release --no-build
 
 ## 5. Workflows & Docs Maintenance
 
+- Follow Conventional Commits (`feat:`, `fix:`, optional scope, `!:` or `BREAKING CHANGE:` for major bumps) so `scripts/release.ps1` can auto-detect `Major`/`Minor`/`Patch` versions via `scripts/Get-NextVersion.ps1`.
 - Keep `README.md`, `DESIGN.md`, `AGENTS.md`, `docs/architecture.md`, and `docs/codebase-map.md` synchronized when changing workflows, supported presets/containers, persistence formats, or project layout, and follow the calendar-based `docs/CHANGELOG.md` rule in `AGENTS.md` for changelog-worthy changes.
 - In `.github/workflows/*.yml`, pass `${{ ... }}` expressions through step `env:` variables rather than inline `pwsh` strings. Preserve `scripts/Get-ReleaseNotes.ps1`'s `$range --` ordering (`git log ... $range --`).

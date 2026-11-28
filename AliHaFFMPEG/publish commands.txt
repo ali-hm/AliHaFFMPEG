@@ -3,25 +3,32 @@ REM publish\AliHaFFMPEG.exe is staged in .\release\ as AliHaFFMPEG-win-x64.zip (
 dotnet publish AliHaFFMPEG/AliHaFFMPEG.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true /p:PublishTrimmed=false /p:DebugType=none -o publish
 REM
 REM How to make a release:
-REM Two modes. In both you pass -Version; the script writes it into the csproj,
-REM runs the tests, commits "Release vX.Y.Z", creates the tag, and creates the
-REM GitHub Release. They differ only in who builds the zip.
+REM Two modes. Pass an optional -Version X.Y.Z, or omit it to let
+REM scripts/Get-NextVersion.ps1 pick Major/Minor/Patch from Conventional Commits
+REM since the previous tag (or pass -Bump Major|Minor|Patch). The script writes
+REM the version into the csproj, runs the tests, commits "chore(release): release vX.Y.Z",
+REM creates the tag, and creates the GitHub Release. They differ only in who builds the zip.
+REM
+REM Preview next version:
+REM   pwsh ./scripts/Get-NextVersion.ps1
 REM
 REM Mode 1 - Local (zip built on this machine):
+REM   pwsh ./scripts/release.ps1 -Mode Local
 REM   pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0
 REM   Needs gh (GitHub CLI): winget install GitHub.cli + gh auth login.
 REM   Builds .\release\AliHaFFMPEG-win-x64.zip, SHA256SUMS.txt, and RELEASE_NOTES.md,
 REM   pushes the branch, and creates the GitHub Release without triggering CI.
-REM   Dry run:     pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0 -NoPush
-REM   Reuse build: pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0 -SkipBuild
+REM   Dry run:     pwsh ./scripts/release.ps1 -Mode Local -NoPush
+REM   Reuse build: pwsh ./scripts/release.ps1 -Mode Local -NoPush -SkipBuild
 REM
 REM Mode 2 - Remote (GitHub workflow builds the zip):
-REM   pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0
+REM   pwsh ./scripts/release.ps1 -Mode Remote
 REM   Writes .\release\RELEASE_NOTES.md, pushes branch and tag (triggering the
 REM   release workflow), and creates the GitHub Release shell if needed.
-REM   Dry run:     pwsh ./scripts/release.ps1 -Mode Remote -Version 2.2.0 -NoPush
+REM   Dry run:     pwsh ./scripts/release.ps1 -Mode Remote -NoPush
 REM
 REM Notes:
+REM   - -Bump Auto|Major|Minor|Patch overrides auto-detection; -Yes skips the prompt.
 REM   - -NoCommit / -NoTag / -NoPush stop before the matching step in either mode.
 REM   - Local never pushes a tag so CI will not build a duplicate zip; Remote's
 REM     workflow is idempotent and updates assets/notes if the release exists.
