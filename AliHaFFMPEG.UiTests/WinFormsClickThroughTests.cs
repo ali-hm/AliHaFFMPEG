@@ -1,0 +1,796 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using FlaUI.Core;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
+using FlaUI.UIA3;
+using Xunit;
+using Xunit.Abstractions;
+using Application = FlaUI.Core.Application;
+using ComboBox = FlaUI.Core.AutomationElements.ComboBox;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace AliHaFFMPEG.UiTests
+{
+    /// <summary>
+    /// Live WinForms UI automation harness using FlaUI (UIA3).
+    /// Launches the real AliHaFFMPEG.exe against an isolated temp data folder and
+    /// exercises tabs, controls, modals, keyboard Escape close, empty/warning states,
+    /// UIA3 accessible names, and an end-to-end conversion.
+    /// </summary>
+    public class WinFormsClickThroughTests
+    {
+        private readonly ITestOutputHelper _output;
+
+        public WinFormsClickThroughTests(ITestOutputHelper output)
+        {
+            _output = output;
+        }
+
+        [Fact]
+        public void ClickThrough_EmptyStates_ValidationDialogs_AndAccessibilityTree()
+        {
+            using var session = AppSession.Launch(_output);
+            var win = session.MainWindow;
+
+            // Files & Queue initial empty states
+            var lblQueueEmpty = WaitById(win, "lblQueueEmpty");
+            Assert.False(lblQueueEmpty.IsOffscreen);
+            Assert.Contains("Queue is empty", ReadText(lblQueueEmpty));
+            _output.WriteLine("PASS: Files & Queue -> lblQueueEmpty visible with prompt");
+
+            var lblMediaInfo = WaitById(win, "lblMediaInfo");
+            Assert.Contains("Media info appears here", ReadText(lblMediaInfo));
+            _output.WriteLine("PASS: Files & Queue -> lblMediaInfo shows empty-state prompt");
+
+            var lblProgress = WaitById(win, "lblProgress");
+            Assert.Equal("Ready.", ReadText(lblProgress));
+            _output.WriteLine("PASS: Files & Queue -> lblProgress starts at Ready.");
+
+            // Clicking Retry Failed when nothing failed leaves queue empty cleanly
+            InvokeButtonAsync(WaitById(win, "btnRetryFailed"));
+            Wait.UntilInputIsProcessed();
+            Assert.False(WaitById(win, "lblQueueEmpty").IsOffscreen);
+            _output.WriteLine("PASS: btnRetryFailed (empty queue) -> no-op without crash");
+
+            // Clicking Convert with empty queue shows warning modal
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+            var nothingModal = WaitForDialog(session, "Nothing to convert");
+            CloseModalButton(nothingModal, "OK");
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnConvert (empty queue) -> opens 'Nothing to convert' dialog and dismisses cleanly");
+
+            // Clicking Open Output Folder with no destination shows guidance dialog
+            InvokeButtonAsync(WaitById(win, "btnOpenOutput"));
+            var folderModal = WaitForDialog(session, "Open Output");
+            CloseModalButton(folderModal, "OK");
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnOpenOutput (empty) -> opens 'Open Output' dialog and dismisses cleanly");
+
+            // Audit UIA3 names on Files & Queue
+            AssertInteractiveControlsNamed(win, "Files & Queue");
+
+            // Switch to Command & Log tab -> verify empty log state and Open Last Log modal
+            SelectTab(win, "Command");
+            var txtLog = WaitById(win, "txtLog");
+            Assert.Contains("No conversion log yet", ReadText(txtLog));
+            _output.WriteLine("PASS: Command & Log -> txtLog shows initial empty-state message");
+
+            InvokeButtonAsync(WaitById(win, "btnOpenLastLog"));
+            var logModal = WaitForDialog(session, "Log");
+            CloseModalButton(logModal, "OK");
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnOpenLastLog (before first run) -> opens 'Log' info dialog and dismisses cleanly");
+
+            AssertInteractiveControlsNamed(win, "Command & Log");
+
+            // Audit UIA3 names on Settings tab
+            SelectTab(win, "Settings");
+            AssertInteractiveControlsNamed(win, "Settings");
+            _output.WriteLine("PASS: UIA3 accessibility check -> 0 unnamed interactive controls across all 3 tabs");
+        }
+
+        [Fact]
+        public void ClickThrough_SettingsPresets_SaveDelete_QualityModes_AndWarnings()
+        {
+            using var session = AppSession.Launch(_output);
+            var win = session.MainWindow;
+
+            SelectTab(win, "Settings");
+
+            // Wait for startup async encoder refresh to settle before interacting with codec dropdowns
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+
+            // Quick Preset dropdown selection updates lblPresetInfo and codec/format
+            var cmbQuickPreset = WaitById(win, "cmbQuickPreset").AsComboBox();
+            SelectComboItemContaining(session, cmbQuickPreset, "Web / YouTube 1080p");
+            var lblPresetInfo = WaitById(win, "lblPresetInfo");
+            WaitForCondition(() => ReadText(lblPresetInfo).Contains("Web / YouTube 1080p"),
+                TimeSpan.FromSeconds(3), "lblPresetInfo did not update after selecting Quick Preset.");
+            _output.WriteLine("PASS: cmbQuickPreset -> applied Web / YouTube 1080p and updated lblPresetInfo");
+
+            // Presets... modal opens, lists all 18 presets, closes on Escape
+            InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
+            var presetsDialog = WaitForDialog(session, "Presets");
+            var lvPresets = WaitById(presetsDialog, "lvPresets");
+            var presetRows = lvPresets.FindAllDescendants(cf =>
+                cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+            Assert.Equal(18, presetRows.Length);
+            SendEscapeToDialog(presetsDialog);
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnBrowsePresets -> opened PresetBrowserForm (18 presets) and closed with Escape");
+
+            // Re-open Presets..., select a preset, click Apply
+            InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
+            presetsDialog = WaitForDialog(session, "Presets");
+            lvPresets = WaitById(presetsDialog, "lvPresets");
+            var targetRow = lvPresets.FindAllDescendants(cf =>
+                    cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)))
+                .First(r => r.Name.Contains("Half the size", StringComparison.OrdinalIgnoreCase));
+            SelectRow(targetRow);
+            InvokeButtonAsync(WaitById(presetsDialog, "btnApply"));
+            WaitUntilNoDialogs(session);
+            WaitForCondition(() => ReadText(lblPresetInfo).Contains("Half the size"),
+                TimeSpan.FromSeconds(3), "PresetBrowserForm Apply did not update lblPresetInfo.");
+            _output.WriteLine("PASS: PresetBrowserForm -> selected 'Half the size' and clicked Apply");
+
+            // Save custom preset via PresetNameForm -> verify saved -> Delete it cleanly
+            InvokeButtonAsync(WaitById(win, "btnSavePreset"));
+            var saveDialog = WaitForDialog(session, "Preset");
+            var txtPresetName = WaitById(saveDialog, "txtPresetName").AsTextBox();
+            txtPresetName.Text = "FlaUiSmokePreset";
+            InvokeButtonAsync(WaitById(saveDialog, "btnOK"));
+            WaitUntilNoDialogs(session);
+            WaitForCondition(() => ReadText(lblPresetInfo).Contains("FlaUiSmokePreset (saved)"),
+                TimeSpan.FromSeconds(3), "Saved preset did not appear in lblPresetInfo.");
+            _output.WriteLine("PASS: btnSavePreset -> PresetNameForm saved 'FlaUiSmokePreset'");
+
+            InvokeButtonAsync(WaitById(win, "btnDeletePreset"));
+            var confirmDel = WaitForDialog(session, "Confirm");
+            CloseModalButton(confirmDel, "Yes");
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: btnDeletePreset -> confirmed and deleted 'FlaUiSmokePreset'");
+
+            // Quality modes: Bitrate and Target Size toggle inputs and trigger empty-value warnings
+            var cmbQualityMode = WaitById(win, "cmbQualityMode").AsComboBox();
+            SelectComboItemContaining(session, cmbQualityMode, "Video Bitrate");
+            var txtVideoBitrate = WaitById(win, "txtVideoBitrate");
+            var cmbCrf = WaitById(win, "cmbCrf");
+            WaitForCondition(() => txtVideoBitrate.IsEnabled && !cmbCrf.IsEnabled,
+                TimeSpan.FromSeconds(3), "Video Bitrate mode did not toggle control enabled states.");
+            var lblWarnings = WaitById(win, "lblWarnings");
+            WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("no bitrate is set"),
+                TimeSpan.FromSeconds(3), "Missing bitrate warning was not shown.");
+            _output.WriteLine("PASS: cmbQualityMode=Video Bitrate -> enabled txtVideoBitrate, disabled cmbCrf, showed warning");
+
+            SelectComboItemContaining(session, cmbQualityMode, "Target Size");
+            var txtTargetSize = WaitById(win, "txtTargetSizeMB");
+            WaitForCondition(() => txtTargetSize.IsEnabled && !txtVideoBitrate.IsEnabled,
+                TimeSpan.FromSeconds(3), "Target Size mode did not enable txtTargetSizeMB.");
+            WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("no size in MB is set"),
+                TimeSpan.FromSeconds(3), "Missing target size warning was not shown.");
+            _output.WriteLine("PASS: cmbQualityMode=Target Size (MB) -> enabled txtTargetSizeMB and showed warning");
+
+            // Switching to lossless codec disables quality controls and clears missing-size warning
+            var cmbVideoCodec = WaitById(win, "cmbVideoCodec").AsComboBox();
+            if (TrySelectComboItemExact(session, cmbVideoCodec, "ffv1"))
+            {
+                WaitForCondition(() => !cmbQualityMode.IsEnabled && !txtTargetSize.IsEnabled,
+                    TimeSpan.FromSeconds(3), "ffv1 did not disable quality controls.");
+                WaitForCondition(() => lblWarnings.IsOffscreen || !ReadText(lblWarnings).Contains("no size in MB is set"),
+                    TimeSpan.FromSeconds(3), "ffv1 kept stale missing target-size warning.");
+                _output.WriteLine("PASS: cmbVideoCodec=ffv1 -> disabled quality controls and cleared missing-size warning");
+            }
+
+            // Incompatible codec/container (libx264 + webm) surfaces compatibility warning
+            SelectComboItemExact(session, cmbVideoCodec, "libx264");
+            SelectComboItemContaining(session, cmbQualityMode, "CRF");
+            var cmbOutputFormat = WaitById(win, "cmbOutputFormat").AsComboBox();
+            if (TrySelectComboItemExact(session, cmbOutputFormat, "webm"))
+            {
+                WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
+                    TimeSpan.FromSeconds(3), "WebM + libx264 warning did not appear.");
+                _output.WriteLine("PASS: libx264 + webm -> lblWarnings displayed WebM compatibility warning");
+            }
+
+            // Remaining codec, filter, naming, trim, and extra-args controls flow into live command preview
+            SelectComboItemExact(session, cmbOutputFormat, "mkv");
+            SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "fast");
+            SelectComboItemExact(session, WaitById(win, "cmbTune").AsComboBox(), "animation");
+            SelectComboItemExact(session, WaitById(win, "cmbPixFormat").AsComboBox(), "yuv420p");
+            SelectComboItemExact(session, WaitById(win, "cmbProfile").AsComboBox(), "high");
+            SelectComboItemExact(session, WaitById(win, "cmbLevel").AsComboBox(), "4.1");
+            SelectComboItemExact(session, WaitById(win, "cmbScale").AsComboBox(), "720");
+            SelectComboItemExact(session, WaitById(win, "cmbFps").AsComboBox(), "30");
+            SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+            SelectComboItemExact(session, WaitById(win, "cmbAudioBitrate").AsComboBox(), "192k");
+            SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "drop");
+            SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
+            WaitById(win, "txtTrimStart").AsTextBox().Text = "1";
+            WaitById(win, "txtTrimEnd").AsTextBox().Text = "5";
+            WaitById(win, "txtExtraArgs").AsTextBox().Text = "-movflags +faststart";
+            _output.WriteLine("PASS: Settings controls -> preset/tune/pixfmt/profile/level/scale/fps/audio/subs/naming/trim/extra-args updated");
+
+            // Command & Log live command preview and Copy Command button
+            SelectTab(win, "Command");
+            var txtCommandLine = WaitById(win, "txtCommandLine");
+            WaitForCondition(() =>
+                {
+                    var cmd = ReadText(txtCommandLine);
+                    return cmd.Contains("-c:v libx264") &&
+                           cmd.Contains("-preset fast") &&
+                           cmd.Contains("-profile:v high") &&
+                           cmd.Contains("-b:a 192k") &&
+                           cmd.Contains("-sn") &&
+                           cmd.Contains("-movflags +faststart");
+                },
+                TimeSpan.FromSeconds(3), "txtCommandLine did not reflect edited Settings controls.");
+            InvokeButtonAsync(WaitById(win, "btnCopyCommand"));
+            Wait.UntilInputIsProcessed();
+            _output.WriteLine("PASS: Command & Log -> live command preview verified and btnCopyCommand invoked cleanly");
+        }
+
+        [Fact]
+        public void ClickThrough_AboutDialog_Controls_AndEscapeClose()
+        {
+            using var session = AppSession.Launch(_output);
+            var win = session.MainWindow;
+
+            SelectTab(win, "Settings");
+            InvokeButtonAsync(WaitById(win, "btnAbout"));
+
+            var about = WaitForDialog(session, "AliHa");
+            foreach (var id in new[]
+            {
+                "lblTitle", "lblVersion", "lblFfmpeg", "lnkReleases", "lnkGithub",
+                "btnCheckUpdate", "btnInstallUpdate", "btnDownloadFfmpeg", "btnOpenDataFolder", "btnClose"
+            })
+            {
+                var ctrl = WaitById(about, id);
+                Assert.False(string.IsNullOrWhiteSpace(ctrl.Name), $"AboutForm.{id} has empty UIA Name.");
+            }
+            _output.WriteLine("PASS: AboutForm -> all links, labels, and action buttons present with UIA names");
+
+            // Escape closes AboutForm via CancelButton
+            SendEscapeToDialog(about);
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: AboutForm -> closed with Escape key");
+
+            // Re-open and close via Close button
+            InvokeButtonAsync(WaitById(win, "btnAbout"));
+            about = WaitForDialog(session, "AliHa");
+            InvokeButtonAsync(WaitById(about, "btnClose"));
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: AboutForm -> closed with btnClose button");
+        }
+
+        [Fact]
+        public void ClickThrough_LiveConversion_QueueLifecycle_AndClear()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            if (string.IsNullOrEmpty(ffmpeg))
+            {
+                _output.WriteLine("SKIPPED live conversion: ffmpeg.exe not available on this machine.");
+                return;
+            }
+
+            using var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg));
+            var win = session.MainWindow;
+
+            // Synthesize a 0.5-second test MP4 clip in the isolated test temp directory
+            var inputClip = Path.Combine(session.TempRoot, "sample_clip.mp4");
+            var outputDir = Path.Combine(session.TempRoot, "out");
+            Directory.CreateDirectory(outputDir);
+            CreateSampleClip(ffmpeg, inputClip);
+
+            // Pick fast Remux (copy) preset so live conversion finishes quickly and deterministically
+            SelectTab(win, "Settings");
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+            SelectComboItemContaining(session, WaitById(win, "cmbQuickPreset").AsComboBox(), "Remux (copy");
+
+            // Return to Files & Queue, set paths, toggle checkboxes safely (leave unchecked), run Convert
+            SelectTab(win, "Files");
+            WaitById(win, "txtFilePath").AsTextBox().Text = inputClip;
+            WaitById(win, "txtDestFolder").AsTextBox().Text = outputDir;
+
+            var chkNotify = WaitById(win, "chkNotify").AsCheckBox();
+            chkNotify.IsChecked = true;
+            Assert.True(chkNotify.IsChecked);
+            chkNotify.IsChecked = false;
+            Assert.False(chkNotify.IsChecked);
+
+            var chkShutdown = WaitById(win, "chkShutdown").AsCheckBox();
+            chkShutdown.IsChecked = true;
+            Assert.True(chkShutdown.IsChecked);
+            chkShutdown.IsChecked = false;
+            Assert.False(chkShutdown.IsChecked);
+            _output.WriteLine("PASS: chkNotify & chkShutdown -> toggled on/off cleanly");
+
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+
+            var lblProgress = WaitById(win, "lblProgress");
+            WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
+                TimeSpan.FromSeconds(20),
+                () => "Conversion did not finish cleanly. Progress=" + ReadText(lblProgress));
+
+            var outputFiles = Directory.GetFiles(outputDir);
+            Assert.Single(outputFiles);
+            Assert.True(new FileInfo(outputFiles[0]).Length > 0, "Converted output file is empty.");
+            _output.WriteLine("PASS: btnConvert -> converted live clip to " + Path.GetFileName(outputFiles[0]));
+
+            // Queue now has 1 Done row and lblQueueEmpty is hidden
+            var lblQueueEmpty = win.FindFirstDescendant(cf => cf.ByAutomationId("lblQueueEmpty"));
+            Assert.True(lblQueueEmpty == null || lblQueueEmpty.IsOffscreen, "lblQueueEmpty should be hidden while queue is non-empty.");
+            var queueItems = WaitById(win, "lstQueue").FindAllDescendants(cf =>
+                cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+            Assert.Single(queueItems);
+            _output.WriteLine("PASS: lstQueue -> shows 1 completed row and hides lblQueueEmpty");
+
+            // Command & Log tab shows real ffmpeg output
+            SelectTab(win, "Command");
+            var txtLog = WaitById(win, "txtLog");
+            WaitForCondition(() =>
+                {
+                    var text = ReadText(txtLog);
+                    return !text.Contains("No conversion log yet") && text.Length > 20;
+                },
+                TimeSpan.FromSeconds(5), "txtLog did not populate with live ffmpeg output.");
+            _output.WriteLine("PASS: Command & Log -> txtLog populated with real ffmpeg output");
+
+            // Select queue row and remove it via Remove Selected, restoring lblQueueEmpty
+            SelectTab(win, "Files");
+            SelectRow(queueItems[0]);
+            InvokeButtonAsync(WaitById(win, "btnRemoveSelected"));
+            WaitForCondition(() =>
+                {
+                    var empty = win.FindFirstDescendant(cf => cf.ByAutomationId("lblQueueEmpty"));
+                    return empty != null && !empty.IsOffscreen;
+                },
+                TimeSpan.FromSeconds(3), "lblQueueEmpty did not reappear after Remove Selected.");
+            _output.WriteLine("PASS: btnRemoveSelected -> removed selected queue item and restored lblQueueEmpty");
+
+            // Queue a second clip via Clear Queue lifecycle check
+            WaitById(win, "txtFilePath").AsTextBox().Text = inputClip;
+            var secondOut = Path.Combine(session.TempRoot, "out2");
+            Directory.CreateDirectory(secondOut);
+            WaitById(win, "txtDestFolder").AsTextBox().Text = secondOut;
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+            WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
+                TimeSpan.FromSeconds(20),
+                () => "Second conversion did not finish cleanly. Progress=" + ReadText(lblProgress));
+            InvokeButtonAsync(WaitById(win, "btnClearQueue"));
+            WaitForCondition(() =>
+                {
+                    var empty = win.FindFirstDescendant(cf => cf.ByAutomationId("lblQueueEmpty"));
+                    return empty != null && !empty.IsOffscreen;
+                },
+                TimeSpan.FromSeconds(3), "lblQueueEmpty did not reappear after Clear Queue.");
+            _output.WriteLine("PASS: btnClearQueue -> emptied queue and restored lblQueueEmpty empty state");
+        }
+
+        private static void InvokeButtonAsync(AutomationElement element)
+        {
+            var hwnd = element.Properties.NativeWindowHandle.ValueOrDefault;
+            if (hwnd != IntPtr.Zero)
+            {
+                // Post BM_CLICK asynchronously so buttons launching modal dialogs never deadlock UIA COM.
+                PostMessage(hwnd, WmBmClick, IntPtr.Zero, IntPtr.Zero);
+                return;
+            }
+            var button = element.AsButton();
+            _ = System.Threading.Tasks.Task.Run(() =>
+            {
+                try { button.Invoke(); } catch { }
+            });
+        }
+
+        private static void SendEscapeToDialog(Window dialog)
+        {
+            var targetHwnd = dialog.FindFirstDescendant(cf => cf.ByControlType(ControlType.Button))
+                ?.Properties.NativeWindowHandle.ValueOrDefault ?? IntPtr.Zero;
+            if (targetHwnd == IntPtr.Zero)
+            {
+                targetHwnd = dialog.Properties.NativeWindowHandle.ValueOrDefault;
+            }
+
+            if (targetHwnd != IntPtr.Zero)
+            {
+                PostMessage(targetHwnd, WmKeyDown, new IntPtr(VkEscape), IntPtr.Zero);
+                PostMessage(targetHwnd, WmKeyUp, new IntPtr(VkEscape), IntPtr.Zero);
+                return;
+            }
+
+            dialog.SetForeground();
+            dialog.Focus();
+            Keyboard.Press(VirtualKeyShort.ESCAPE);
+        }
+
+        private static void SelectRow(AutomationElement row)
+        {
+            if (row.Patterns.SelectionItem.IsSupported)
+            {
+                row.Patterns.SelectionItem.Pattern.Select();
+                return;
+            }
+            row.Click();
+        }
+
+        private static void AssertInteractiveControlsNamed(Window win, string tabLabel)
+        {
+            var controls = win.FindAllDescendants(cf =>
+                cf.ByControlType(ControlType.Button)
+                    .Or(cf.ByControlType(ControlType.Edit))
+                    .Or(cf.ByControlType(ControlType.ComboBox))
+                    .Or(cf.ByControlType(ControlType.CheckBox))
+                    .Or(cf.ByControlType(ControlType.List))
+                    .Or(cf.ByControlType(ControlType.DataGrid))
+                    .Or(cf.ByControlType(ControlType.ProgressBar)));
+
+            var unnamed = new List<string>();
+            foreach (var c in controls)
+            {
+                if (c.IsOffscreen)
+                {
+                    continue;
+                }
+                var id = c.Properties.AutomationId.ValueOrDefault;
+                if (string.IsNullOrEmpty(id))
+                {
+                    continue;
+                }
+                // Skip Win32 child chrome inside ComboBox/Window (titlebar buttons, drop-down open buttons)
+                if (id is "DropDown" or "Minimize" or "Maximize" or "Close" or "Header")
+                {
+                    continue;
+                }
+                if (string.IsNullOrWhiteSpace(c.Properties.Name.ValueOrDefault))
+                {
+                    unnamed.Add($"{tabLabel}.{id} ({c.ControlType})");
+                }
+            }
+
+            Assert.True(unnamed.Count == 0, "Unnamed UIA controls: " + string.Join(", ", unnamed));
+        }
+
+        private static void SelectTab(Window win, string nameContains)
+        {
+            var tab = WaitById(win, "tabs").AsTab();
+            var page = tab.TabItems.First(t => t.Name.Contains(nameContains, StringComparison.OrdinalIgnoreCase));
+            page.Select();
+        }
+
+        private static AutomationElement WaitById(AutomationElement root, string automationId, int timeoutSeconds = 5)
+        {
+            var res = Retry.WhileNull(
+                () => root.FindFirstDescendant(cf => cf.ByAutomationId(automationId)),
+                TimeSpan.FromSeconds(timeoutSeconds));
+            Assert.True(res.Success && res.Result != null, $"Control '{automationId}' not found within {timeoutSeconds}s.");
+            return res.Result;
+        }
+
+        private static IEnumerable<Window> GetOpenDialogs(AppSession session)
+        {
+            var seen = new HashSet<IntPtr>();
+            var mainHandle = session.MainWindow.Properties.NativeWindowHandle.ValueOrDefault;
+            foreach (var w in session.App.GetAllTopLevelWindows(session.Automation))
+            {
+                var h = w.Properties.NativeWindowHandle.ValueOrDefault;
+                if (h != IntPtr.Zero && h != mainHandle && seen.Add(h))
+                {
+                    yield return w;
+                }
+            }
+            foreach (var w in session.MainWindow.ModalWindows)
+            {
+                var h = w.Properties.NativeWindowHandle.ValueOrDefault;
+                if (h != IntPtr.Zero && h != mainHandle && seen.Add(h))
+                {
+                    yield return w;
+                }
+            }
+        }
+
+        private static Window WaitForDialog(AppSession session, string titleContains, int timeoutSeconds = 5)
+        {
+            var res = Retry.WhileNull(
+                () => GetOpenDialogs(session).FirstOrDefault(w =>
+                    (w.Title ?? string.Empty).Contains(titleContains, StringComparison.OrdinalIgnoreCase)),
+                TimeSpan.FromSeconds(timeoutSeconds));
+            Assert.True(res.Success && res.Result != null, $"Dialog containing '{titleContains}' did not appear.");
+            return res.Result;
+        }
+
+        private static void WaitUntilNoDialogs(AppSession session, int timeoutSeconds = 5)
+        {
+            var res = Retry.WhileFalse(() => !GetOpenDialogs(session).Any(), TimeSpan.FromSeconds(timeoutSeconds));
+            Assert.True(res.Success, "Modal dialog remained open.");
+        }
+
+        private static void CloseModalButton(Window modal, string buttonName)
+        {
+            var btn = Retry.WhileNull(
+                () => modal.FindFirstDescendant(cf => cf.ByControlType(ControlType.Button).And(cf.ByName(buttonName)))?.AsButton(),
+                TimeSpan.FromSeconds(3)).Result;
+            Assert.True(btn != null, $"Button '{buttonName}' not found on modal '{modal.Title}'.");
+            InvokeButtonAsync(btn);
+        }
+
+        private static void SelectComboItemContaining(AppSession session, ComboBox combo, string substring)
+        {
+            if (TrySelectComboByPredicate(combo, text => text.Contains(substring, StringComparison.OrdinalIgnoreCase), out var items))
+            {
+                return;
+            }
+            Assert.Fail($"ComboBox '{combo.AutomationId}' has no item matching '{substring}'. Items({items.Count}): [{string.Join(" | ", items)}]");
+        }
+
+        private static void SelectComboItemExact(AppSession session, ComboBox combo, string exact)
+        {
+            Assert.True(TrySelectComboItemExact(session, combo, exact),
+                $"ComboBox '{combo.AutomationId}' has no item '{exact}'.");
+        }
+
+        private static bool TrySelectComboItemExact(AppSession session, ComboBox combo, string exact)
+        {
+            return TrySelectComboByPredicate(combo, text => string.Equals(text, exact, StringComparison.OrdinalIgnoreCase), out _);
+        }
+
+        private static bool TrySelectComboByPredicate(ComboBox combo, Func<string, bool> match, out List<string> allItems)
+        {
+            allItems = new List<string>();
+            var hwnd = combo.Properties.NativeWindowHandle.ValueOrDefault;
+            if (hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            var count = (int)SendMessage(hwnd, CbGetCount, IntPtr.Zero, IntPtr.Zero);
+            var targetIndex = -1;
+            for (var i = 0; i < count; i++)
+            {
+                var len = (int)SendMessage(hwnd, CbGetLbTextLen, new IntPtr(i), IntPtr.Zero);
+                if (len < 0)
+                {
+                    continue;
+                }
+                var sb = new StringBuilder(len + 1);
+                SendMessage(hwnd, CbGetLbText, new IntPtr(i), sb);
+                var text = sb.ToString();
+                allItems.Add(text);
+                if (targetIndex < 0 && match(text))
+                {
+                    targetIndex = i;
+                }
+            }
+
+            if (targetIndex < 0)
+            {
+                return false;
+            }
+
+            // Select the item and emit CBN_SELCHANGE to the parent TabPage so WinForms SelectedIndexChanged runs natively,
+            // even when Windows prevents a background test window from holding foreground dropdown focus.
+            SendMessage(hwnd, CbSetCurSel, new IntPtr(targetIndex), IntPtr.Zero);
+            var parent = GetParent(hwnd);
+            if (parent != IntPtr.Zero)
+            {
+                var ctrlId = GetDlgCtrlID(hwnd);
+                var wParam = new IntPtr((CbnSelChange << 16) | (ctrlId & 0xFFFF));
+                SendMessage(parent, WmCommand, wParam, hwnd);
+            }
+            Wait.UntilInputIsProcessed();
+            return true;
+        }
+
+        private const uint WmBmClick = 0x00F5;
+        private const uint WmKeyDown = 0x0100;
+        private const uint WmKeyUp = 0x0101;
+        private const uint WmCommand = 0x0111;
+        private const int VkEscape = 0x1B;
+        private const uint CbGetCount = 0x0146;
+        private const uint CbGetLbText = 0x0148;
+        private const uint CbGetLbTextLen = 0x0149;
+        private const uint CbSetCurSel = 0x014E;
+        private const int CbnSelChange = 1;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, StringBuilder lParam);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetParent(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int GetDlgCtrlID(IntPtr hWnd);
+
+        private static string ReadText(AutomationElement el)
+        {
+            if (el.Patterns.Value.IsSupported)
+            {
+                return el.Patterns.Value.Pattern.Value ?? string.Empty;
+            }
+            if (el.Patterns.Text.IsSupported)
+            {
+                return el.Patterns.Text.Pattern.DocumentRange.GetText(-1) ?? string.Empty;
+            }
+            return el.Name ?? string.Empty;
+        }
+
+        private static void WaitForCondition(Func<bool> predicate, TimeSpan timeout, string message)
+        {
+            WaitForCondition(predicate, timeout, () => message);
+        }
+
+        private static void WaitForCondition(Func<bool> predicate, TimeSpan timeout, Func<string> messageFactory)
+        {
+            var res = Retry.WhileFalse(predicate, timeout, TimeSpan.FromMilliseconds(100));
+            Assert.True(res.Success, messageFactory());
+        }
+
+        private static void CreateSampleClip(string ffmpegExe, string outputPath)
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = ffmpegExe,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true
+            };
+            foreach (var arg in new[]
+            {
+                "-y", "-f", "lavfi", "-i", "color=c=blue:s=160x120:d=0.5:r=24",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", outputPath
+            })
+            {
+                psi.ArgumentList.Add(arg);
+            }
+            using var p = Process.Start(psi);
+            Assert.NotNull(p);
+            var stderr = p.StandardError.ReadToEnd();
+            p.WaitForExit(15000);
+            Assert.True(p.ExitCode == 0 && File.Exists(outputPath), "Failed to create synthetic sample clip: " + stderr);
+        }
+
+        private sealed class AppSession : IDisposable
+        {
+            public Application App { get; }
+            public UIA3Automation Automation { get; }
+            public Window MainWindow { get; }
+            public string TempRoot { get; }
+
+            private AppSession(Application app, UIA3Automation automation, Window mainWindow, string tempRoot)
+            {
+                App = app;
+                Automation = automation;
+                MainWindow = mainWindow;
+                TempRoot = tempRoot;
+            }
+
+            public static string LocateFfmpeg()
+            {
+                // Prefer repo Debug/Release ffmpeg.exe (which includes ffprobe.exe) before PATH
+                var dir = new DirectoryInfo(AppContext.BaseDirectory);
+                for (var i = 0; i < 6 && dir != null; i++, dir = dir.Parent)
+                {
+                    foreach (var config in new[] { "Release", "Debug" })
+                    {
+                        var candidate = Path.Combine(dir.FullName, "AliHaFFMPEG", "bin", config, "net10.0-windows", "ffmpeg.exe");
+                        if (File.Exists(candidate))
+                        {
+                            return candidate;
+                        }
+                    }
+                }
+
+                var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+                foreach (var entry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var candidate = Path.Combine(entry.Trim(), "ffmpeg.exe");
+                    if (File.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+                }
+                return null;
+            }
+
+            public static AppSession Launch(ITestOutputHelper output, string prependPathDir = null)
+            {
+                var exePath = Path.Combine(AppContext.BaseDirectory, "AliHaFFMPEG.exe");
+                Assert.True(File.Exists(exePath), "AliHaFFMPEG.exe not found at " + exePath);
+
+                var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_flaui_" + Guid.NewGuid().ToString("N"));
+                var dataDir = Path.Combine(tempRoot, "data");
+                Directory.CreateDirectory(dataDir);
+
+                var psi = new ProcessStartInfo(exePath)
+                {
+                    WorkingDirectory = AppContext.BaseDirectory,
+                    UseShellExecute = false
+                };
+                psi.Environment["ALIHA_DATA_DIR"] = dataDir;
+                psi.Environment["ALIHA_SKIP_UPDATE_CHECK"] = "1";
+
+                var ffmpegDir = prependPathDir ?? Path.GetDirectoryName(LocateFfmpeg() ?? string.Empty);
+                if (!string.IsNullOrEmpty(ffmpegDir))
+                {
+                    psi.Environment["PATH"] = ffmpegDir + Path.PathSeparator + (Environment.GetEnvironmentVariable("PATH") ?? string.Empty);
+                }
+
+                var app = Application.Launch(psi);
+                var automation = new UIA3Automation();
+                try
+                {
+                    var mainWindow = app.GetMainWindow(automation, TimeSpan.FromSeconds(10));
+                    Assert.NotNull(mainWindow);
+                    mainWindow.SetForeground();
+
+                    var session = new AppSession(app, automation, mainWindow, tempRoot);
+
+                    // Dismiss startup "ffmpeg not found" prompt on machines with no ffmpeg installed
+                    var missingFfmpeg = GetOpenDialogs(session).FirstOrDefault(w =>
+                        (w.Title ?? string.Empty).Contains("ffmpeg not found", StringComparison.OrdinalIgnoreCase));
+                    if (missingFfmpeg != null)
+                    {
+                        CloseModalButton(missingFfmpeg, "No");
+                        WaitUntilNoDialogs(session);
+                    }
+
+                    return session;
+                }
+                catch
+                {
+                    try { app.Close(); } catch { }
+                    try { app.Kill(); } catch { }
+                    automation.Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                try
+                {
+                    MainWindow?.Close();
+                    if (!App.WaitWhileMainHandleIsMissing(TimeSpan.FromSeconds(3)))
+                    {
+                        App.Close();
+                    }
+                }
+                catch
+                {
+                }
+                try
+                {
+                    if (!App.HasExited)
+                    {
+                        App.Kill();
+                    }
+                }
+                catch
+                {
+                }
+                Automation.Dispose();
+                App.Dispose();
+                try { Directory.Delete(TempRoot, true); } catch { }
+            }
+        }
+    }
+}

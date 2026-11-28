@@ -6,6 +6,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AliHaFFMPEG.Core", "AliHaFF
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AliHaFFMPEG.Core.Tests", "AliHaFFMPEG.Core.Tests\AliHaFFMPEG.Core.Tests.csproj", "{B6002513-0DF7-4266-8978-5894F7DB4EE4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AliHaFFMPEG.UiTests", "AliHaFFMPEG.UiTests\AliHaFFMPEG.UiTests.csproj", "{23405C2B-6671-4697-A7D9-05A077C1B823}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -52,6 +54,18 @@ Global
 		{B6002513-0DF7-4266-8978-5894F7DB4EE4}.Release|x64.Build.0 = Release|Any CPU
 		{B6002513-0DF7-4266-8978-5894F7DB4EE4}.Release|x86.ActiveCfg = Release|Any CPU
 		{B6002513-0DF7-4266-8978-5894F7DB4EE4}.Release|x86.Build.0 = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|x64.Build.0 = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Debug|x86.Build.0 = Debug|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|Any CPU.Build.0 = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|x64.ActiveCfg = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|x64.Build.0 = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|x86.ActiveCfg = Release|Any CPU
+		{23405C2B-6671-4697-A7D9-05A077C1B823}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

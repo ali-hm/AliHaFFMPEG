@@ -41,6 +41,7 @@
             lblTitle.Font = new System.Drawing.Font("Segoe UI", 16F, System.Drawing.FontStyle.Bold);
             lblTitle.Location = new System.Drawing.Point(20, 18);
             lblTitle.Name = "lblTitle";
+            lblTitle.TabIndex = 0;
             lblTitle.Text = "AliHa FFMPEG";
             // 
             // lblVersion
@@ -48,6 +49,7 @@
             lblVersion.AutoSize = true;
             lblVersion.Location = new System.Drawing.Point(22, 54);
             lblVersion.Name = "lblVersion";
+            lblVersion.TabIndex = 1;
             lblVersion.Text = "Version";
             // 
             // lblAuthor
@@ -55,6 +57,7 @@
             lblAuthor.AutoSize = true;
             lblAuthor.Location = new System.Drawing.Point(22, 76);
             lblAuthor.Name = "lblAuthor";
+            lblAuthor.TabIndex = 2;
             lblAuthor.Text = "Author: Ali Hamidi";
             // 
             // lblDescription
@@ -63,15 +66,17 @@
             lblDescription.Location = new System.Drawing.Point(22, 98);
             lblDescription.MaximumSize = new System.Drawing.Size(520, 0);
             lblDescription.Name = "lblDescription";
+            lblDescription.TabIndex = 3;
             lblDescription.Text = "A friendly Windows GUI for ffmpeg: batch-convert audio and video with presets, real progress and ETA. No command line required.";
             // 
             // lblFfmpeg
             // 
             lblFfmpeg.AutoSize = true;
-            lblFfmpeg.ForeColor = System.Drawing.Color.DimGray;
+            lblFfmpeg.ForeColor = System.Drawing.Color.FromArgb(85, 85, 85);
             lblFfmpeg.Location = new System.Drawing.Point(22, 138);
             lblFfmpeg.MaximumSize = new System.Drawing.Size(520, 0);
             lblFfmpeg.Name = "lblFfmpeg";
+            lblFfmpeg.TabIndex = 4;
             lblFfmpeg.Text = "ffmpeg";
             // 
             // lblStatus
@@ -80,23 +85,35 @@
             lblStatus.Location = new System.Drawing.Point(22, 172);
             lblStatus.MaximumSize = new System.Drawing.Size(520, 0);
             lblStatus.Name = "lblStatus";
+            lblStatus.TabIndex = 5;
             lblStatus.Text = "";
             // 
             // lnkReleases
             // 
+            lnkReleases.AccessibleName = "Releases on GitHub";
+            lnkReleases.ActiveLinkColor = System.Drawing.Color.FromArgb(0, 63, 115);
             lnkReleases.AutoSize = true;
-            lnkReleases.LinkColor = System.Drawing.Color.RoyalBlue;
+            lnkReleases.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
             lnkReleases.Location = new System.Drawing.Point(22, 214);
             lnkReleases.Name = "lnkReleases";
+            lnkReleases.TabIndex = 6;
+            lnkReleases.TabStop = true;
             lnkReleases.Text = "Releases on GitHub";
-            lnkReleases.VisitedLinkColor = System.Drawing.Color.MediumPurple;
+            lnkReleases.VisitedLinkColor = System.Drawing.Color.FromArgb(91, 44, 142);
             lnkReleases.LinkClicked += lnkReleases_LinkClicked;
+            // 
+            // lnkGithub
+            // 
+            lnkGithub.AccessibleName = "Source code on GitHub";
+            lnkGithub.ActiveLinkColor = System.Drawing.Color.FromArgb(0, 63, 115);
             lnkGithub.AutoSize = true;
-            lnkGithub.LinkColor = System.Drawing.Color.RoyalBlue;
+            lnkGithub.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
             lnkGithub.Location = new System.Drawing.Point(322, 214);
             lnkGithub.Name = "lnkGithub";
+            lnkGithub.TabIndex = 7;
+            lnkGithub.TabStop = true;
             lnkGithub.Text = "Source code on GitHub";
-            lnkGithub.VisitedLinkColor = System.Drawing.Color.MediumPurple;
+            lnkGithub.VisitedLinkColor = System.Drawing.Color.FromArgb(91, 44, 142);
             lnkGithub.LinkClicked += lnkGithub_LinkClicked;
             // 
             // btnCheckUpdate
@@ -104,6 +121,7 @@
             btnCheckUpdate.Location = new System.Drawing.Point(22, 242);
             btnCheckUpdate.Name = "btnCheckUpdate";
             btnCheckUpdate.Size = new System.Drawing.Size(170, 30);
+            btnCheckUpdate.TabIndex = 8;
             btnCheckUpdate.Text = "Check for updates";
             btnCheckUpdate.UseVisualStyleBackColor = true;
             btnCheckUpdate.Click += btnCheckUpdate_Click;
@@ -114,6 +132,7 @@
             btnInstallUpdate.Location = new System.Drawing.Point(202, 242);
             btnInstallUpdate.Name = "btnInstallUpdate";
             btnInstallUpdate.Size = new System.Drawing.Size(190, 30);
+            btnInstallUpdate.TabIndex = 9;
             btnInstallUpdate.Text = "Download and install";
             btnInstallUpdate.UseVisualStyleBackColor = true;
             btnInstallUpdate.Click += btnInstallUpdate_Click;
@@ -123,6 +142,7 @@
             btnDownloadFfmpeg.Location = new System.Drawing.Point(22, 280);
             btnDownloadFfmpeg.Name = "btnDownloadFfmpeg";
             btnDownloadFfmpeg.Size = new System.Drawing.Size(170, 30);
+            btnDownloadFfmpeg.TabIndex = 10;
             btnDownloadFfmpeg.Text = "Download ffmpeg";
             btnDownloadFfmpeg.UseVisualStyleBackColor = true;
             btnDownloadFfmpeg.Click += btnDownloadFfmpeg_Click;
@@ -132,21 +152,25 @@
             btnOpenDataFolder.Location = new System.Drawing.Point(202, 280);
             btnOpenDataFolder.Name = "btnOpenDataFolder";
             btnOpenDataFolder.Size = new System.Drawing.Size(190, 30);
+            btnOpenDataFolder.TabIndex = 11;
             btnOpenDataFolder.Text = "Open data folder";
             btnOpenDataFolder.UseVisualStyleBackColor = true;
             btnOpenDataFolder.Click += btnOpenDataFolder_Click;
             // 
             // progressBar1
             // 
+            progressBar1.AccessibleName = "Download progress";
             progressBar1.Location = new System.Drawing.Point(22, 324);
             progressBar1.Name = "progressBar1";
             progressBar1.Size = new System.Drawing.Size(520, 12);
+            progressBar1.TabIndex = 12;
             // 
             // btnClose
             // 
             btnClose.Location = new System.Drawing.Point(432, 348);
             btnClose.Name = "btnClose";
             btnClose.Size = new System.Drawing.Size(110, 30);
+            btnClose.TabIndex = 13;
             btnClose.Text = "Close";
             btnClose.UseVisualStyleBackColor = true;
             btnClose.Click += btnClose_Click;

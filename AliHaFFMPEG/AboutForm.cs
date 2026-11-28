@@ -60,11 +60,7 @@ namespace AliHaFFMPEG
             BeginInvoke(new Action(StackAboutContent));
         }
 
-        /// <summary>
-        /// Stacks the variable-height text blocks top-down so a long wrapped
-        /// ffmpeg path or multi-line status can never cover the links/buttons
-        /// below them (fixed Designer coordinates cannot know the wrapped height).
-        /// </summary>
+        /// <summary>Repositions wrapped labels and buttons top-down so variable-height text never overlaps lower controls.</summary>
         private void StackAboutContent()
         {
             if (_stacking || IsDisposed) { return; }
@@ -109,7 +105,10 @@ namespace AliHaFFMPEG
             StackAboutContent();
 
             _ = RefreshFfmpegInfoAsync();
-            _ = CheckForUpdatesAsync(true);
+            if (!string.Equals(Environment.GetEnvironmentVariable("ALIHA_SKIP_UPDATE_CHECK"), "1", StringComparison.Ordinal))
+            {
+                _ = CheckForUpdatesAsync(true);
+            }
         }
 
         private async Task RefreshFfmpegInfoAsync()
@@ -425,8 +424,7 @@ namespace AliHaFFMPEG
 
         private void btnOpenDataFolder_Click(object sender, EventArgs e)
         {
-            var dataDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AliHaFFMPEG");
+            var dataDir = MainForm.PresetsDir;
             try { Directory.CreateDirectory(dataDir); } catch { }
             AppUpdater.OpenFolder(dataDir);
         }

@@ -39,10 +39,11 @@ namespace AliHaFFMPEG
             // 
             // txtPresetName
             // 
+            this.txtPresetName.AccessibleName = "Preset name";
             this.txtPresetName.Location = new System.Drawing.Point(81, 34);
             this.txtPresetName.Name = "txtPresetName";
             this.txtPresetName.Size = new System.Drawing.Size(292, 20);
-            this.txtPresetName.TabIndex = 20;
+            this.txtPresetName.TabIndex = 1;
             // 
             // label9
             // 
@@ -50,7 +51,7 @@ namespace AliHaFFMPEG
             this.label9.Location = new System.Drawing.Point(10, 34);
             this.label9.Name = "label9";
             this.label9.Size = new System.Drawing.Size(68, 13);
-            this.label9.TabIndex = 19;
+            this.label9.TabIndex = 0;
             this.label9.Text = "Preset Name";
             // 
             // btnOK
@@ -59,7 +60,7 @@ namespace AliHaFFMPEG
             this.btnOK.Location = new System.Drawing.Point(298, 71);
             this.btnOK.Name = "btnOK";
             this.btnOK.Size = new System.Drawing.Size(75, 23);
-            this.btnOK.TabIndex = 21;
+            this.btnOK.TabIndex = 3;
             this.btnOK.Text = "OK";
             this.btnOK.UseVisualStyleBackColor = true;
             this.btnOK.Click += new System.EventHandler(this.btnOK_Click);
@@ -70,7 +71,7 @@ namespace AliHaFFMPEG
             this.btnCancel.Location = new System.Drawing.Point(217, 71);
             this.btnCancel.Name = "btnCancel";
             this.btnCancel.Size = new System.Drawing.Size(75, 23);
-            this.btnCancel.TabIndex = 22;
+            this.btnCancel.TabIndex = 2;
             this.btnCancel.Text = "Cancel";
             this.btnCancel.UseVisualStyleBackColor = true;
             // 

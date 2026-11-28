@@ -126,6 +126,7 @@ namespace AliHaFFMPEG
             LoadUiSettings();
             cmbSavedPresets_SelectedIndexChanged(sender, e);
             UpdateControlStates();
+            UpdateQueueEmptyState();
             lblProgress.Text = "Ready.";
 
             Icon = LoadAppIcon();
@@ -330,6 +331,11 @@ namespace AliHaFFMPEG
 
         private async Task CheckForUpdatesSilentlyAsync()
         {
+            if (string.Equals(Environment.GetEnvironmentVariable("ALIHA_SKIP_UPDATE_CHECK"), "1", StringComparison.Ordinal))
+            {
+                return;
+            }
+
             try
             {
                 var info = await UpdateChecker
@@ -357,8 +363,18 @@ namespace AliHaFFMPEG
 
         #region Presets
 
-        private static string PresetsDir =>
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AliHaFFMPEG");
+        internal static string PresetsDir
+        {
+            get
+            {
+                var overrideDir = Environment.GetEnvironmentVariable("ALIHA_DATA_DIR");
+                if (!string.IsNullOrWhiteSpace(overrideDir) && Path.IsPathRooted(overrideDir))
+                {
+                    return overrideDir;
+                }
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AliHaFFMPEG");
+            }
+        }
 
         private static string PresetsPath => Path.Combine(PresetsDir, "presets.json");
 
@@ -1023,6 +1039,15 @@ namespace AliHaFFMPEG
             var lvi = new ListViewItem(Path.GetFileName(path)) { Tag = item, ToolTipText = path };
             lvi.SubItems.Add("Pending");
             lstQueue.Items.Add(lvi);
+            UpdateQueueEmptyState();
+        }
+
+        private void UpdateQueueEmptyState()
+        {
+            if (lblQueueEmpty != null && !lblQueueEmpty.IsDisposed)
+            {
+                lblQueueEmpty.Visible = lstQueue.Items.Count == 0;
+            }
         }
 
         private void RefreshQueueRow(QueueItem item)
@@ -1038,8 +1063,8 @@ namespace AliHaFFMPEG
                 Color color;
                 switch (item.Status)
                 {
-                    case QueueStatus.Converting: status = "Converting..."; color = Color.DarkOrange; break;
-                    case QueueStatus.Done: status = "Done"; color = Color.ForestGreen; break;
+                    case QueueStatus.Converting: status = "Converting..."; color = Color.FromArgb(148, 76, 0); break;
+                    case QueueStatus.Done: status = "Done"; color = Color.FromArgb(20, 108, 46); break;
                     case QueueStatus.Failed:
                         status = string.IsNullOrEmpty(item.Error) ? "Failed" : "Failed: " + item.Error;
                         color = Color.Firebrick;
@@ -1074,6 +1099,7 @@ namespace AliHaFFMPEG
 
             _queue.Clear();
             lstQueue.Items.Clear();
+            UpdateQueueEmptyState();
         }
 
         private void btnRemoveSelected_Click(object sender, EventArgs e)
@@ -1091,6 +1117,7 @@ namespace AliHaFFMPEG
                 }
                 lstQueue.Items.Remove(lvi);
             }
+            UpdateQueueEmptyState();
         }
 
         private void UpdateMediaInfo(string path)
@@ -1614,6 +1641,10 @@ namespace AliHaFFMPEG
             _lastProgressUiUpdate = DateTime.MinValue;
             progressBar1.Value = 0;
             _lastRunArgs = displayCommand;
+            if (!txtLog.IsDisposed)
+            {
+                txtLog.Text = "Running ffmpeg...";
+            }
 
             var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             var stdoutDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1825,7 +1856,14 @@ namespace AliHaFFMPEG
 
             string tail;
             lock (_errorTailLock) tail = _errorTail.ToString();
-            txtLog.Text = tail;
+            if (!string.IsNullOrEmpty(tail))
+            {
+                txtLog.Text = tail;
+            }
+            else if (!converting)
+            {
+                txtLog.Text = "No ffmpeg output recorded for the last run.";
+            }
         }
 
         private void UpdateProgressUi()

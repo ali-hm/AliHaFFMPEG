@@ -51,7 +51,6 @@ $root = Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent
 $csproj = Join-Path $root "AliHaFFMPEG/AliHaFFMPEG.csproj"
 $notesScript = Join-Path $root "scripts/Get-ReleaseNotes.ps1"
 
-# --- 0. Mode + version are required in both modes ---
 if ($Mode -eq "")
 {
     throw "Pass -Mode Local (zip built on this machine) or -Mode Remote (zip built by the GitHub workflow)."
@@ -87,15 +86,13 @@ if ($Mode -eq "Local" -and -not $NoPush -and -not (Test-GhAvailable))
           "Install it:  winget install GitHub.cli    then:  gh auth login"
 }
 
-# --- 1. Refuse to release a dirty tree. This runs BEFORE the version bump below,
-#        otherwise the bump itself would make the tree dirty and always fail. ---
+# Check for a dirty tree before bumping <Version> so the bump itself does not trigger it.
 $dirty = @(git -C $root status --porcelain)
 if ($dirty.Count -gt 0)
 {
     throw "Working tree is not clean - commit or stash first:`r`n$($dirty -join "`r`n")"
 }
 
-# --- 2. Bump <Version> in the csproj (the single source of truth) ---
 $text = Get-Content $csproj -Raw
 if ($text -notmatch '<Version>\d+\.\d+\.\d+</Version>')
 {
@@ -118,12 +115,10 @@ else
 $fileVersion = "$($xml.Project.PropertyGroup.Version)"
 if ([string]::IsNullOrWhiteSpace($fileVersion)) { throw "Could not read <Version> from $csproj" }
 
-# --- 3. Tests must pass before anything is committed or tagged ---
 Write-Host "Running tests..." -ForegroundColor Green
 dotnet test (Join-Path $root "AliHaFFMPEG.Core.Tests/AliHaFFMPEG.Core.Tests.csproj") -c Release
 if ($LASTEXITCODE -ne 0) { throw "tests failed - refusing to release" }
 
-# --- 4 + 5. Commit the version bump and create the tag ---
 # Only commit when the bump actually changed the csproj - a re-run for the same
 # version (e.g. after a failed build) has nothing to commit and must not abort.
 if ($bumped -and -not $NoCommit)
@@ -149,14 +144,12 @@ if (-not $NoTag)
 
 $releaseSha = (git -C $root rev-parse HEAD).Trim()
 
-# --- 6. Release notes from git history (same source the workflow uses) ---
 Write-Host "Writing release notes ..." -ForegroundColor Green
 $releaseDir = Join-Path $root "release"
 New-Item -ItemType Directory -Force $releaseDir | Out-Null
 $changelog = & $notesScript -Tag $Tag
 $notesPath = Join-Path $releaseDir "RELEASE_NOTES.md"
 
-# --- 7. Mode-specific work ---
 $zipName = "AliHaFFMPEG-win-x64.zip"
 $zipPath = Join-Path $releaseDir $zipName
 
@@ -229,7 +222,6 @@ else
     Write-Host "  $notesPath (the workflow builds and attaches the zip + checksums)"
 }
 
-# --- 8. Push and create the release ---
 if ($NoPush)
 {
     Write-Host ""

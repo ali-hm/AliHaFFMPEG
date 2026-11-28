@@ -28,6 +28,7 @@ namespace AliHaFFMPEG
             // 
             // lvPresets
             // 
+            lvPresets.AccessibleName = "Built-in presets";
             lvPresets.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colName, colDetails });
             lvPresets.FullRowSelect = true;
             lvPresets.Location = new System.Drawing.Point(12, 12);
@@ -52,9 +53,10 @@ namespace AliHaFFMPEG
             // lblHint
             // 
             lblHint.AutoSize = true;
-            lblHint.ForeColor = System.Drawing.Color.DimGray;
+            lblHint.ForeColor = System.Drawing.Color.FromArgb(85, 85, 85);
             lblHint.Location = new System.Drawing.Point(12, 420);
             lblHint.Name = "lblHint";
+            lblHint.TabIndex = 1;
             lblHint.Text = "Double-click a preset (or select it and press Apply) to load it into the Settings tab.";
             // 
             // btnApply
@@ -62,7 +64,7 @@ namespace AliHaFFMPEG
             btnApply.Location = new System.Drawing.Point(700, 440);
             btnApply.Name = "btnApply";
             btnApply.Size = new System.Drawing.Size(172, 32);
-            btnApply.TabIndex = 1;
+            btnApply.TabIndex = 3;
             btnApply.Text = "Apply";
             btnApply.UseVisualStyleBackColor = true;
             btnApply.Click += btnApply_Click;

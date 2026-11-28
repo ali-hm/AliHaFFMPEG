@@ -377,10 +377,8 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Extracts a BtbN archive and copies the whole "bin" folder (ffmpeg.exe, ffprobe.exe and
-        /// the shared libraries) into <paramref name="installDirectory"/>. Synchronous and testable.
-        /// Only an allowlist of file names is copied, archive entries are checked for zip-slip,
-        /// actual decompressed bytes are capped against zip-bombs, and stale old versioned FFmpeg DLLs are pruned.
+        /// Extracts a BtbN archive into <paramref name="installDirectory"/> with zip-slip, decompressed-byte,
+        /// and filename-allowlist guards, then prunes stale versioned FFmpeg DLLs.
         /// </summary>
         public static string InstallFromArchive(string archivePath, string installDirectory,
             long maxExtractedBytes = 1024L * 1024L * 1024L)
@@ -504,9 +502,8 @@ namespace AliHaFFMPEG.Core
         }
 
         /// <summary>
-        /// Manual zip extraction with zip-slip + actual-byte zip-bomb guards.
-        /// Counts actual decompressed bytes read from the stream (never trusts
-        /// the central-directory Length header). Returns an error message, or null on success.
+        /// Extracts archive entries with zip-slip, entry-count, and streamed decompressed-byte caps
+        /// (never trusting header lengths). Returns an error message, or null on success.
         /// </summary>
         private static string ExtractArchiveSafely(string archivePath, string extractRoot, long maxTotalBytes)
         {
