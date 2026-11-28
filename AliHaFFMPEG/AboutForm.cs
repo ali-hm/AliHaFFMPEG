@@ -116,11 +116,15 @@ namespace AliHaFFMPEG
             _stacking = true;
             try
             {
+                var gap4 = ScalePx(4);
                 var gap6 = ScalePx(6);
                 var gap8 = ScalePx(8);
                 var gap10 = ScalePx(10);
                 var padBottom = ScalePx(16);
 
+                lblVersion.Top = lblTitle.Bottom + gap4;
+                lblAuthor.Top = lblVersion.Bottom + gap4;
+                lblDescription.Top = lblAuthor.Bottom + gap6;
                 var y = lblDescription.Top;
                 lblFfmpeg.Top = y + lblDescription.Height + gap6;
                 y = lblFfmpeg.Top + lblFfmpeg.Height + gap6;

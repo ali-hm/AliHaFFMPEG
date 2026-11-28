@@ -90,9 +90,18 @@ namespace AliHaFFMPEG
                     UpdateMediaInfoAsync(txtFilePath.Text);
                 }
             };
+            tabs.SelectedIndexChanged += (_, _) =>
+            {
+                if (tabs.SelectedTab == tabFiles)
+                {
+                    CenterQueueEmptyLabel();
+                }
+            };
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             ApplyThemeColors();
         }
+
+        private int ScalePx(int px) => (int)Math.Round(px * DeviceDpi / 96.0);
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
@@ -187,6 +196,8 @@ namespace AliHaFFMPEG
             cmbSavedPresets_SelectedIndexChanged(sender, e);
             UpdateControlStates();
             UpdateQueueEmptyState();
+            colStatus.Width = ScalePx(150);
+            lstQueue_SizeChanged(lstQueue, EventArgs.Empty);
             ApplyThemeColors();
             lblProgress.Text = "Ready.";
 
@@ -1285,7 +1296,11 @@ namespace AliHaFFMPEG
         {
             if (lblQueueEmpty != null && lstQueue != null && !lblQueueEmpty.IsDisposed)
             {
-                lblQueueEmpty.Top = lstQueue.Top + Math.Max(4, (lstQueue.Height - lblQueueEmpty.Height) / 2);
+                var inset = ScalePx(8);
+                lblQueueEmpty.Left = inset;
+                lblQueueEmpty.Width = Math.Max(100, lstQueue.ClientSize.Width - (inset * 2));
+                lblQueueEmpty.Top = lstQueue.Top + Math.Max(ScalePx(4), (lstQueue.Height - lblQueueEmpty.Height) / 2);
+                lblQueueEmpty.BringToFront();
             }
         }
 

@@ -152,6 +152,8 @@ namespace AliHaFFMPEG.UiTests
             InvokeButtonAsync(WaitById(saveDialog, "btnOK"));
             var blankNameWarning = WaitForDialog(session, "Save Preset");
             CloseModalButton(blankNameWarning, "OK");
+            WaitForCondition(() => !GetOpenDialogs(session).Any(d => (d.Title ?? string.Empty).Contains("Save Preset")),
+                TimeSpan.FromSeconds(3), "Save Preset validation warning did not close.");
             WaitForCondition(() => GetOpenDialogs(session).Any(d => (d.Title ?? string.Empty).Contains("Preset")),
                 TimeSpan.FromSeconds(3), "PresetNameForm closed on empty name.");
 
@@ -282,6 +284,81 @@ namespace AliHaFFMPEG.UiTests
             InvokeButtonAsync(WaitById(about, "btnClose"));
             WaitUntilNoDialogs(session);
             _output.WriteLine("PASS: AboutForm -> closed with btnClose button");
+        }
+
+        [Fact]
+        public void ClickThrough_LayoutContainment_AcrossTabs_WindowSizes_AndModals()
+        {
+            using var session = AppSession.Launch(_output);
+            var win = session.MainWindow;
+
+            // Wait for startup hardware encoder probe so lblHwHint has settled before layout checks.
+            SelectTab(win, "Settings");
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("checking", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+
+            // Trigger a multi-line warning on Settings to verify wrapped lblWarnings + btnAbout containment.
+            SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+            SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "webm");
+            SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+            SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "mov_text");
+            var lblWarnings = WaitById(win, "lblWarnings");
+            WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
+                TimeSpan.FromSeconds(3), "Multi-line WebM warning did not appear.");
+
+            // Check default, intermediate resized, and maximized window sizes across all 3 tabs.
+            AssertAllTabsLayout(win, "Default");
+
+            var hwnd = win.Properties.NativeWindowHandle.ValueOrDefault;
+            Assert.NotEqual(IntPtr.Zero, hwnd);
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1180, 700, SwpNomove | SwpNozorder | SwpNoactivate);
+            WaitForCondition(() => win.BoundingRectangle.Width >= 1160 && win.BoundingRectangle.Height >= 680,
+                TimeSpan.FromSeconds(3), "Main window did not resize to 1180x700.");
+            Wait.UntilInputIsProcessed();
+            AssertAllTabsLayout(win, "Resized(1180x700)");
+
+            win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
+            WaitForCondition(() => win.BoundingRectangle.Width > 1250 && win.BoundingRectangle.Height > 720,
+                TimeSpan.FromSeconds(3), "Main window did not maximize.");
+            Wait.UntilInputIsProcessed();
+            AssertAllTabsLayout(win, "Maximized");
+
+            win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
+            Wait.UntilInputIsProcessed();
+
+            // Check modal containment and non-overlapping vertical layout on all 3 dialogs.
+            SelectTab(win, "Settings");
+            InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
+            var presetsDialog = WaitForDialog(session, "Presets");
+            AssertControlsContained(presetsDialog, "PresetBrowserForm", "lvPresets", "lblHint", "btnCancel", "btnApply");
+            AssertNoOverlap(WaitById(presetsDialog, "lvPresets"), WaitById(presetsDialog, "lblHint"), "PresetBrowserForm lvPresets vs lblHint");
+            AssertNoOverlap(WaitById(presetsDialog, "lblHint"), WaitById(presetsDialog, "btnCancel"), "PresetBrowserForm lblHint vs btnCancel");
+            AssertNoOverlap(WaitById(presetsDialog, "btnCancel"), WaitById(presetsDialog, "btnApply"), "PresetBrowserForm btnCancel vs btnApply");
+            SendEscapeToDialog(presetsDialog);
+            WaitUntilNoDialogs(session);
+
+            InvokeButtonAsync(WaitById(win, "btnSavePreset"));
+            var nameDialog = WaitForDialog(session, "Preset");
+            AssertControlsContained(nameDialog, "PresetNameForm", "label9", "txtPresetName", "btnCancel", "btnOK");
+            AssertNoOverlap(WaitById(nameDialog, "label9"), WaitById(nameDialog, "txtPresetName"), "PresetNameForm label9 vs txtPresetName");
+            AssertNoOverlap(WaitById(nameDialog, "btnCancel"), WaitById(nameDialog, "btnOK"), "PresetNameForm btnCancel vs btnOK");
+            SendEscapeToDialog(nameDialog);
+            WaitUntilNoDialogs(session);
+
+            InvokeButtonAsync(WaitById(win, "btnAbout"));
+            var aboutDialog = WaitForDialog(session, "AliHa");
+            AssertControlsContained(aboutDialog, "AboutForm",
+                "lblTitle", "lblVersion", "lblAuthor", "lblDescription", "lblFfmpeg", "lblStatus",
+                "lnkReleases", "lnkGithub", "btnCheckUpdate", "btnInstallUpdate",
+                "btnDownloadFfmpeg", "btnOpenDataFolder", "progressBar1", "btnClose");
+            AssertVerticalOrder(aboutDialog, "AboutForm",
+                "lblTitle", "lblVersion", "lblAuthor", "lblDescription", "lblFfmpeg", "lblStatus",
+                "lnkReleases", "lnkGithub", "btnCheckUpdate", "btnDownloadFfmpeg", "progressBar1", "btnClose");
+            AssertNoOverlap(WaitById(aboutDialog, "btnCheckUpdate"), WaitById(aboutDialog, "btnInstallUpdate"), "AboutForm update buttons");
+            AssertNoOverlap(WaitById(aboutDialog, "btnDownloadFfmpeg"), WaitById(aboutDialog, "btnOpenDataFolder"), "AboutForm tools buttons");
+            SendEscapeToDialog(aboutDialog);
+            WaitUntilNoDialogs(session);
+            _output.WriteLine("PASS: Layout containment and non-overlap verified at Default, 1180x700, Maximized, and all 3 modals");
         }
 
         [Fact]
@@ -724,6 +801,87 @@ namespace AliHaFFMPEG.UiTests
         private const uint CbGetLbTextLen = 0x0149;
         private const uint CbSetCurSel = 0x014E;
         private const int CbnSelChange = 1;
+        private const uint SwpNomove = 0x0002;
+        private const uint SwpNozorder = 0x0004;
+        private const uint SwpNoactivate = 0x0010;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+        private void AssertAllTabsLayout(Window win, string sizeLabel)
+        {
+            var tabs = WaitById(win, "tabs");
+
+            SelectTab(win, "Files");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} Files & Queue",
+                "label9", "txtFilePath", "btnSelectFile",
+                "label12", "txtDestFolder", "btnSelectDestFolder",
+                "labelQueue", "btnAddFiles", "lstQueue", "lblMediaInfo",
+                "btnClearQueue", "btnRemoveSelected", "btnRetryFailed",
+                "chkShutdown", "chkNotify", "btnConvert",
+                "progressBar1", "lblProgress", "btnOpenOutput");
+            AssertNoOverlap(WaitById(win, "txtFilePath"), WaitById(win, "btnSelectFile"), $"{sizeLabel} txtFilePath vs btnSelectFile");
+            AssertNoOverlap(WaitById(win, "txtDestFolder"), WaitById(win, "btnSelectDestFolder"), $"{sizeLabel} txtDestFolder vs btnSelectDestFolder");
+            AssertNoOverlap(WaitById(win, "labelQueue"), WaitById(win, "btnAddFiles"), $"{sizeLabel} labelQueue vs btnAddFiles");
+            AssertNoOverlap(WaitById(win, "chkNotify"), WaitById(win, "btnConvert"), $"{sizeLabel} chkNotify vs btnConvert");
+            AssertNoOverlap(WaitById(win, "lblProgress"), WaitById(win, "btnOpenOutput"), $"{sizeLabel} lblProgress vs btnOpenOutput");
+            AssertVerticalOrder(win, $"{sizeLabel} Files & Queue rows", "txtFilePath", "txtDestFolder", "btnAddFiles", "lstQueue", "lblMediaInfo", "btnConvert", "progressBar1", "btnOpenOutput");
+
+            SelectTab(win, "Settings");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} Settings",
+                "cmbQuickPreset", "btnBrowsePresets", "cmbSavedPresets", "btnDeletePreset", "btnSavePreset",
+                "cmbVideoCodec", "cmbQualityMode", "cmbOutputFormat", "txtVideoBitrate",
+                "txtTrimStart", "txtExtraArgs", "txtTargetSizeMB",
+                "lblPresetInfo", "lblHwHint", "lblCodecInfo", "lblWarnings", "btnAbout");
+            AssertVerticalOrder(win, $"{sizeLabel} Settings info stack", "cmbQualityMode", "lblPresetInfo", "lblHwHint", "lblCodecInfo", "lblWarnings");
+            AssertNoOverlap(WaitById(win, "lblWarnings"), WaitById(win, "btnAbout"), $"{sizeLabel} lblWarnings vs btnAbout");
+
+            SelectTab(win, "Command");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} Command & Log",
+                "btnCopyCommand", "btnOpenLastLog", "txtCommandLine", "txtLog");
+            AssertVerticalOrder(win, $"{sizeLabel} Command & Log stack", "btnCopyCommand", "txtCommandLine", "txtLog");
+        }
+
+        private static void AssertControlsContained(AutomationElement container, string scope, params string[] ids)
+        {
+            var bounds = container.BoundingRectangle;
+            Assert.True(bounds.Width > 0 && bounds.Height > 0, $"{scope} container has empty bounds: {bounds}");
+
+            foreach (var id in ids)
+            {
+                var ctrl = WaitById(container, id);
+                if (ctrl.Properties.IsOffscreen.TryGetValue(out var offscreen))
+                {
+                    Assert.False(offscreen, $"{scope}.{id} is offscreen.");
+                }
+                var r = ctrl.BoundingRectangle;
+                Assert.True(r.Width > 0 && r.Height > 0, $"{scope}.{id} has non-positive size {r}.");
+                Assert.True(
+                    r.Left >= bounds.Left && r.Top >= bounds.Top && r.Right <= bounds.Right && r.Bottom <= bounds.Bottom,
+                    $"{scope}.{id} ({r}) escapes container bounds ({bounds}).");
+            }
+        }
+
+        private static void AssertNoOverlap(AutomationElement a, AutomationElement b, string context)
+        {
+            var ra = a.BoundingRectangle;
+            var rb = b.BoundingRectangle;
+            Assert.False(ra.IntersectsWith(rb), $"{context} overlap: {ra} vs {rb}");
+        }
+
+        private static void AssertVerticalOrder(AutomationElement root, string context, params string[] orderedIds)
+        {
+            for (var i = 0; i < orderedIds.Length - 1; i++)
+            {
+                var upper = WaitById(root, orderedIds[i]).BoundingRectangle;
+                var lower = WaitById(root, orderedIds[i + 1]).BoundingRectangle;
+                Assert.True(upper.Bottom <= lower.Top,
+                    $"{context}: {orderedIds[i]} bottom ({upper.Bottom}) overlaps {orderedIds[i + 1]} top ({lower.Top}).");
+            }
+        }
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

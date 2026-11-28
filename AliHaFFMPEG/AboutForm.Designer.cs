@@ -95,7 +95,7 @@
             lnkReleases.ActiveLinkColor = System.Drawing.Color.FromArgb(0, 63, 115);
             lnkReleases.AutoSize = true;
             lnkReleases.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
-            lnkReleases.Location = new System.Drawing.Point(22, 214);
+            lnkReleases.Location = new System.Drawing.Point(22, 206);
             lnkReleases.MaximumSize = new System.Drawing.Size(520, 0);
             lnkReleases.Name = "lnkReleases";
             lnkReleases.TabIndex = 6;
@@ -110,7 +110,7 @@
             lnkGithub.ActiveLinkColor = System.Drawing.Color.FromArgb(0, 63, 115);
             lnkGithub.AutoSize = true;
             lnkGithub.LinkColor = System.Drawing.Color.FromArgb(0, 90, 158);
-            lnkGithub.Location = new System.Drawing.Point(22, 236);
+            lnkGithub.Location = new System.Drawing.Point(22, 228);
             lnkGithub.MaximumSize = new System.Drawing.Size(520, 0);
             lnkGithub.Name = "lnkGithub";
             lnkGithub.TabIndex = 7;
@@ -121,7 +121,7 @@
             // 
             // btnCheckUpdate
             // 
-            btnCheckUpdate.Location = new System.Drawing.Point(22, 242);
+            btnCheckUpdate.Location = new System.Drawing.Point(22, 256);
             btnCheckUpdate.Name = "btnCheckUpdate";
             btnCheckUpdate.Size = new System.Drawing.Size(170, 30);
             btnCheckUpdate.TabIndex = 8;
@@ -132,7 +132,7 @@
             // btnInstallUpdate
             // 
             btnInstallUpdate.Enabled = false;
-            btnInstallUpdate.Location = new System.Drawing.Point(202, 242);
+            btnInstallUpdate.Location = new System.Drawing.Point(202, 256);
             btnInstallUpdate.Name = "btnInstallUpdate";
             btnInstallUpdate.Size = new System.Drawing.Size(190, 30);
             btnInstallUpdate.TabIndex = 9;
@@ -142,7 +142,7 @@
             // 
             // btnDownloadFfmpeg
             // 
-            btnDownloadFfmpeg.Location = new System.Drawing.Point(22, 280);
+            btnDownloadFfmpeg.Location = new System.Drawing.Point(22, 294);
             btnDownloadFfmpeg.Name = "btnDownloadFfmpeg";
             btnDownloadFfmpeg.Size = new System.Drawing.Size(170, 30);
             btnDownloadFfmpeg.TabIndex = 10;
@@ -152,7 +152,7 @@
             // 
             // btnOpenDataFolder
             // 
-            btnOpenDataFolder.Location = new System.Drawing.Point(202, 280);
+            btnOpenDataFolder.Location = new System.Drawing.Point(202, 294);
             btnOpenDataFolder.Name = "btnOpenDataFolder";
             btnOpenDataFolder.Size = new System.Drawing.Size(190, 30);
             btnOpenDataFolder.TabIndex = 11;
@@ -163,14 +163,14 @@
             // progressBar1
             // 
             progressBar1.AccessibleName = "Download progress";
-            progressBar1.Location = new System.Drawing.Point(22, 324);
+            progressBar1.Location = new System.Drawing.Point(22, 334);
             progressBar1.Name = "progressBar1";
             progressBar1.Size = new System.Drawing.Size(520, 12);
             progressBar1.TabIndex = 12;
             // 
             // btnClose
             // 
-            btnClose.Location = new System.Drawing.Point(432, 348);
+            btnClose.Location = new System.Drawing.Point(432, 356);
             btnClose.Name = "btnClose";
             btnClose.Size = new System.Drawing.Size(110, 30);
             btnClose.TabIndex = 13;
@@ -184,7 +184,7 @@
             AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             CancelButton = btnClose;
-            ClientSize = new System.Drawing.Size(564, 392);
+            ClientSize = new System.Drawing.Size(564, 402);
             Controls.Add(lblTitle);
             Controls.Add(lblVersion);
             Controls.Add(lblAuthor);

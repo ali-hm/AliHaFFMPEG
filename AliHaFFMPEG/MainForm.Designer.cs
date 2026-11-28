@@ -112,210 +112,263 @@ namespace AliHaFFMPEG
             btnAbout = new System.Windows.Forms.Button();
             lblCodecInfo = new System.Windows.Forms.Label();
             lblWarnings = new System.Windows.Forms.Label();
+            tlpFiles = new System.Windows.Forms.TableLayoutPanel();
+            tlpFilePaths = new System.Windows.Forms.TableLayoutPanel();
+            tlpQueueHeader = new System.Windows.Forms.TableLayoutPanel();
+            pnlQueueHost = new System.Windows.Forms.Panel();
+            tlpQueueActions = new System.Windows.Forms.TableLayoutPanel();
+            tlpProgress = new System.Windows.Forms.TableLayoutPanel();
+            tlpSettings = new System.Windows.Forms.TableLayoutPanel();
+            tlpPresetsBar = new System.Windows.Forms.TableLayoutPanel();
+            tlpSettingsGrid = new System.Windows.Forms.TableLayoutPanel();
+            tlpProfileLevel = new System.Windows.Forms.TableLayoutPanel();
+            tlpSettingsFooter = new System.Windows.Forms.TableLayoutPanel();
+            tlpCommand = new System.Windows.Forms.TableLayoutPanel();
+            flpCommandActions = new System.Windows.Forms.FlowLayoutPanel();
             tabs.SuspendLayout();
+            tabFiles.SuspendLayout();
+            tabSettings.SuspendLayout();
+            tabCommand.SuspendLayout();
+            tlpFiles.SuspendLayout();
+            tlpFilePaths.SuspendLayout();
+            tlpQueueHeader.SuspendLayout();
+            pnlQueueHost.SuspendLayout();
+            tlpQueueActions.SuspendLayout();
+            tlpProgress.SuspendLayout();
+            tlpSettings.SuspendLayout();
+            tlpPresetsBar.SuspendLayout();
+            tlpSettingsGrid.SuspendLayout();
+            tlpProfileLevel.SuspendLayout();
+            tlpSettingsFooter.SuspendLayout();
+            tlpCommand.SuspendLayout();
+            flpCommandActions.SuspendLayout();
             SuspendLayout();
             // 
             // label1
             // 
+            label1.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label1.AutoSize = true;
-            label1.Location = new System.Drawing.Point(16, 96);
+            label1.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label1.Name = "label1";
             label1.TabIndex = 9;
             label1.Text = "CRF / Quality";
             // 
             // label2
             // 
+            label2.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label2.AutoSize = true;
-            label2.Location = new System.Drawing.Point(16, 64);
+            label2.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label2.Name = "label2";
             label2.TabIndex = 7;
             label2.Text = "Video Codec";
             // 
             // label3
             // 
+            label3.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label3.AutoSize = true;
-            label3.Location = new System.Drawing.Point(330, 160);
+            label3.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label3.Name = "label3";
             label3.TabIndex = 27;
             label3.Text = "Audio Codec";
             // 
             // label4
             // 
+            label4.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label4.AutoSize = true;
-            label4.Location = new System.Drawing.Point(16, 224);
+            label4.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label4.Name = "label4";
             label4.TabIndex = 17;
             label4.Text = "Profile";
             // 
             // label5
             // 
+            label5.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label5.AutoSize = true;
-            label5.Location = new System.Drawing.Point(16, 128);
+            label5.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label5.Name = "label5";
             label5.TabIndex = 11;
             label5.Text = "Encoder Preset";
             // 
             // label6
             // 
+            label6.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label6.AutoSize = true;
-            label6.Location = new System.Drawing.Point(16, 160);
+            label6.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label6.Name = "label6";
             label6.TabIndex = 13;
             label6.Text = "Tune";
             // 
             // label7
             // 
+            label7.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label7.AutoSize = true;
-            label7.Location = new System.Drawing.Point(16, 192);
+            label7.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label7.Name = "label7";
             label7.TabIndex = 15;
             label7.Text = "Pixel Format";
             // 
             // label8
             // 
+            label8.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label8.AutoSize = true;
-            label8.Location = new System.Drawing.Point(330, 64);
+            label8.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label8.Name = "label8";
             label8.TabIndex = 21;
             label8.Text = "Output Format";
             // 
             // label9
             // 
+            label9.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label9.AutoSize = true;
-            label9.Location = new System.Drawing.Point(16, 26);
+            label9.Margin = new System.Windows.Forms.Padding(0, 6, 10, 6);
             label9.Name = "label9";
             label9.TabIndex = 0;
             label9.Text = "Select a File";
             // 
             // label10
             // 
+            label10.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label10.AutoSize = true;
-            label10.Location = new System.Drawing.Point(226, 223);
+            label10.Margin = new System.Windows.Forms.Padding(0, 4, 6, 0);
             label10.Name = "label10";
             label10.TabIndex = 19;
             label10.Text = "Level";
             // 
             // label11
             // 
+            label11.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label11.AutoSize = true;
-            label11.Location = new System.Drawing.Point(546, 26);
+            label11.Margin = new System.Windows.Forms.Padding(0, 5, 8, 0);
             label11.Name = "label11";
             label11.TabIndex = 3;
             label11.Text = "Saved";
             // 
             // label12
             // 
+            label12.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label12.AutoSize = true;
-            label12.Location = new System.Drawing.Point(16, 56);
+            label12.Margin = new System.Windows.Forms.Padding(0, 6, 10, 6);
             label12.Name = "label12";
             label12.TabIndex = 3;
             label12.Text = "Dest Folder";
             // 
             // label13
             // 
+            label13.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label13.AutoSize = true;
-            label13.Location = new System.Drawing.Point(16, 26);
+            label13.Margin = new System.Windows.Forms.Padding(0, 5, 8, 0);
             label13.Name = "label13";
             label13.TabIndex = 0;
             label13.Text = "Quick Preset";
             // 
             // label14
             // 
+            label14.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label14.AutoSize = true;
-            label14.Location = new System.Drawing.Point(330, 96);
+            label14.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label14.Name = "label14";
             label14.TabIndex = 23;
             label14.Text = "Scale";
             // 
             // label15
             // 
+            label15.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label15.AutoSize = true;
-            label15.Location = new System.Drawing.Point(330, 128);
+            label15.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label15.Name = "label15";
             label15.TabIndex = 25;
             label15.Text = "Frame Rate";
             // 
             // label16
             // 
+            label16.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label16.AutoSize = true;
-            label16.Location = new System.Drawing.Point(330, 192);
+            label16.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label16.Name = "label16";
             label16.TabIndex = 29;
             label16.Text = "Audio Bitrate";
             // 
             // label17
             // 
+            label17.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label17.AutoSize = true;
-            label17.Location = new System.Drawing.Point(330, 224);
+            label17.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label17.Name = "label17";
             label17.TabIndex = 31;
             label17.Text = "Subtitles";
             // 
             // label18
             // 
+            label18.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label18.AutoSize = true;
-            label18.Location = new System.Drawing.Point(630, 64);
+            label18.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label18.Name = "label18";
             label18.TabIndex = 33;
             label18.Text = "Trim Start";
             // 
             // label19
             // 
+            label19.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label19.AutoSize = true;
-            label19.Location = new System.Drawing.Point(630, 96);
+            label19.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label19.Name = "label19";
             label19.TabIndex = 35;
             label19.Text = "Trim End";
             // 
             // label20
             // 
+            label20.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label20.AutoSize = true;
-            label20.Location = new System.Drawing.Point(630, 128);
+            label20.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label20.Name = "label20";
             label20.TabIndex = 37;
             label20.Text = "Output Name";
             // 
             // label21
             // 
+            label21.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label21.AutoSize = true;
-            label21.Location = new System.Drawing.Point(630, 160);
+            label21.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label21.Name = "label21";
             label21.TabIndex = 39;
             label21.Text = "Extra Args";
             // 
             // label22
             // 
+            label22.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label22.AutoSize = true;
-            label22.Location = new System.Drawing.Point(16, 194);
+            label22.Margin = new System.Windows.Forms.Padding(0, 0, 0, 4);
             label22.Name = "label22";
             label22.TabIndex = 4;
             label22.Text = "Live Log (each job is also saved to %APPDATA%\\AliHaFFMPEG\\logs)";
             // 
             // label23
             // 
+            label23.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label23.AutoSize = true;
-            label23.Location = new System.Drawing.Point(16, 58);
+            label23.Margin = new System.Windows.Forms.Padding(0, 2, 0, 4);
             label23.Name = "label23";
             label23.TabIndex = 2;
             label23.Text = "Command (what will actually run)";
             // 
             // labelQueue
             // 
+            labelQueue.Anchor = System.Windows.Forms.AnchorStyles.Left;
             labelQueue.AutoSize = true;
-            labelQueue.Location = new System.Drawing.Point(16, 86);
+            labelQueue.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             labelQueue.Name = "labelQueue";
-            labelQueue.TabIndex = 7;
+            labelQueue.TabIndex = 6;
             labelQueue.Text = "Queue (drop media files here, or use Add Files)";
             // 
             // lblQueueEmpty
             // 
             lblQueueEmpty.AllowDrop = true;
-            lblQueueEmpty.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblQueueEmpty.Anchor = System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lblQueueEmpty.BackColor = System.Drawing.SystemColors.Window;
             lblQueueEmpty.ForeColor = System.Drawing.Color.FromArgb(85, 85, 85);
-            lblQueueEmpty.Location = new System.Drawing.Point(24, 146);
+            lblQueueEmpty.Location = new System.Drawing.Point(8, 92);
             lblQueueEmpty.Name = "lblQueueEmpty";
-            lblQueueEmpty.Size = new System.Drawing.Size(916, 40);
+            lblQueueEmpty.Size = new System.Drawing.Size(908, 40);
             lblQueueEmpty.TabIndex = 9;
             lblQueueEmpty.TabStop = false;
             lblQueueEmpty.Text = "Queue is empty. Drop media files or folders here, or click Add Files.";
@@ -323,53 +376,56 @@ namespace AliHaFFMPEG
             // 
             // lblProgress
             // 
-            lblProgress.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
             lblProgress.AutoSize = true;
-            lblProgress.Location = new System.Drawing.Point(16, 402);
-            lblProgress.MaximumSize = new System.Drawing.Size(780, 0);
+            lblProgress.Dock = System.Windows.Forms.DockStyle.Fill;
+            lblProgress.Margin = new System.Windows.Forms.Padding(0, 2, 12, 0);
             lblProgress.Name = "lblProgress";
             lblProgress.TabIndex = 18;
             lblProgress.Text = "";
+            lblProgress.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
             // lblMediaInfo
             // 
             lblMediaInfo.AccessibleDescription = "Selected media info";
-            lblMediaInfo.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblMediaInfo.AutoSize = true;
             lblMediaInfo.BorderStyle = System.Windows.Forms.BorderStyle.Fixed3D;
-            lblMediaInfo.Location = new System.Drawing.Point(16, 310);
+            lblMediaInfo.Dock = System.Windows.Forms.DockStyle.Fill;
+            lblMediaInfo.Margin = new System.Windows.Forms.Padding(0, 0, 0, 8);
+            lblMediaInfo.MinimumSize = new System.Drawing.Size(0, 36);
             lblMediaInfo.Name = "lblMediaInfo";
-            lblMediaInfo.Size = new System.Drawing.Size(932, 32);
+            lblMediaInfo.Padding = new System.Windows.Forms.Padding(6, 4, 6, 4);
             lblMediaInfo.TabIndex = 10;
             lblMediaInfo.Text = "Media info appears here when a file is selected.";
+            lblMediaInfo.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             // 
-            // lblHwHint (variable length: encoder/container counts)
+            // lblHwHint
             // 
-            lblHwHint.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblHwHint.AutoSize = true;
+            lblHwHint.Dock = System.Windows.Forms.DockStyle.Top;
             lblHwHint.ForeColor = System.Drawing.Color.FromArgb(85, 85, 85);
-            lblHwHint.Location = new System.Drawing.Point(16, 332);
+            lblHwHint.Margin = new System.Windows.Forms.Padding(0, 0, 0, 6);
             lblHwHint.Name = "lblHwHint";
-            lblHwHint.Size = new System.Drawing.Size(924, 42);
             lblHwHint.TabIndex = 48;
             lblHwHint.Text = "";
             // 
-            // lblCodecInfo (variable length: encoder descriptions)
+            // lblCodecInfo
             // 
-            lblCodecInfo.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblCodecInfo.AutoSize = true;
+            lblCodecInfo.Dock = System.Windows.Forms.DockStyle.Top;
             lblCodecInfo.ForeColor = System.Drawing.Color.FromArgb(51, 51, 51);
-            lblCodecInfo.Location = new System.Drawing.Point(16, 374);
+            lblCodecInfo.Margin = new System.Windows.Forms.Padding(0, 0, 0, 6);
             lblCodecInfo.Name = "lblCodecInfo";
-            lblCodecInfo.Size = new System.Drawing.Size(924, 42);
             lblCodecInfo.TabIndex = 49;
             lblCodecInfo.Text = "";
             // 
-            // lblWarnings (variable length: compatibility warnings; sits beside About button)
+            // lblWarnings
             // 
-            lblWarnings.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblWarnings.AutoSize = true;
+            lblWarnings.Dock = System.Windows.Forms.DockStyle.Top;
             lblWarnings.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             lblWarnings.ForeColor = System.Drawing.Color.Firebrick;
-            lblWarnings.Location = new System.Drawing.Point(16, 416);
+            lblWarnings.Margin = new System.Windows.Forms.Padding(0, 2, 16, 0);
             lblWarnings.Name = "lblWarnings";
-            lblWarnings.Size = new System.Drawing.Size(770, 56);
             lblWarnings.TabIndex = 50;
             lblWarnings.Text = "";
             lblWarnings.Visible = false;
@@ -377,7 +433,7 @@ namespace AliHaFFMPEG
             // btnAbout
             // 
             btnAbout.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-            btnAbout.Location = new System.Drawing.Point(800, 442);
+            btnAbout.Margin = new System.Windows.Forms.Padding(0);
             btnAbout.Name = "btnAbout";
             btnAbout.Size = new System.Drawing.Size(118, 30);
             btnAbout.TabIndex = 51;
@@ -386,24 +442,27 @@ namespace AliHaFFMPEG
             // 
             // label24
             // 
+            label24.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label24.AutoSize = true;
-            label24.Location = new System.Drawing.Point(16, 256);
+            label24.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label24.Name = "label24";
             label24.TabIndex = 41;
             label24.Text = "Quality Mode";
             // 
             // label25
             // 
+            label25.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label25.AutoSize = true;
-            label25.Location = new System.Drawing.Point(330, 256);
+            label25.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label25.Name = "label25";
             label25.TabIndex = 43;
             label25.Text = "Video Bitrate";
             // 
             // label26
             // 
+            label26.Anchor = System.Windows.Forms.AnchorStyles.Left;
             label26.AutoSize = true;
-            label26.Location = new System.Drawing.Point(630, 256);
+            label26.Margin = new System.Windows.Forms.Padding(0, 6, 8, 4);
             label26.Name = "label26";
             label26.TabIndex = 45;
             label26.Text = "Target Size (MB)";
@@ -411,48 +470,48 @@ namespace AliHaFFMPEG
             // cmbQualityMode
             // 
             cmbQualityMode.AccessibleName = "Quality mode";
+            cmbQualityMode.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbQualityMode.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbQualityMode.FormattingEnabled = true;
             cmbQualityMode.Items.AddRange(new object[] { "CRF (quality)", "Video Bitrate", "Target Size (MB)" });
-            cmbQualityMode.Location = new System.Drawing.Point(120, 252);
+            cmbQualityMode.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbQualityMode.Name = "cmbQualityMode";
-            cmbQualityMode.Size = new System.Drawing.Size(200, 23);
             cmbQualityMode.TabIndex = 42;
             // 
             // txtVideoBitrate
             // 
             txtVideoBitrate.AccessibleName = "Video bitrate";
-            txtVideoBitrate.Location = new System.Drawing.Point(434, 252);
+            txtVideoBitrate.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtVideoBitrate.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             txtVideoBitrate.Name = "txtVideoBitrate";
             txtVideoBitrate.PlaceholderText = "e.g. 3000k";
-            txtVideoBitrate.Size = new System.Drawing.Size(90, 23);
             txtVideoBitrate.TabIndex = 44;
             // 
             // txtTargetSizeMB
             // 
             txtTargetSizeMB.AccessibleName = "Target file size in megabytes";
-            txtTargetSizeMB.Location = new System.Drawing.Point(740, 252);
+            txtTargetSizeMB.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtTargetSizeMB.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             txtTargetSizeMB.Name = "txtTargetSizeMB";
             txtTargetSizeMB.PlaceholderText = "e.g. 25";
-            txtTargetSizeMB.Size = new System.Drawing.Size(100, 23);
             txtTargetSizeMB.TabIndex = 46;
             // 
             // btnRetryFailed
             // 
-            btnRetryFailed.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            btnRetryFailed.Location = new System.Drawing.Point(258, 350);
+            btnRetryFailed.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnRetryFailed.Margin = new System.Windows.Forms.Padding(0, 2, 12, 2);
             btnRetryFailed.Name = "btnRetryFailed";
-            btnRetryFailed.Size = new System.Drawing.Size(110, 27);
+            btnRetryFailed.Size = new System.Drawing.Size(110, 28);
             btnRetryFailed.TabIndex = 13;
             btnRetryFailed.Text = "Re&try Failed";
             btnRetryFailed.UseVisualStyleBackColor = true;
             // 
             // btnOpenOutput
             // 
-            btnOpenOutput.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            btnOpenOutput.Location = new System.Drawing.Point(16, 425);
+            btnOpenOutput.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnOpenOutput.Margin = new System.Windows.Forms.Padding(0);
             btnOpenOutput.Name = "btnOpenOutput";
-            btnOpenOutput.Size = new System.Drawing.Size(170, 27);
+            btnOpenOutput.Size = new System.Drawing.Size(174, 28);
             btnOpenOutput.TabIndex = 19;
             btnOpenOutput.Text = "&Open Output Folder";
             btnOpenOutput.UseVisualStyleBackColor = true;
@@ -461,250 +520,246 @@ namespace AliHaFFMPEG
             // 
             cmbCrf.AccessibleName = "CRF quality";
             cmbCrf.DisplayMember = "Title";
+            cmbCrf.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbCrf.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbCrf.FormattingEnabled = true;
-            cmbCrf.Location = new System.Drawing.Point(120, 92);
+            cmbCrf.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbCrf.Name = "cmbCrf";
-            cmbCrf.Size = new System.Drawing.Size(170, 23);
             cmbCrf.TabIndex = 10;
             // 
             // cmbVideoCodec
             // 
             cmbVideoCodec.AccessibleName = "Video codec";
+            cmbVideoCodec.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbVideoCodec.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbVideoCodec.FormattingEnabled = true;
             cmbVideoCodec.Items.AddRange(new object[] { "", "libx264", "libx265", "copy" });
-            cmbVideoCodec.Location = new System.Drawing.Point(120, 60);
+            cmbVideoCodec.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbVideoCodec.Name = "cmbVideoCodec";
-            cmbVideoCodec.Size = new System.Drawing.Size(170, 23);
             cmbVideoCodec.TabIndex = 8;
             // 
             // cmbAudioCodec
             // 
             cmbAudioCodec.AccessibleName = "Audio codec";
+            cmbAudioCodec.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbAudioCodec.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbAudioCodec.FormattingEnabled = true;
             cmbAudioCodec.Items.AddRange(new object[] { "", "aac", "ac3", "mp3", "copy" });
-            cmbAudioCodec.Location = new System.Drawing.Point(434, 156);
+            cmbAudioCodec.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbAudioCodec.Name = "cmbAudioCodec";
-            cmbAudioCodec.Size = new System.Drawing.Size(170, 23);
             cmbAudioCodec.TabIndex = 28;
             // 
             // cmbProfile
             // 
             cmbProfile.AccessibleName = "H.264 profile";
+            cmbProfile.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbProfile.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbProfile.FormattingEnabled = true;
             cmbProfile.Items.AddRange(new object[] { "", "baseline", "main", "high" });
-            cmbProfile.Location = new System.Drawing.Point(120, 220);
+            cmbProfile.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
             cmbProfile.Name = "cmbProfile";
-            cmbProfile.Size = new System.Drawing.Size(100, 23);
             cmbProfile.TabIndex = 18;
             // 
             // cmbPreset
             // 
             cmbPreset.AccessibleName = "Encoder preset";
+            cmbPreset.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbPreset.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbPreset.FormattingEnabled = true;
             cmbPreset.Items.AddRange(new object[] { "", "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo" });
-            cmbPreset.Location = new System.Drawing.Point(120, 124);
+            cmbPreset.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbPreset.Name = "cmbPreset";
-            cmbPreset.Size = new System.Drawing.Size(170, 23);
             cmbPreset.TabIndex = 12;
             // 
             // cmbTune
             // 
             cmbTune.AccessibleName = "Encoder tune";
+            cmbTune.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbTune.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbTune.FormattingEnabled = true;
             cmbTune.Items.AddRange(new object[] { "", "film", "animation", "grain", "stillimage", "fastdecode", "zerolatency" });
-            cmbTune.Location = new System.Drawing.Point(120, 156);
+            cmbTune.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbTune.Name = "cmbTune";
-            cmbTune.Size = new System.Drawing.Size(170, 23);
             cmbTune.TabIndex = 14;
             // 
             // cmbPixFormat
             // 
             cmbPixFormat.AccessibleName = "Pixel format";
+            cmbPixFormat.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbPixFormat.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbPixFormat.FormattingEnabled = true;
             cmbPixFormat.Items.AddRange(new object[] { "", "yuv420p", "yuv420p10le" });
-            cmbPixFormat.Location = new System.Drawing.Point(120, 188);
+            cmbPixFormat.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbPixFormat.Name = "cmbPixFormat";
-            cmbPixFormat.Size = new System.Drawing.Size(170, 23);
             cmbPixFormat.TabIndex = 16;
             // 
             // cmbOutputFormat
             // 
             cmbOutputFormat.AccessibleName = "Output format";
+            cmbOutputFormat.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbOutputFormat.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbOutputFormat.FormattingEnabled = true;
             cmbOutputFormat.Items.AddRange(new object[] { "mkv", "mp4", "mp3", "m4a", "wav", "gif" });
-            cmbOutputFormat.Location = new System.Drawing.Point(434, 60);
+            cmbOutputFormat.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbOutputFormat.Name = "cmbOutputFormat";
-            cmbOutputFormat.Size = new System.Drawing.Size(170, 23);
             cmbOutputFormat.TabIndex = 22;
             // 
             // cmbLevel
             // 
             cmbLevel.AccessibleName = "H.264 level";
+            cmbLevel.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbLevel.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbLevel.FormattingEnabled = true;
             cmbLevel.Items.AddRange(new object[] { "", "3", "4.1", "5" });
-            cmbLevel.Location = new System.Drawing.Point(264, 220);
+            cmbLevel.Margin = new System.Windows.Forms.Padding(0);
             cmbLevel.Name = "cmbLevel";
-            cmbLevel.Size = new System.Drawing.Size(60, 23);
             cmbLevel.TabIndex = 20;
             // 
             // cmbSavedPresets
             // 
             cmbSavedPresets.AccessibleName = "Saved presets";
+            cmbSavedPresets.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbSavedPresets.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbSavedPresets.FormattingEnabled = true;
-            cmbSavedPresets.Location = new System.Drawing.Point(592, 22);
+            cmbSavedPresets.Margin = new System.Windows.Forms.Padding(0, 2, 6, 0);
             cmbSavedPresets.Name = "cmbSavedPresets";
-            cmbSavedPresets.Size = new System.Drawing.Size(190, 23);
             cmbSavedPresets.TabIndex = 4;
             // 
             // cmbQuickPreset
             // 
             cmbQuickPreset.AccessibleName = "Quick preset";
+            cmbQuickPreset.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbQuickPreset.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbQuickPreset.FormattingEnabled = true;
-            cmbQuickPreset.Location = new System.Drawing.Point(120, 22);
+            cmbQuickPreset.Margin = new System.Windows.Forms.Padding(0, 2, 6, 0);
             cmbQuickPreset.Name = "cmbQuickPreset";
-            cmbQuickPreset.Size = new System.Drawing.Size(310, 23);
             cmbQuickPreset.TabIndex = 1;
             // 
             // cmbScale
             // 
             cmbScale.AccessibleName = "Scale height";
+            cmbScale.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbScale.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbScale.FormattingEnabled = true;
             cmbScale.Items.AddRange(new object[] { "", "480", "720", "1080", "1440", "2160" });
-            cmbScale.Location = new System.Drawing.Point(434, 92);
+            cmbScale.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbScale.Name = "cmbScale";
-            cmbScale.Size = new System.Drawing.Size(170, 23);
             cmbScale.TabIndex = 24;
             // 
             // cmbFps
             // 
             cmbFps.AccessibleName = "Frame rate";
+            cmbFps.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbFps.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbFps.FormattingEnabled = true;
             cmbFps.Items.AddRange(new object[] { "", "23.976", "24", "25", "30", "50", "60" });
-            cmbFps.Location = new System.Drawing.Point(434, 124);
+            cmbFps.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbFps.Name = "cmbFps";
-            cmbFps.Size = new System.Drawing.Size(170, 23);
             cmbFps.TabIndex = 26;
             // 
             // cmbAudioBitrate
             // 
             cmbAudioBitrate.AccessibleName = "Audio bitrate";
+            cmbAudioBitrate.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbAudioBitrate.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbAudioBitrate.FormattingEnabled = true;
             cmbAudioBitrate.Items.AddRange(new object[] { "", "64k", "96k", "128k", "160k", "192k", "256k", "320k" });
-            cmbAudioBitrate.Location = new System.Drawing.Point(434, 188);
+            cmbAudioBitrate.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbAudioBitrate.Name = "cmbAudioBitrate";
-            cmbAudioBitrate.Size = new System.Drawing.Size(170, 23);
             cmbAudioBitrate.TabIndex = 30;
             // 
             // cmbSubs
             // 
             cmbSubs.AccessibleName = "Subtitles";
+            cmbSubs.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbSubs.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbSubs.FormattingEnabled = true;
             cmbSubs.Items.AddRange(new object[] { "", "copy", "mov_text", "drop" });
-            cmbSubs.Location = new System.Drawing.Point(434, 220);
+            cmbSubs.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
             cmbSubs.Name = "cmbSubs";
-            cmbSubs.Size = new System.Drawing.Size(170, 23);
             cmbSubs.TabIndex = 32;
             // 
             // cmbOutputName
             // 
             cmbOutputName.AccessibleName = "Output naming mode";
+            cmbOutputName.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbOutputName.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbOutputName.FormattingEnabled = true;
             cmbOutputName.Items.AddRange(new object[] { "Append _conv suffix", "Keep name only (overwrite)" });
-            cmbOutputName.Location = new System.Drawing.Point(740, 124);
+            cmbOutputName.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             cmbOutputName.Name = "cmbOutputName";
-            cmbOutputName.Size = new System.Drawing.Size(180, 23);
             cmbOutputName.TabIndex = 38;
             // 
             // txtFilePath
             // 
             txtFilePath.AccessibleName = "Input file path";
-            txtFilePath.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            txtFilePath.Location = new System.Drawing.Point(120, 22);
+            txtFilePath.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtFilePath.Margin = new System.Windows.Forms.Padding(0, 3, 6, 3);
             txtFilePath.Name = "txtFilePath";
-            txtFilePath.Size = new System.Drawing.Size(270, 23);
             txtFilePath.TabIndex = 1;
             // 
             // txtDestFolder
             // 
             txtDestFolder.AccessibleName = "Destination folder";
-            txtDestFolder.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            txtDestFolder.Location = new System.Drawing.Point(120, 52);
+            txtDestFolder.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtDestFolder.Margin = new System.Windows.Forms.Padding(0, 3, 6, 3);
             txtDestFolder.Name = "txtDestFolder";
-            txtDestFolder.Size = new System.Drawing.Size(270, 23);
             txtDestFolder.TabIndex = 4;
             // 
             // txtTrimStart
             // 
             txtTrimStart.AccessibleName = "Trim start time";
-            txtTrimStart.Location = new System.Drawing.Point(820, 60);
+            txtTrimStart.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtTrimStart.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             txtTrimStart.Name = "txtTrimStart";
-            txtTrimStart.Size = new System.Drawing.Size(100, 23);
             txtTrimStart.TabIndex = 34;
             // 
             // txtTrimEnd
             // 
             txtTrimEnd.AccessibleName = "Trim end time";
-            txtTrimEnd.Location = new System.Drawing.Point(820, 92);
+            txtTrimEnd.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtTrimEnd.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             txtTrimEnd.Name = "txtTrimEnd";
-            txtTrimEnd.Size = new System.Drawing.Size(100, 23);
             txtTrimEnd.TabIndex = 36;
             // 
             // txtExtraArgs
             // 
             txtExtraArgs.AccessibleName = "Extra FFmpeg arguments";
-            txtExtraArgs.Location = new System.Drawing.Point(740, 156);
+            txtExtraArgs.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtExtraArgs.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             txtExtraArgs.Name = "txtExtraArgs";
-            txtExtraArgs.Size = new System.Drawing.Size(180, 23);
             txtExtraArgs.TabIndex = 40;
             // 
             // txtCommandLine
             // 
             txtCommandLine.AccessibleName = "FFmpeg command preview";
-            txtCommandLine.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtCommandLine.DetectUrls = false;
-            txtCommandLine.Location = new System.Drawing.Point(16, 78);
+            txtCommandLine.Dock = System.Windows.Forms.DockStyle.Fill;
+            txtCommandLine.Margin = new System.Windows.Forms.Padding(0, 0, 0, 10);
             txtCommandLine.Name = "txtCommandLine";
             txtCommandLine.ReadOnly = true;
-            txtCommandLine.Size = new System.Drawing.Size(932, 110);
             txtCommandLine.TabIndex = 3;
             txtCommandLine.Text = "";
             // 
             // txtLog
             // 
             txtLog.AccessibleName = "FFmpeg live log";
-            txtLog.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             txtLog.DetectUrls = false;
+            txtLog.Dock = System.Windows.Forms.DockStyle.Fill;
             txtLog.Font = new System.Drawing.Font("Consolas", 8.5F);
-            txtLog.Location = new System.Drawing.Point(16, 214);
+            txtLog.Margin = new System.Windows.Forms.Padding(0);
             txtLog.Name = "txtLog";
             txtLog.ReadOnly = true;
-            txtLog.Size = new System.Drawing.Size(932, 250);
             txtLog.TabIndex = 5;
             txtLog.Text = "No conversion log yet. Select a file on Files & Queue and click Convert to see live ffmpeg output here.";
             // 
             // btnSelectFile
             // 
             btnSelectFile.AccessibleName = "Browse for input file";
-            btnSelectFile.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            btnSelectFile.Location = new System.Drawing.Point(396, 22);
+            btnSelectFile.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnSelectFile.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             btnSelectFile.Name = "btnSelectFile";
-            btnSelectFile.Size = new System.Drawing.Size(43, 23);
+            btnSelectFile.Size = new System.Drawing.Size(44, 23);
             btnSelectFile.TabIndex = 2;
             btnSelectFile.Text = "...";
             btnSelectFile.UseVisualStyleBackColor = true;
@@ -712,11 +767,11 @@ namespace AliHaFFMPEG
             // 
             // btnAddFiles
             // 
-            btnAddFiles.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            btnAddFiles.Location = new System.Drawing.Point(700, 58);
+            btnAddFiles.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnAddFiles.Margin = new System.Windows.Forms.Padding(0, 4, 0, 4);
             btnAddFiles.Name = "btnAddFiles";
-            btnAddFiles.Size = new System.Drawing.Size(100, 25);
-            btnAddFiles.TabIndex = 6;
+            btnAddFiles.Size = new System.Drawing.Size(110, 26);
+            btnAddFiles.TabIndex = 7;
             btnAddFiles.Text = "&Add Files";
             btnAddFiles.UseVisualStyleBackColor = true;
             btnAddFiles.Click += btnAddFiles_Click;
@@ -724,10 +779,10 @@ namespace AliHaFFMPEG
             // btnSelectDestFolder
             // 
             btnSelectDestFolder.AccessibleName = "Browse for destination folder";
-            btnSelectDestFolder.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            btnSelectDestFolder.Location = new System.Drawing.Point(396, 52);
+            btnSelectDestFolder.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnSelectDestFolder.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
             btnSelectDestFolder.Name = "btnSelectDestFolder";
-            btnSelectDestFolder.Size = new System.Drawing.Size(43, 23);
+            btnSelectDestFolder.Size = new System.Drawing.Size(44, 23);
             btnSelectDestFolder.TabIndex = 5;
             btnSelectDestFolder.Text = "...";
             btnSelectDestFolder.UseVisualStyleBackColor = true;
@@ -735,11 +790,11 @@ namespace AliHaFFMPEG
             // 
             // btnConvert
             // 
-            btnConvert.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
+            btnConvert.Anchor = System.Windows.Forms.AnchorStyles.Right;
             btnConvert.Font = new System.Drawing.Font("Segoe UI", 9.5F, System.Drawing.FontStyle.Bold);
-            btnConvert.Location = new System.Drawing.Point(824, 346);
+            btnConvert.Margin = new System.Windows.Forms.Padding(0);
             btnConvert.Name = "btnConvert";
-            btnConvert.Size = new System.Drawing.Size(124, 34);
+            btnConvert.Size = new System.Drawing.Size(128, 34);
             btnConvert.TabIndex = 16;
             btnConvert.Text = "&Convert";
             btnConvert.UseVisualStyleBackColor = true;
@@ -748,7 +803,8 @@ namespace AliHaFFMPEG
             // btnSavePreset
             // 
             btnSavePreset.AccessibleName = "Save current preset";
-            btnSavePreset.Location = new System.Drawing.Point(838, 21);
+            btnSavePreset.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnSavePreset.Margin = new System.Windows.Forms.Padding(0, 1, 0, 0);
             btnSavePreset.Name = "btnSavePreset";
             btnSavePreset.Size = new System.Drawing.Size(80, 25);
             btnSavePreset.TabIndex = 6;
@@ -759,30 +815,32 @@ namespace AliHaFFMPEG
             // btnBrowsePresets
             // 
             btnBrowsePresets.AccessibleName = "Browse built-in presets";
-            btnBrowsePresets.Location = new System.Drawing.Point(436, 22);
+            btnBrowsePresets.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnBrowsePresets.Margin = new System.Windows.Forms.Padding(0, 1, 14, 0);
             btnBrowsePresets.Name = "btnBrowsePresets";
-            btnBrowsePresets.Size = new System.Drawing.Size(100, 23);
+            btnBrowsePresets.Size = new System.Drawing.Size(96, 25);
             btnBrowsePresets.TabIndex = 2;
             btnBrowsePresets.Text = "&Presets...";
             btnBrowsePresets.UseVisualStyleBackColor = true;
             // 
-            // lblPresetInfo (variable length: preset description; fixed box so it wraps, never overlaps)
+            // lblPresetInfo
             // 
-            lblPresetInfo.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            lblPresetInfo.AutoSize = true;
+            lblPresetInfo.Dock = System.Windows.Forms.DockStyle.Top;
             lblPresetInfo.Font = new System.Drawing.Font("Segoe UI", 9F, System.Drawing.FontStyle.Bold);
             lblPresetInfo.ForeColor = System.Drawing.Color.FromArgb(0, 90, 158);
-            lblPresetInfo.Location = new System.Drawing.Point(16, 290);
+            lblPresetInfo.Margin = new System.Windows.Forms.Padding(0, 2, 0, 6);
             lblPresetInfo.Name = "lblPresetInfo";
-            lblPresetInfo.Size = new System.Drawing.Size(924, 42);
             lblPresetInfo.TabIndex = 47;
             lblPresetInfo.Text = "";
             // 
             // btnDeletePreset
             // 
             btnDeletePreset.AccessibleName = "Delete saved preset";
-            btnDeletePreset.Location = new System.Drawing.Point(788, 21);
+            btnDeletePreset.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnDeletePreset.Margin = new System.Windows.Forms.Padding(0, 1, 6, 0);
             btnDeletePreset.Name = "btnDeletePreset";
-            btnDeletePreset.Size = new System.Drawing.Size(44, 25);
+            btnDeletePreset.Size = new System.Drawing.Size(46, 25);
             btnDeletePreset.TabIndex = 5;
             btnDeletePreset.Text = "&Del";
             btnDeletePreset.UseVisualStyleBackColor = true;
@@ -790,10 +848,10 @@ namespace AliHaFFMPEG
             // 
             // btnClearQueue
             // 
-            btnClearQueue.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            btnClearQueue.Location = new System.Drawing.Point(16, 350);
+            btnClearQueue.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnClearQueue.Margin = new System.Windows.Forms.Padding(0, 2, 6, 2);
             btnClearQueue.Name = "btnClearQueue";
-            btnClearQueue.Size = new System.Drawing.Size(100, 27);
+            btnClearQueue.Size = new System.Drawing.Size(104, 28);
             btnClearQueue.TabIndex = 11;
             btnClearQueue.Text = "Clear &Queue";
             btnClearQueue.UseVisualStyleBackColor = true;
@@ -801,10 +859,10 @@ namespace AliHaFFMPEG
             // 
             // btnRemoveSelected
             // 
-            btnRemoveSelected.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            btnRemoveSelected.Location = new System.Drawing.Point(122, 350);
+            btnRemoveSelected.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            btnRemoveSelected.Margin = new System.Windows.Forms.Padding(0, 2, 6, 2);
             btnRemoveSelected.Name = "btnRemoveSelected";
-            btnRemoveSelected.Size = new System.Drawing.Size(130, 27);
+            btnRemoveSelected.Size = new System.Drawing.Size(134, 28);
             btnRemoveSelected.TabIndex = 12;
             btnRemoveSelected.Text = "&Remove Selected";
             btnRemoveSelected.UseVisualStyleBackColor = true;
@@ -812,9 +870,9 @@ namespace AliHaFFMPEG
             // 
             // btnCopyCommand
             // 
-            btnCopyCommand.Location = new System.Drawing.Point(16, 22);
+            btnCopyCommand.Margin = new System.Windows.Forms.Padding(0, 0, 10, 0);
             btnCopyCommand.Name = "btnCopyCommand";
-            btnCopyCommand.Size = new System.Drawing.Size(140, 27);
+            btnCopyCommand.Size = new System.Drawing.Size(140, 28);
             btnCopyCommand.TabIndex = 0;
             btnCopyCommand.Text = "&Copy Command";
             btnCopyCommand.UseVisualStyleBackColor = true;
@@ -822,9 +880,9 @@ namespace AliHaFFMPEG
             // 
             // btnOpenLastLog
             // 
-            btnOpenLastLog.Location = new System.Drawing.Point(166, 22);
+            btnOpenLastLog.Margin = new System.Windows.Forms.Padding(0);
             btnOpenLastLog.Name = "btnOpenLastLog";
-            btnOpenLastLog.Size = new System.Drawing.Size(140, 27);
+            btnOpenLastLog.Size = new System.Drawing.Size(140, 28);
             btnOpenLastLog.TabIndex = 1;
             btnOpenLastLog.Text = "Open Last &Log";
             btnOpenLastLog.UseVisualStyleBackColor = true;
@@ -834,14 +892,12 @@ namespace AliHaFFMPEG
             // 
             lstQueue.AccessibleName = "Conversion queue";
             lstQueue.AllowDrop = true;
-            lstQueue.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             lstQueue.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colFile, colStatus });
+            lstQueue.Dock = System.Windows.Forms.DockStyle.Fill;
             lstQueue.FullRowSelect = true;
-            lstQueue.Location = new System.Drawing.Point(16, 102);
             lstQueue.MultiSelect = true;
             lstQueue.Name = "lstQueue";
             lstQueue.ShowItemToolTips = true;
-            lstQueue.Size = new System.Drawing.Size(932, 200);
             lstQueue.TabIndex = 8;
             lstQueue.View = System.Windows.Forms.View.Details;
             lstQueue.KeyDown += lstQueue_KeyDown;
@@ -849,18 +905,18 @@ namespace AliHaFFMPEG
             // colFile
             // 
             colFile.Text = "File";
-            colFile.Width = 740;
+            colFile.Width = 750;
             // 
             // colStatus
             // 
             colStatus.Text = "Status";
-            colStatus.Width = 160;
+            colStatus.Width = 150;
             // 
             // chkShutdown
             // 
-            chkShutdown.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
+            chkShutdown.Anchor = System.Windows.Forms.AnchorStyles.Left;
             chkShutdown.AutoSize = true;
-            chkShutdown.Location = new System.Drawing.Point(380, 354);
+            chkShutdown.Margin = new System.Windows.Forms.Padding(0, 5, 14, 2);
             chkShutdown.Name = "chkShutdown";
             chkShutdown.TabIndex = 14;
             chkShutdown.Text = "Shut down PC when done";
@@ -868,9 +924,9 @@ namespace AliHaFFMPEG
             // 
             // chkNotify
             // 
-            chkNotify.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
+            chkNotify.Anchor = System.Windows.Forms.AnchorStyles.Left;
             chkNotify.AutoSize = true;
-            chkNotify.Location = new System.Drawing.Point(560, 354);
+            chkNotify.Margin = new System.Windows.Forms.Padding(0, 5, 12, 2);
             chkNotify.Name = "chkNotify";
             chkNotify.TabIndex = 15;
             chkNotify.Text = "Show message when done";
@@ -879,10 +935,10 @@ namespace AliHaFFMPEG
             // progressBar1
             // 
             progressBar1.AccessibleName = "Conversion progress";
-            progressBar1.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            progressBar1.Location = new System.Drawing.Point(16, 386);
+            progressBar1.Dock = System.Windows.Forms.DockStyle.Fill;
+            progressBar1.Margin = new System.Windows.Forms.Padding(0, 8, 0, 8);
             progressBar1.Name = "progressBar1";
-            progressBar1.Size = new System.Drawing.Size(932, 12);
+            progressBar1.Size = new System.Drawing.Size(924, 14);
             progressBar1.TabIndex = 17;
             // 
             // event wiring
@@ -922,118 +978,321 @@ namespace AliHaFFMPEG
             btnBrowsePresets.Click += btnBrowsePresets_Click;
             btnAbout.Click += btnAbout_Click;
             // 
+            // tlpFilePaths
+            // 
+            tlpFilePaths.AutoSize = true;
+            tlpFilePaths.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpFilePaths.ColumnCount = 3;
+            tlpFilePaths.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpFilePaths.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpFilePaths.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpFilePaths.Controls.Add(label9, 0, 0);
+            tlpFilePaths.Controls.Add(txtFilePath, 1, 0);
+            tlpFilePaths.Controls.Add(btnSelectFile, 2, 0);
+            tlpFilePaths.Controls.Add(label12, 0, 1);
+            tlpFilePaths.Controls.Add(txtDestFolder, 1, 1);
+            tlpFilePaths.Controls.Add(btnSelectDestFolder, 2, 1);
+            tlpFilePaths.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpFilePaths.Margin = new System.Windows.Forms.Padding(0);
+            tlpFilePaths.Name = "tlpFilePaths";
+            tlpFilePaths.RowCount = 2;
+            tlpFilePaths.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFilePaths.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFilePaths.TabIndex = 0;
+            // 
+            // tlpQueueHeader
+            // 
+            tlpQueueHeader.AutoSize = true;
+            tlpQueueHeader.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpQueueHeader.ColumnCount = 2;
+            tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueHeader.Controls.Add(labelQueue, 0, 0);
+            tlpQueueHeader.Controls.Add(btnAddFiles, 1, 0);
+            tlpQueueHeader.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpQueueHeader.Margin = new System.Windows.Forms.Padding(0);
+            tlpQueueHeader.Name = "tlpQueueHeader";
+            tlpQueueHeader.RowCount = 1;
+            tlpQueueHeader.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpQueueHeader.TabIndex = 1;
+            // 
+            // pnlQueueHost
+            // 
+            pnlQueueHost.Controls.Add(lblQueueEmpty);
+            pnlQueueHost.Controls.Add(lstQueue);
+            pnlQueueHost.Dock = System.Windows.Forms.DockStyle.Fill;
+            pnlQueueHost.Margin = new System.Windows.Forms.Padding(0, 2, 0, 8);
+            pnlQueueHost.Name = "pnlQueueHost";
+            pnlQueueHost.TabIndex = 2;
+            // 
+            // tlpQueueActions
+            // 
+            tlpQueueActions.AutoSize = true;
+            tlpQueueActions.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpQueueActions.ColumnCount = 7;
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpQueueActions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueActions.Controls.Add(btnClearQueue, 0, 0);
+            tlpQueueActions.Controls.Add(btnRemoveSelected, 1, 0);
+            tlpQueueActions.Controls.Add(btnRetryFailed, 2, 0);
+            tlpQueueActions.Controls.Add(chkShutdown, 3, 0);
+            tlpQueueActions.Controls.Add(chkNotify, 4, 0);
+            tlpQueueActions.Controls.Add(btnConvert, 6, 0);
+            tlpQueueActions.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpQueueActions.Margin = new System.Windows.Forms.Padding(0);
+            tlpQueueActions.Name = "tlpQueueActions";
+            tlpQueueActions.RowCount = 1;
+            tlpQueueActions.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpQueueActions.TabIndex = 4;
+            // 
+            // tlpProgress
+            // 
+            tlpProgress.AutoSize = true;
+            tlpProgress.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpProgress.ColumnCount = 2;
+            tlpProgress.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpProgress.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpProgress.Controls.Add(progressBar1, 0, 0);
+            tlpProgress.SetColumnSpan(progressBar1, 2);
+            tlpProgress.Controls.Add(lblProgress, 0, 1);
+            tlpProgress.Controls.Add(btnOpenOutput, 1, 1);
+            tlpProgress.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpProgress.Margin = new System.Windows.Forms.Padding(0);
+            tlpProgress.Name = "tlpProgress";
+            tlpProgress.RowCount = 2;
+            tlpProgress.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpProgress.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpProgress.TabIndex = 5;
+            // 
+            // tlpFiles
+            // 
+            tlpFiles.ColumnCount = 1;
+            tlpFiles.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpFiles.Controls.Add(tlpFilePaths, 0, 0);
+            tlpFiles.Controls.Add(tlpQueueHeader, 0, 1);
+            tlpFiles.Controls.Add(pnlQueueHost, 0, 2);
+            tlpFiles.Controls.Add(lblMediaInfo, 0, 3);
+            tlpFiles.Controls.Add(tlpQueueActions, 0, 4);
+            tlpFiles.Controls.Add(tlpProgress, 0, 5);
+            tlpFiles.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpFiles.Name = "tlpFiles";
+            tlpFiles.RowCount = 6;
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFiles.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpFiles.TabIndex = 0;
+            // 
+            // tlpPresetsBar
+            // 
+            tlpPresetsBar.AutoSize = true;
+            tlpPresetsBar.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpPresetsBar.ColumnCount = 7;
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 55F));
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 45F));
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpPresetsBar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpPresetsBar.Controls.Add(label13, 0, 0);
+            tlpPresetsBar.Controls.Add(cmbQuickPreset, 1, 0);
+            tlpPresetsBar.Controls.Add(btnBrowsePresets, 2, 0);
+            tlpPresetsBar.Controls.Add(label11, 3, 0);
+            tlpPresetsBar.Controls.Add(cmbSavedPresets, 4, 0);
+            tlpPresetsBar.Controls.Add(btnDeletePreset, 5, 0);
+            tlpPresetsBar.Controls.Add(btnSavePreset, 6, 0);
+            tlpPresetsBar.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpPresetsBar.Margin = new System.Windows.Forms.Padding(0, 0, 0, 8);
+            tlpPresetsBar.Name = "tlpPresetsBar";
+            tlpPresetsBar.RowCount = 1;
+            tlpPresetsBar.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpPresetsBar.TabIndex = 0;
+            // 
+            // tlpProfileLevel
+            // 
+            tlpProfileLevel.AutoSize = true;
+            tlpProfileLevel.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpProfileLevel.ColumnCount = 3;
+            tlpProfileLevel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 60F));
+            tlpProfileLevel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpProfileLevel.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 40F));
+            tlpProfileLevel.Controls.Add(cmbProfile, 0, 0);
+            tlpProfileLevel.Controls.Add(label10, 1, 0);
+            tlpProfileLevel.Controls.Add(cmbLevel, 2, 0);
+            tlpProfileLevel.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpProfileLevel.Margin = new System.Windows.Forms.Padding(0, 3, 18, 3);
+            tlpProfileLevel.Name = "tlpProfileLevel";
+            tlpProfileLevel.RowCount = 1;
+            tlpProfileLevel.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpProfileLevel.TabIndex = 18;
+            // 
+            // tlpSettingsGrid
+            // 
+            tlpSettingsGrid.AutoSize = true;
+            tlpSettingsGrid.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpSettingsGrid.ColumnCount = 6;
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33F));
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.33F));
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpSettingsGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 33.34F));
+            tlpSettingsGrid.Controls.Add(label2, 0, 0);
+            tlpSettingsGrid.Controls.Add(cmbVideoCodec, 1, 0);
+            tlpSettingsGrid.Controls.Add(label8, 2, 0);
+            tlpSettingsGrid.Controls.Add(cmbOutputFormat, 3, 0);
+            tlpSettingsGrid.Controls.Add(label18, 4, 0);
+            tlpSettingsGrid.Controls.Add(txtTrimStart, 5, 0);
+            tlpSettingsGrid.Controls.Add(label1, 0, 1);
+            tlpSettingsGrid.Controls.Add(cmbCrf, 1, 1);
+            tlpSettingsGrid.Controls.Add(label14, 2, 1);
+            tlpSettingsGrid.Controls.Add(cmbScale, 3, 1);
+            tlpSettingsGrid.Controls.Add(label19, 4, 1);
+            tlpSettingsGrid.Controls.Add(txtTrimEnd, 5, 1);
+            tlpSettingsGrid.Controls.Add(label5, 0, 2);
+            tlpSettingsGrid.Controls.Add(cmbPreset, 1, 2);
+            tlpSettingsGrid.Controls.Add(label15, 2, 2);
+            tlpSettingsGrid.Controls.Add(cmbFps, 3, 2);
+            tlpSettingsGrid.Controls.Add(label20, 4, 2);
+            tlpSettingsGrid.Controls.Add(cmbOutputName, 5, 2);
+            tlpSettingsGrid.Controls.Add(label6, 0, 3);
+            tlpSettingsGrid.Controls.Add(cmbTune, 1, 3);
+            tlpSettingsGrid.Controls.Add(label3, 2, 3);
+            tlpSettingsGrid.Controls.Add(cmbAudioCodec, 3, 3);
+            tlpSettingsGrid.Controls.Add(label21, 4, 3);
+            tlpSettingsGrid.Controls.Add(txtExtraArgs, 5, 3);
+            tlpSettingsGrid.Controls.Add(label7, 0, 4);
+            tlpSettingsGrid.Controls.Add(cmbPixFormat, 1, 4);
+            tlpSettingsGrid.Controls.Add(label16, 2, 4);
+            tlpSettingsGrid.Controls.Add(cmbAudioBitrate, 3, 4);
+            tlpSettingsGrid.Controls.Add(label4, 0, 5);
+            tlpSettingsGrid.Controls.Add(tlpProfileLevel, 1, 5);
+            tlpSettingsGrid.Controls.Add(label17, 2, 5);
+            tlpSettingsGrid.Controls.Add(cmbSubs, 3, 5);
+            tlpSettingsGrid.Controls.Add(label24, 0, 6);
+            tlpSettingsGrid.Controls.Add(cmbQualityMode, 1, 6);
+            tlpSettingsGrid.Controls.Add(label25, 2, 6);
+            tlpSettingsGrid.Controls.Add(txtVideoBitrate, 3, 6);
+            tlpSettingsGrid.Controls.Add(label26, 4, 6);
+            tlpSettingsGrid.Controls.Add(txtTargetSizeMB, 5, 6);
+            tlpSettingsGrid.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpSettingsGrid.Margin = new System.Windows.Forms.Padding(0, 0, 0, 10);
+            tlpSettingsGrid.Name = "tlpSettingsGrid";
+            tlpSettingsGrid.RowCount = 7;
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettingsGrid.TabIndex = 1;
+            // 
+            // tlpSettingsFooter
+            // 
+            tlpSettingsFooter.ColumnCount = 2;
+            tlpSettingsFooter.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpSettingsFooter.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpSettingsFooter.Controls.Add(lblWarnings, 0, 0);
+            tlpSettingsFooter.Controls.Add(btnAbout, 1, 0);
+            tlpSettingsFooter.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpSettingsFooter.Margin = new System.Windows.Forms.Padding(0);
+            tlpSettingsFooter.Name = "tlpSettingsFooter";
+            tlpSettingsFooter.RowCount = 1;
+            tlpSettingsFooter.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpSettingsFooter.TabIndex = 5;
+            // 
+            // tlpSettings
+            // 
+            tlpSettings.ColumnCount = 1;
+            tlpSettings.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpSettings.Controls.Add(tlpPresetsBar, 0, 0);
+            tlpSettings.Controls.Add(tlpSettingsGrid, 0, 1);
+            tlpSettings.Controls.Add(lblPresetInfo, 0, 2);
+            tlpSettings.Controls.Add(lblHwHint, 0, 3);
+            tlpSettings.Controls.Add(lblCodecInfo, 0, 4);
+            tlpSettings.Controls.Add(tlpSettingsFooter, 0, 5);
+            tlpSettings.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpSettings.Name = "tlpSettings";
+            tlpSettings.RowCount = 6;
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSettings.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpSettings.TabIndex = 0;
+            // 
+            // flpCommandActions
+            // 
+            flpCommandActions.AutoSize = true;
+            flpCommandActions.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            flpCommandActions.Controls.Add(btnCopyCommand);
+            flpCommandActions.Controls.Add(btnOpenLastLog);
+            flpCommandActions.Dock = System.Windows.Forms.DockStyle.Fill;
+            flpCommandActions.Margin = new System.Windows.Forms.Padding(0, 0, 0, 10);
+            flpCommandActions.Name = "flpCommandActions";
+            flpCommandActions.TabIndex = 0;
+            flpCommandActions.WrapContents = false;
+            // 
+            // tlpCommand
+            // 
+            tlpCommand.ColumnCount = 1;
+            tlpCommand.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpCommand.Controls.Add(flpCommandActions, 0, 0);
+            tlpCommand.Controls.Add(label23, 0, 1);
+            tlpCommand.Controls.Add(txtCommandLine, 0, 2);
+            tlpCommand.Controls.Add(label22, 0, 3);
+            tlpCommand.Controls.Add(txtLog, 0, 4);
+            tlpCommand.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpCommand.Name = "tlpCommand";
+            tlpCommand.RowCount = 5;
+            tlpCommand.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpCommand.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpCommand.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Absolute, 114F));
+            tlpCommand.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpCommand.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpCommand.TabIndex = 0;
+            // 
             // tabs
             // 
-            tabs.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             tabs.Controls.Add(tabFiles);
             tabs.Controls.Add(tabSettings);
             tabs.Controls.Add(tabCommand);
-            tabs.Location = new System.Drawing.Point(8, 8);
+            tabs.Dock = System.Windows.Forms.DockStyle.Fill;
             tabs.Name = "tabs";
             tabs.SelectedIndex = 0;
-            tabs.Size = new System.Drawing.Size(964, 544);
             tabs.TabIndex = 0;
             // 
             // tabFiles
             // 
-            tabFiles.Controls.Add(label9);
-            tabFiles.Controls.Add(txtFilePath);
-            tabFiles.Controls.Add(btnSelectFile);
-            tabFiles.Controls.Add(label12);
-            tabFiles.Controls.Add(txtDestFolder);
-            tabFiles.Controls.Add(btnSelectDestFolder);
-            tabFiles.Controls.Add(labelQueue);
-            tabFiles.Controls.Add(lblQueueEmpty);
-            tabFiles.Controls.Add(lstQueue);
-            tabFiles.Controls.Add(lblMediaInfo);
-            tabFiles.Controls.Add(btnClearQueue);
-            tabFiles.Controls.Add(btnRemoveSelected);
-            tabFiles.Controls.Add(btnRetryFailed);
-            tabFiles.Controls.Add(btnOpenOutput);
-            tabFiles.Controls.Add(btnAddFiles);
-            tabFiles.Controls.Add(chkShutdown);
-            tabFiles.Controls.Add(chkNotify);
-            tabFiles.Controls.Add(btnConvert);
-            tabFiles.Controls.Add(progressBar1);
-            tabFiles.Controls.Add(lblProgress);
-            tabFiles.Location = new System.Drawing.Point(4, 24);
+            tabFiles.Controls.Add(tlpFiles);
             tabFiles.Name = "tabFiles";
-            tabFiles.Padding = new System.Windows.Forms.Padding(3);
-            tabFiles.Size = new System.Drawing.Size(956, 482);
+            tabFiles.Padding = new System.Windows.Forms.Padding(12);
             tabFiles.TabIndex = 0;
             tabFiles.Text = "Files && Queue";
             // 
             // tabSettings
             // 
-            tabSettings.Controls.Add(label13);
-            tabSettings.Controls.Add(cmbQuickPreset);
-            tabSettings.Controls.Add(btnBrowsePresets);
-            tabSettings.Controls.Add(lblPresetInfo);
-            tabSettings.Controls.Add(label11);
-            tabSettings.Controls.Add(cmbSavedPresets);
-            tabSettings.Controls.Add(btnSavePreset);
-            tabSettings.Controls.Add(btnDeletePreset);
-            tabSettings.Controls.Add(label2);
-            tabSettings.Controls.Add(cmbVideoCodec);
-            tabSettings.Controls.Add(label1);
-            tabSettings.Controls.Add(cmbCrf);
-            tabSettings.Controls.Add(label5);
-            tabSettings.Controls.Add(cmbPreset);
-            tabSettings.Controls.Add(label6);
-            tabSettings.Controls.Add(cmbTune);
-            tabSettings.Controls.Add(label7);
-            tabSettings.Controls.Add(cmbPixFormat);
-            tabSettings.Controls.Add(label4);
-            tabSettings.Controls.Add(cmbProfile);
-            tabSettings.Controls.Add(label10);
-            tabSettings.Controls.Add(cmbLevel);
-            tabSettings.Controls.Add(label8);
-            tabSettings.Controls.Add(cmbOutputFormat);
-            tabSettings.Controls.Add(label14);
-            tabSettings.Controls.Add(cmbScale);
-            tabSettings.Controls.Add(label15);
-            tabSettings.Controls.Add(cmbFps);
-            tabSettings.Controls.Add(label3);
-            tabSettings.Controls.Add(cmbAudioCodec);
-            tabSettings.Controls.Add(label16);
-            tabSettings.Controls.Add(cmbAudioBitrate);
-            tabSettings.Controls.Add(label17);
-            tabSettings.Controls.Add(cmbSubs);
-            tabSettings.Controls.Add(label18);
-            tabSettings.Controls.Add(txtTrimStart);
-            tabSettings.Controls.Add(label19);
-            tabSettings.Controls.Add(txtTrimEnd);
-            tabSettings.Controls.Add(label20);
-            tabSettings.Controls.Add(cmbOutputName);
-            tabSettings.Controls.Add(label21);
-            tabSettings.Controls.Add(txtExtraArgs);
-            tabSettings.Controls.Add(label24);
-            tabSettings.Controls.Add(cmbQualityMode);
-            tabSettings.Controls.Add(label25);
-            tabSettings.Controls.Add(txtVideoBitrate);
-            tabSettings.Controls.Add(label26);
-            tabSettings.Controls.Add(txtTargetSizeMB);
-            tabSettings.Controls.Add(lblHwHint);
-            tabSettings.Controls.Add(lblCodecInfo);
-            tabSettings.Controls.Add(lblWarnings);
-            tabSettings.Controls.Add(btnAbout);
-            tabSettings.Location = new System.Drawing.Point(4, 24);
+            tabSettings.Controls.Add(tlpSettings);
             tabSettings.Name = "tabSettings";
-            tabSettings.Size = new System.Drawing.Size(956, 482);
+            tabSettings.Padding = new System.Windows.Forms.Padding(12);
             tabSettings.TabIndex = 1;
             tabSettings.Text = "Settings";
             // 
             // tabCommand
             // 
-            tabCommand.Controls.Add(btnCopyCommand);
-            tabCommand.Controls.Add(btnOpenLastLog);
-            tabCommand.Controls.Add(label23);
-            tabCommand.Controls.Add(txtCommandLine);
-            tabCommand.Controls.Add(label22);
-            tabCommand.Controls.Add(txtLog);
-            tabCommand.Location = new System.Drawing.Point(4, 24);
+            tabCommand.Controls.Add(tlpCommand);
             tabCommand.Name = "tabCommand";
-            tabCommand.Size = new System.Drawing.Size(956, 482);
+            tabCommand.Padding = new System.Windows.Forms.Padding(12);
             tabCommand.TabIndex = 2;
             tabCommand.Text = "Command && Log";
             // 
@@ -1053,13 +1312,42 @@ namespace AliHaFFMPEG
             MinimumSize = new System.Drawing.Size(996, 600);
             Controls.Add(tabs);
             Name = "MainForm";
+            Padding = new System.Windows.Forms.Padding(8);
             Text = Core.AppVersion.GetTitle();
             DragDrop += MainForm_DragDrop;
             DragEnter += MainForm_DragEnter;
             FormClosing += MainForm_FormClosing;
             Load += MainForm_Load;
+            flpCommandActions.ResumeLayout(false);
+            flpCommandActions.PerformLayout();
+            tlpCommand.ResumeLayout(false);
+            tlpCommand.PerformLayout();
+            tlpSettingsFooter.ResumeLayout(false);
+            tlpSettingsFooter.PerformLayout();
+            tlpProfileLevel.ResumeLayout(false);
+            tlpProfileLevel.PerformLayout();
+            tlpSettingsGrid.ResumeLayout(false);
+            tlpSettingsGrid.PerformLayout();
+            tlpPresetsBar.ResumeLayout(false);
+            tlpPresetsBar.PerformLayout();
+            tlpSettings.ResumeLayout(false);
+            tlpSettings.PerformLayout();
+            tlpProgress.ResumeLayout(false);
+            tlpProgress.PerformLayout();
+            tlpQueueActions.ResumeLayout(false);
+            tlpQueueActions.PerformLayout();
+            pnlQueueHost.ResumeLayout(false);
+            tlpQueueHeader.ResumeLayout(false);
+            tlpQueueHeader.PerformLayout();
+            tlpFilePaths.ResumeLayout(false);
+            tlpFilePaths.PerformLayout();
+            tlpFiles.ResumeLayout(false);
+            tlpFiles.PerformLayout();
+            tabFiles.ResumeLayout(false);
+            tabSettings.ResumeLayout(false);
+            tabCommand.ResumeLayout(false);
+            tabs.ResumeLayout(false);
             ResumeLayout(false);
-            PerformLayout();
         }
 
         #endregion
@@ -1150,5 +1438,18 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Button btnAbout;
         private System.Windows.Forms.Label lblCodecInfo;
         private System.Windows.Forms.Label lblWarnings;
+        private System.Windows.Forms.TableLayoutPanel tlpFiles;
+        private System.Windows.Forms.TableLayoutPanel tlpFilePaths;
+        private System.Windows.Forms.TableLayoutPanel tlpQueueHeader;
+        private System.Windows.Forms.Panel pnlQueueHost;
+        private System.Windows.Forms.TableLayoutPanel tlpQueueActions;
+        private System.Windows.Forms.TableLayoutPanel tlpProgress;
+        private System.Windows.Forms.TableLayoutPanel tlpSettings;
+        private System.Windows.Forms.TableLayoutPanel tlpPresetsBar;
+        private System.Windows.Forms.TableLayoutPanel tlpSettingsGrid;
+        private System.Windows.Forms.TableLayoutPanel tlpProfileLevel;
+        private System.Windows.Forms.TableLayoutPanel tlpSettingsFooter;
+        private System.Windows.Forms.TableLayoutPanel tlpCommand;
+        private System.Windows.Forms.FlowLayoutPanel flpCommandActions;
     }
 }

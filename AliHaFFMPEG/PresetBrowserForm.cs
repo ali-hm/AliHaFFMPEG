@@ -53,6 +53,12 @@ namespace AliHaFFMPEG
             }
 
             Text = $"Presets ({row} built-in)";
+            var nameWidth = (int)Math.Round(300 * DeviceDpi / 96.0);
+            colName.Width = nameWidth;
+            if (lvPresets.ClientSize.Width > nameWidth + 120)
+            {
+                colDetails.Width = lvPresets.ClientSize.Width - nameWidth - 4;
+            }
             if (lvPresets.Items.Count > 0)
             {
                 lvPresets.Items[0].Selected = true;
