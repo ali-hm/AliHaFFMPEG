@@ -278,6 +278,7 @@ namespace AliHaFFMPEG
             cmbSavedPresets_SelectedIndexChanged(sender, e);
             UpdateControlStates();
             UpdateQueueEmptyState();
+            lstQueue.AutoFitColumnIndex = 0;
             colEstimatedSize.Width = ScalePx(170);
             colStatus.Width = ScalePx(130);
             lstQueue_SizeChanged(lstQueue, EventArgs.Empty);
@@ -2004,8 +2005,6 @@ namespace AliHaFFMPEG
             return tip;
         }
 
-        private bool _adjustingQueueColumns;
-
         private void UpdateQueueEmptyState()
         {
             var count = lstQueue?.Items.Count ?? 0;
@@ -2023,30 +2022,9 @@ namespace AliHaFFMPEG
 
         private void AdjustQueueColumnWidths()
         {
-            if (_adjustingQueueColumns || lstQueue == null || lstQueue.IsDisposed || !lstQueue.IsHandleCreated)
+            if (lstQueue != null && !lstQueue.IsDisposed)
             {
-                return;
-            }
-
-            var minFileWidth = ScalePx(120);
-            var reserved = colEstimatedSize.Width + colStatus.Width + ScalePx(2);
-            if (lstQueue.ClientSize.Width <= reserved + minFileWidth)
-            {
-                return;
-            }
-
-            var targetWidth = lstQueue.ClientSize.Width - reserved;
-            if (colFile.Width != targetWidth)
-            {
-                _adjustingQueueColumns = true;
-                try
-                {
-                    colFile.Width = targetWidth;
-                }
-                finally
-                {
-                    _adjustingQueueColumns = false;
-                }
+                lstQueue.FitAutoColumn();
             }
         }
 

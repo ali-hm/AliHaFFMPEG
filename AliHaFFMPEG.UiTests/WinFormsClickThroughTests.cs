@@ -383,7 +383,14 @@ namespace AliHaFFMPEG.UiTests
 
             var hwnd = win.Properties.NativeWindowHandle.ValueOrDefault;
             Assert.NotEqual(IntPtr.Zero, hwnd);
-            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1040, 680, SwpNomove | SwpNozorder | SwpNoactivate);
+            foreach (var shrinkWidth in new[] { 1150, 1120, 1080, 1040 })
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, shrinkWidth, 680, SwpNomove | SwpNozorder | SwpNoactivate);
+                WaitForCondition(() => Math.Abs(win.BoundingRectangle.Width - shrinkWidth) <= 20,
+                    TimeSpan.FromSeconds(3), $"Main window did not resize to {shrinkWidth}x680.");
+                Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(100));
+                AssertQueueHasNoHorizontalScrollBar(win, $"Shrink({shrinkWidth}x680)");
+            }
             WaitForCondition(() => win.BoundingRectangle.Width >= 1020 && win.BoundingRectangle.Height >= 660,
                 TimeSpan.FromSeconds(3), "Main window did not resize to 1040x680.");
             Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
@@ -1303,12 +1310,26 @@ namespace AliHaFFMPEG.UiTests
         private const uint CbGetLbTextLen = 0x0149;
         private const uint CbSetCurSel = 0x014E;
         private const int CbnSelChange = 1;
+        private const int GwlStyle = -16;
+        private const int WsHScroll = 0x00100000;
         private const uint SwpNomove = 0x0002;
         private const uint SwpNozorder = 0x0004;
         private const uint SwpNoactivate = 0x0010;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        private static void AssertQueueHasNoHorizontalScrollBar(Window win, string sizeLabel)
+        {
+            var lstQueue = WaitById(win, "lstQueue");
+            var lvHwnd = lstQueue.Properties.NativeWindowHandle.ValueOrDefault;
+            Assert.NotEqual(IntPtr.Zero, lvHwnd);
+            var style = GetWindowLong(lvHwnd, GwlStyle);
+            Assert.True((style & WsHScroll) == 0, $"{sizeLabel}: lstQueue showed an unexpected horizontal scrollbar (WS_HSCROLL).");
+        }
 
         private static void SelectBuiltInPreset(Window win, string nameContains)
         {
@@ -1365,6 +1386,7 @@ namespace AliHaFFMPEG.UiTests
 
             AssertControlsContained(win, $"{sizeLabel} QueueCard",
                 "labelQueue", "lblQueueCount", "lstQueue", "lblMediaInfo");
+            AssertQueueHasNoHorizontalScrollBar(win, sizeLabel);
             AssertRowOrder(win, $"{sizeLabel} Queue header", "labelQueue", "lblQueueCount");
             AssertVerticalOrder(win, $"{sizeLabel} Queue vertical", "labelQueue", "lstQueue", "lblMediaInfo");
 

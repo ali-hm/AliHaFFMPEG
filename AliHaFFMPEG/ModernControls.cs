@@ -65,8 +65,10 @@ namespace AliHaFFMPEG
 
     internal static class ModernNativeMethods
     {
+        public const int WmSize = 0x0005;
         public const int WmPaint = 0x000F;
         public const int WmEraseBkgnd = 0x0014;
+        public const int WmWindowPosChanging = 0x0046;
         public const int WmNcPaint = 0x0085;
         public const int WmReflectCtlColorEdit = 0x2133;
         public const int WmReflectCtlColorStatic = 0x2138;
@@ -74,8 +76,24 @@ namespace AliHaFFMPEG
         public const int EcLeftMargin = 0x0001;
         public const int EcRightMargin = 0x0002;
         public const int LvmGetHeader = 0x101F;
+        public const int GwlStyle = -16;
+        public const int WsHScroll = 0x00100000;
+        public const int SbHorz = 0;
+        public const uint SwpNosize = 0x0001;
         public const uint RdwInvalidate = 0x0001;
         public const uint RdwFrame = 0x0400;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WindowPos
+        {
+            public IntPtr hwnd;
+            public IntPtr hwndInsertAfter;
+            public int x;
+            public int y;
+            public int cx;
+            public int cy;
+            public uint flags;
+        }
 
         [DllImport("user32.dll")]
         public static extern IntPtr GetWindowDC(IntPtr hWnd);
@@ -88,6 +106,13 @@ namespace AliHaFFMPEG
 
         [DllImport("user32.dll")]
         public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool ShowScrollBar(IntPtr hWnd, int wBar, [MarshalAs(UnmanagedType.Bool)] bool bShow);
 
         [DllImport("gdi32.dll")]
         public static extern int SetTextColor(IntPtr hdc, int color);
@@ -151,7 +176,8 @@ namespace AliHaFFMPEG
             try
             {
                 _ = AllowDarkModeForWindow(control.Handle, dark);
-                _ = SetWindowTheme(control.Handle, dark ? "DarkMode_Explorer" : string.Empty, null);
+                // Pass "ScrollBar" explicitly because Windows 11 renders horizontal scrollbars light under null sub-IDs.
+                _ = SetWindowTheme(control.Handle, dark ? "DarkMode_Explorer" : string.Empty, dark ? "ScrollBar" : null);
                 _ = RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
             }
             catch
@@ -1013,6 +1039,10 @@ namespace AliHaFFMPEG
 
         private HeaderSubclass _headerSubclass;
         private BorderStyle _darkBorderStyle = BorderStyle.None;
+        private bool _fittingAutoColumn;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int AutoFitColumnIndex { get; set; } = -1;
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public BorderStyle DarkBorderStyle
@@ -1162,8 +1192,96 @@ namespace AliHaFFMPEG
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
+        protected override void OnClientSizeChanged(EventArgs e)
+        {
+            base.OnClientSizeChanged(e);
+            FitAutoColumnToWidth(ClientSize.Width, shrinkOnly: false);
+        }
+
+        public void FitAutoColumn()
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                FitAutoColumnToWidth(ClientSize.Width, shrinkOnly: false);
+            }
+        }
+
+        private void FitAutoColumnToWidth(int availableClientWidth, bool shrinkOnly)
+        {
+            if (_fittingAutoColumn || AutoFitColumnIndex < 0 || AutoFitColumnIndex >= Columns.Count || !IsHandleCreated || IsDisposed)
+            {
+                return;
+            }
+
+            var minWidth = ModernPaint.ScalePx(this, 120);
+            var otherWidth = 0;
+            for (var i = 0; i < Columns.Count; i++)
+            {
+                if (i != AutoFitColumnIndex)
+                {
+                    otherWidth += Columns[i].Width;
+                }
+            }
+
+            var reserved = otherWidth + ModernPaint.ScalePx(this, 2);
+            if (availableClientWidth <= reserved + minWidth)
+            {
+                return;
+            }
+
+            var targetWidth = availableClientWidth - reserved;
+            var col = Columns[AutoFitColumnIndex];
+            if ((shrinkOnly && col.Width <= targetWidth) || (!shrinkOnly && col.Width == targetWidth))
+            {
+                HideStaleHorizontalScrollBar(availableClientWidth, otherWidth + col.Width);
+                return;
+            }
+
+            _fittingAutoColumn = true;
+            try
+            {
+                col.Width = targetWidth;
+                HideStaleHorizontalScrollBar(availableClientWidth, otherWidth + targetWidth);
+            }
+            finally
+            {
+                _fittingAutoColumn = false;
+            }
+        }
+
+        private void HideStaleHorizontalScrollBar(int availableClientWidth, int totalColumnsWidth)
+        {
+            if (totalColumnsWidth <= availableClientWidth &&
+                (ModernNativeMethods.GetWindowLong(Handle, ModernNativeMethods.GwlStyle) & ModernNativeMethods.WsHScroll) != 0)
+            {
+                _ = ModernNativeMethods.ShowScrollBar(Handle, ModernNativeMethods.SbHorz, false);
+            }
+        }
+
         protected override void WndProc(ref Message m)
         {
+            // Pre-shrink the flexible column before SysListView32 handles WM_WINDOWPOSCHANGING/WM_SIZE so WS_HSCROLL never triggers.
+            if (AutoFitColumnIndex >= 0 && IsHandleCreated && !IsDisposed)
+            {
+                if (m.Msg == ModernNativeMethods.WmWindowPosChanging && m.LParam != IntPtr.Zero)
+                {
+                    var wp = Marshal.PtrToStructure<ModernNativeMethods.WindowPos>(m.LParam);
+                    if ((wp.flags & ModernNativeMethods.SwpNosize) == 0 && wp.cx > 0)
+                    {
+                        var ncWidth = Math.Max(0, Width - ClientSize.Width);
+                        FitAutoColumnToWidth(wp.cx - ncWidth, shrinkOnly: true);
+                    }
+                }
+                else if (m.Msg == ModernNativeMethods.WmSize)
+                {
+                    var nextClientWidth = unchecked((short)(m.LParam.ToInt64() & 0xFFFF));
+                    if (nextClientWidth > 0)
+                    {
+                        FitAutoColumnToWidth(nextClientWidth, shrinkOnly: true);
+                    }
+                }
+            }
+
             base.WndProc(ref m);
 
             if (m.Msg == ModernNativeMethods.WmNcPaint &&
