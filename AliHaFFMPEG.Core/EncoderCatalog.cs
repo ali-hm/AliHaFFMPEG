@@ -126,6 +126,49 @@ namespace AliHaFFMPEG.Core
             return preferred.Where(p => available.Contains(p.Name)).ToList();
         }
 
+        /// <summary>Parses the output of "ffmpeg -filters" into the set of available filter names.</summary>
+        public static HashSet<string> ParseFilterList(string output)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(output))
+            {
+                return names;
+            }
+
+            foreach (var rawLine in output.Split('\n'))
+            {
+                var line = rawLine.TrimEnd('\r');
+                var tokens = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (tokens.Length < 3 || tokens[0].Length != 3)
+                {
+                    continue;
+                }
+
+                var flags = tokens[0];
+                if (flags.All(c => "TSC.".IndexOf(c) >= 0) && tokens[2].Contains("->", StringComparison.Ordinal))
+                {
+                    names.Add(tokens[1]);
+                }
+            }
+
+            return names;
+        }
+
+        /// <summary>Async filter query to detect optional filters like libvmaf.</summary>
+        public static async Task<HashSet<string>> DetectFiltersAsync(string ffmpegPath, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffmpegPath, new[] { "-hide_banner", "-filters" }, 15000, ct).ConfigureAwait(false);
+            return string.IsNullOrEmpty(output)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : ParseFilterList(output);
+        }
+
         /// <summary>Async encoder query for UI startup.</summary>
         public static async Task<HashSet<string>> DetectAvailableAsync(string ffmpegPath, CancellationToken ct = default)
         {

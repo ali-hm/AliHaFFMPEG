@@ -54,6 +54,8 @@ namespace AliHaFFMPEG
         private string _missingCodecWarning;
         private bool _encoderDetecting;
         private bool _pendingEncoderRefresh;
+        private bool _supportsLibVmaf;
+        private bool _filtersDetected;
         private string _updateRepository;
         private readonly CancellationTokenSource _formCts = new CancellationTokenSource();
         private CancellationTokenSource _encoderProbeCts;
@@ -68,6 +70,7 @@ namespace AliHaFFMPEG
         private double? _sourceAudioBitrateKbps;
         private bool? _selectedHasVideoStream;
         private bool _selectedIsStillImage;
+        private MediaInfo _selectedMediaInfo;
         private ConversionSettings _activeConversionSettings;
         private int _currentPass;
         private int _totalPasses;
@@ -221,14 +224,17 @@ namespace AliHaFFMPEG
         {
             _currentPreset = new MyPreset();
             _crfItems = new List<CRFItem> { new CRFItem { Title = string.Empty, Number = -1 } };
-            for (var i = 51; i >= 0; i--)
+            for (var i = 63; i >= 0; i--)
             {
                 var title = i.ToString(CultureInfo.InvariantCulture);
                 switch (i)
                 {
-                    case 51: title += " (Worst Quality)"; break;
+                    case 63: title += " (Smallest / Lowest Quality)"; break;
+                    case 34: title += " (AV1 Good Balance)"; break;
+                    case 28: title += " (x265 Small)"; break;
                     case 25: title += " (OK for most cases)"; break;
                     case 23: title += " (Default)"; break;
+                    case 18: title += " (High Quality)"; break;
                     case 0: title += " (Lossless and Large Output)"; break;
                 }
                 _crfItems.Add(new CRFItem { Number = i, Title = title });
@@ -259,6 +265,8 @@ namespace AliHaFFMPEG
             PopulateBuiltInPresetsList(null);
 
             cmbQualityMode.SelectedIndex = 0;
+            cmbTargetQuality.SelectedIndex = 0;
+            chkPreventUpscale.Checked = true;
 
             lblPresetInfo.Text = "Active preset: none. Pick a preset from the left sidebar or Browse All Presets.";
             SetPresetModified(false);
@@ -331,6 +339,8 @@ namespace AliHaFFMPEG
             if (string.IsNullOrEmpty(ffmpeg))
             {
                 _encoderDetecting = false;
+                _filtersDetected = false;
+                _supportsLibVmaf = false;
                 _availableEncoders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 _workingHardwareEncoders = new List<string>();
                 ApplyCodecAndContainerLists(_availableEncoders, _workingHardwareEncoders, detecting: false);
@@ -340,12 +350,18 @@ namespace AliHaFFMPEG
             _encoderDetecting = true;
             try
             {
-                var available = await EncoderCatalog.DetectAvailableAsync(ffmpeg, ct).ConfigureAwait(true);
+                var encodersTask = EncoderCatalog.DetectAvailableAsync(ffmpeg, ct);
+                var filtersTask = EncoderCatalog.DetectFiltersAsync(ffmpeg, ct);
+                await Task.WhenAll(encodersTask, filtersTask).ConfigureAwait(true);
                 if (ct.IsCancellationRequested || IsDisposed || Disposing)
                 {
                     return;
                 }
 
+                var available = await encodersTask;
+                var filters = await filtersTask;
+                _supportsLibVmaf = filters.Contains("libvmaf");
+                _filtersDetected = true;
                 _availableEncoders = available;
                 if (converting)
                 {
@@ -512,6 +528,8 @@ namespace AliHaFFMPEG
         {
             _ffmpegPath = FfmpegLocator.FindTool("ffmpeg.exe");
             _ffprobePath = FfmpegLocator.FindTool("ffprobe.exe");
+            _filtersDetected = false;
+            _supportsLibVmaf = false;
             _ = RefreshEncodersAsync();
             BuildParams();
         }
@@ -719,7 +737,12 @@ namespace AliHaFFMPEG
                 SelectCombo(cmbAudioBitrate, preset.AudioBitrate);
                 SelectCombo(cmbSubs, preset.Subs);
                 cmbQualityMode.SelectedIndex = preset.QualityMode == "Bitrate" ? 1 :
-                    preset.QualityMode == "TargetSizeMb" ? 2 : 0;
+                    preset.QualityMode == "TargetSizeMb" ? 2 :
+                    string.Equals(preset.QualityMode, "AutoOptimal", StringComparison.OrdinalIgnoreCase) ? 3 : 0;
+                cmbTargetQuality.SelectedIndex = string.Equals(preset.TargetQuality, "High", StringComparison.OrdinalIgnoreCase) ? 1 :
+                    string.Equals(preset.TargetQuality, "Compact", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
+                chkPreventUpscale.Checked = preset.PreventUpscale ?? true;
+                chkTwoPass.Checked = preset.TwoPass ?? false;
                 txtVideoBitrate.Text = preset.VideoBitrate ?? string.Empty;
                 txtTargetSizeMB.Text = preset.TargetSizeMb ?? string.Empty;
                 txtExtraArgs.Text = preset.ExtraArgs ?? string.Empty;
@@ -748,11 +771,18 @@ namespace AliHaFFMPEG
             _currentPreset.PixFormat = ComboValue(cmbPixFormat);
             _currentPreset.Format = cmbOutputFormat.SelectedItem as string;
             _currentPreset.Scale = ComboValue(cmbScale);
+            _currentPreset.PreventUpscale = chkPreventUpscale.Checked ? (bool?)true : false;
             _currentPreset.Fps = ComboValue(cmbFps);
             _currentPreset.AudioBitrate = ComboValue(cmbAudioBitrate);
             _currentPreset.Subs = ComboValue(cmbSubs);
             _currentPreset.QualityMode = cmbQualityMode.SelectedIndex == 1 ? "Bitrate" :
-                cmbQualityMode.SelectedIndex == 2 ? "TargetSizeMb" : "Crf";
+                cmbQualityMode.SelectedIndex == 2 ? "TargetSizeMb" :
+                cmbQualityMode.SelectedIndex == 3 ? "AutoOptimal" : "Crf";
+            _currentPreset.TargetQuality = cmbQualityMode.SelectedIndex == 3
+                ? (cmbTargetQuality.SelectedIndex == 1 ? "High" :
+                    cmbTargetQuality.SelectedIndex == 2 ? "Compact" : "Balanced")
+                : null;
+            _currentPreset.TwoPass = chkTwoPass.Checked ? (bool?)true : null;
             _currentPreset.VideoBitrate = NullIfEmpty(txtVideoBitrate.Text.Trim());
             var targetSize = ParseNullableDouble(txtTargetSizeMB.Text);
             _currentPreset.TargetSizeMb = targetSize.HasValue
@@ -1150,6 +1180,7 @@ namespace AliHaFFMPEG
                 _sourceAudioBitrateKbps = null;
                 _selectedHasVideoStream = null;
                 _selectedIsStillImage = false;
+                _selectedMediaInfo = null;
             }
 
             if (string.IsNullOrEmpty(txtFilePath.Text))
@@ -1250,8 +1281,9 @@ namespace AliHaFFMPEG
             {
                 quality = settings.QualityMode switch
                 {
-                    QualityMode.Bitrate when !string.IsNullOrEmpty(settings.VideoBitrate) => " | " + settings.VideoBitrate,
+                    QualityMode.Bitrate when !string.IsNullOrEmpty(settings.VideoBitrate) => " | " + settings.VideoBitrate + (settings.TwoPass ? " 2-pass" : string.Empty),
                     QualityMode.TargetSizeMb when settings.TargetSizeMb.HasValue => " | " + settings.TargetSizeMb.Value.ToString("0.#", CultureInfo.InvariantCulture) + " MB",
+                    QualityMode.AutoOptimal => " | Auto (" + settings.TargetQuality + ")",
                     _ when settings.Crf.HasValue => " | CRF " + settings.Crf.Value.ToString(CultureInfo.InvariantCulture),
                     _ => string.Empty
                 };
@@ -1278,6 +1310,9 @@ namespace AliHaFFMPEG
             WorkbenchTheme.StyleChipButton(btnFlagNoVideo, FfmpegArgValidator.HasExtraArg(extra, "-vn"), highContrast);
             WorkbenchTheme.StyleChipButton(btnFlagMapAll, FfmpegArgValidator.HasExtraArg(extra, "-map 0"), highContrast);
             WorkbenchTheme.StyleChipButton(btnFlagDeinterlace, FfmpegArgValidator.HasExtraArg(extra, "-vf yadif"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagDenoise, FfmpegArgValidator.HasExtraArg(extra, "-vf hqdn3d=1.5:1.5:6:6"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagFilmGrain, FfmpegArgValidator.HasExtraArg(extra, "-svtav1-params film-grain=8"), highContrast);
+            WorkbenchTheme.StyleChipButton(btnFlagStereo, FfmpegArgValidator.HasExtraArg(extra, "-ac 2"), highContrast);
         }
 
         private ConversionSettings BuildSettings(bool strict = true)
@@ -1291,7 +1326,12 @@ namespace AliHaFFMPEG
             var ignoresQuality = !reEncodingVideo || CommandBuilder.IgnoresQualitySettings(videoCodec);
             var qualityMode = ignoresQuality
                 ? QualityMode.Crf
-                : (QualityMode)Math.Max(0, cmbQualityMode.SelectedIndex);
+                : (QualityMode)Math.Clamp(cmbQualityMode.SelectedIndex, 0, 3);
+            var targetQuality = cmbTargetQuality.SelectedIndex == 1
+                ? QualityTargetLevel.High
+                : cmbTargetQuality.SelectedIndex == 2
+                    ? QualityTargetLevel.Compact
+                    : QualityTargetLevel.Balanced;
             var trimStartText = txtTrimStart.Text.Trim();
             var trimStart = TimeParser.ParseTimeString(trimStartText, allowZero: true);
             if (strict && !string.IsNullOrEmpty(trimStartText) && !trimStart.HasValue)
@@ -1319,8 +1359,10 @@ namespace AliHaFFMPEG
                 VideoCodec = videoCodec,
                 Crf = cmbCrf.SelectedItem is CRFItem crfItem && crfItem.Number != -1 ? crfItem.Number : (int?)null,
                 QualityMode = qualityMode,
+                TargetQuality = targetQuality,
                 VideoBitrate = ignoresQuality || qualityMode != QualityMode.Bitrate ? null : NullIfEmpty(txtVideoBitrate.Text.Trim()),
                 TargetSizeMb = qualityMode == QualityMode.TargetSizeMb ? targetSize : null,
+                TwoPass = qualityMode == QualityMode.Bitrate && !ignoresQuality && chkTwoPass.Checked && CommandBuilder.SupportsTwoPass(videoCodec),
                 AudioCodec = ComboValue(cmbAudioCodec),
                 AudioBitrate = ComboValue(cmbAudioBitrate),
                 Profile = ComboValue(cmbProfile),
@@ -1329,6 +1371,7 @@ namespace AliHaFFMPEG
                 Tune = ComboValue(cmbTune),
                 PixFormat = ComboValue(cmbPixFormat),
                 ScaleHeight = ComboValue(cmbScale),
+                PreventUpscale = chkPreventUpscale.Checked,
                 Fps = ComboValue(cmbFps),
                 Subtitles = ComboValue(cmbSubs),
                 Format = format,
@@ -1341,9 +1384,11 @@ namespace AliHaFFMPEG
         private void UpdateInfoLabels(ConversionSettings settings)
         {
             var container = ContainerCatalog.Find(settings.Format ?? "mkv");
-            lblCodecInfo.Text = "Video: " + EncoderCatalog.Describe(settings.VideoCodec) +
-                                "     Audio: " + EncoderCatalog.Describe(settings.AudioCodec) +
-                                (container != null ? "     Container: " + container.Label : string.Empty);
+            var crfHint = CommandBuilder.RecommendedCrfRange(settings.VideoCodec);
+            var crfNote = string.IsNullOrEmpty(crfHint) ? string.Empty : $" [CRF {crfHint}]";
+            lblCodecInfo.Text = "Video: " + EncoderCatalog.Describe(settings.VideoCodec) + crfNote +
+                                " | Audio: " + EncoderCatalog.Describe(settings.AudioCodec) +
+                                (container != null ? " | Container: " + container.Label : string.Empty);
 
             var warnings = new List<string>(CompatibilityChecker.Validate(settings, settings.Format));
             if (!string.IsNullOrEmpty(_missingCodecWarning))
@@ -1355,8 +1400,18 @@ namespace AliHaFFMPEG
             {
                 warnings.Add("Selected file has no video stream - GIF output requires video.");
             }
-            lblWarnings.Visible = warnings.Count > 0;
-            lblWarnings.Text = warnings.Count > 0 ? "Warning: " + string.Join("   ", warnings) : string.Empty;
+            var advice = CompatibilityChecker.GetOptimizationHints(settings, settings.Format, _selectedMediaInfo);
+            var messages = new List<string>();
+            if (warnings.Count > 0)
+            {
+                messages.Add("Warning: " + string.Join("   ", warnings));
+            }
+            if (advice.Count > 0)
+            {
+                messages.Add("Tip: " + string.Join("   ", advice));
+            }
+            lblWarnings.Visible = messages.Count > 0;
+            lblWarnings.Text = messages.Count > 0 ? string.Join("   ", messages) : string.Empty;
         }
 
         private static string ComboValue(ComboBox cmb)
@@ -1427,12 +1482,17 @@ namespace AliHaFFMPEG
 
             cmbQualityMode.Enabled = reEncodingVideo && !isLosslessOrProfile;
             cmbCrf.Enabled = reEncodingVideo && qualityMode == 0 && !isLosslessOrProfile;
-            cmbPreset.Enabled = reEncodingVideo && CommandBuilder.SupportsEncoderPreset(videoCodec);
+            cmbPreset.Enabled = reEncodingVideo &&
+                                (CommandBuilder.SupportsEncoderPreset(videoCodec) ||
+                                 string.Equals(videoCodec, "libvpx-vp9", StringComparison.OrdinalIgnoreCase));
             cmbTune.Enabled = reEncodingVideo && CommandBuilder.SupportsTune(videoCodec);
             cmbPixFormat.Enabled = reEncodingVideo;
             txtVideoBitrate.Enabled = reEncodingVideo && qualityMode == 1 && !isLosslessOrProfile;
             txtTargetSizeMB.Enabled = reEncodingVideo && qualityMode == 2 && !isLosslessOrProfile;
+            cmbTargetQuality.Enabled = reEncodingVideo && qualityMode == 3 && !isLosslessOrProfile;
+            chkTwoPass.Enabled = reEncodingVideo && qualityMode == 1 && !isLosslessOrProfile && CommandBuilder.SupportsTwoPass(videoCodec);
             cmbScale.Enabled = !isAudioOnly && !isCopyVideo;
+            chkPreventUpscale.Enabled = !isAudioOnly && !isCopyVideo && !string.IsNullOrEmpty(ComboValue(cmbScale));
             cmbFps.Enabled = !isAudioOnly && !isGif && !isCopyVideo;
             cmbProfile.Enabled = string.Equals(videoCodec, "libx264", StringComparison.OrdinalIgnoreCase) && !isAudioOnly && !isGif;
             cmbLevel.Enabled = cmbProfile.Enabled && cmbProfile.SelectedIndex > 0;
@@ -1816,9 +1876,16 @@ namespace AliHaFFMPEG
 
                 lvi.SubItems[1].Text = status;
                 lvi.ForeColor = GetQueueStatusColor(item.Status, highContrast);
-                lvi.ToolTipText = string.IsNullOrEmpty(item.Error)
-                    ? item.InputPath
-                    : item.InputPath + Environment.NewLine + item.Error;
+                var tip = item.InputPath;
+                if (!string.IsNullOrEmpty(item.ResultSummary))
+                {
+                    tip += Environment.NewLine + item.ResultSummary;
+                }
+                if (!string.IsNullOrEmpty(item.Error))
+                {
+                    tip += Environment.NewLine + item.Error;
+                }
+                lvi.ToolTipText = tip;
             }
         }
 
@@ -1880,6 +1947,7 @@ namespace AliHaFFMPEG
                     _sourceAudioBitrateKbps = null;
                     _selectedHasVideoStream = null;
                     _selectedIsStillImage = false;
+                    _selectedMediaInfo = null;
                 }
                 lblMediaInfo.Text = "Media info appears here when a file is selected.";
                 return;
@@ -1912,6 +1980,7 @@ namespace AliHaFFMPEG
                     _sourceAudioBitrateKbps = null;
                     _selectedHasVideoStream = null;
                     _selectedIsStillImage = false;
+                    _selectedMediaInfo = null;
                     lblMediaInfo.Text = "Media info unavailable for this file.";
                     BuildParams();
                 }
@@ -1924,20 +1993,44 @@ namespace AliHaFFMPEG
                 _sourceAudioBitrateKbps = info.AudioBitrateKbps;
                 _selectedHasVideoStream = info.HasVideoStream;
                 _selectedIsStillImage = info.IsStillImage;
+                _selectedMediaInfo = info;
             }
 
             var parts = new List<string>();
+            if (info.FileSizeBytes.HasValue && info.FileSizeBytes.Value > 0)
+            {
+                parts.Add(MediaInfoReader.FormatFileSize(info.FileSizeBytes.Value));
+            }
             if (info.Width.HasValue && info.Height.HasValue)
             {
-                parts.Add($"{info.Width}x{info.Height}");
+                var res = $"{info.Width}x{info.Height}";
+                if (info.Fps.HasValue)
+                {
+                    res += string.Create(CultureInfo.InvariantCulture, $" @ {info.Fps.Value:0.##}fps");
+                }
+                parts.Add(res);
             }
             if (!string.IsNullOrEmpty(info.VideoCodec))
             {
-                parts.Add("video: " + info.VideoCodec);
+                var v = "video: " + info.VideoCodec;
+                if (info.IsHdr)
+                {
+                    v += " (10-bit HDR)";
+                }
+                else if (!string.IsNullOrEmpty(info.PixelFormat))
+                {
+                    v += " (" + info.PixelFormat + ")";
+                }
+                parts.Add(v);
             }
             if (!string.IsNullOrEmpty(info.AudioCodec))
             {
-                parts.Add("audio: " + info.AudioCodec);
+                var a = "audio: " + info.AudioCodec;
+                if (info.AudioChannels.HasValue)
+                {
+                    a += " " + info.AudioChannels.Value.ToString(CultureInfo.InvariantCulture) + "ch";
+                }
+                parts.Add(a);
             }
             if (info.SubtitleCount > 0)
             {
@@ -2104,19 +2197,33 @@ namespace AliHaFFMPEG
 
             var failed = 0;
             var done = 0;
+            long totalInputBytes = 0;
+            long totalOutputBytes = 0;
             try
             {
                 for (var i = 0; i < items.Count; i++)
                 {
                     var item = items[i];
                     item.Error = null;
+                    item.ResultSummary = null;
                     item.Status = QueueStatus.Converting;
                     RefreshQueueRow(item);
                     lblProgress.Text = items.Count > 1
                         ? $"File {i + 1}/{items.Count}: {Path.GetFileName(item.InputPath)}"
                         : "Converting...";
 
-                    if ((!item.TotalSeconds.HasValue || !item.HasVideoStream.HasValue) && !string.IsNullOrEmpty(_ffprobePath))
+                    if (item.SourceInfo == null &&
+                        _selectedMediaInfo != null &&
+                        string.Equals(item.InputPath, txtFilePath.Text, StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.SourceInfo = _selectedMediaInfo;
+                        item.TotalSeconds = _selectedMediaInfo.DurationSeconds;
+                        item.AudioBitrateKbps = _selectedMediaInfo.AudioBitrateKbps;
+                        item.HasVideoStream = _selectedMediaInfo.HasVideoStream;
+                        item.IsStillImage = _selectedMediaInfo.IsStillImage;
+                    }
+
+                    if (item.SourceInfo == null && !string.IsNullOrEmpty(_ffprobePath))
                     {
                         try
                         {
@@ -2129,6 +2236,7 @@ namespace AliHaFFMPEG
                             }
                             if (probe != null)
                             {
+                                item.SourceInfo = probe;
                                 item.TotalSeconds = probe.DurationSeconds;
                                 item.AudioBitrateKbps = probe.AudioBitrateKbps;
                                 item.HasVideoStream = probe.HasVideoStream;
@@ -2142,6 +2250,7 @@ namespace AliHaFFMPEG
                     lock (_progressLock) { _totalDurationSeconds = item.TotalSeconds; }
 
                     int exitCode;
+                    string probeLogHeader = null;
                     if (canceled)
                     {
                         exitCode = -1;
@@ -2162,14 +2271,28 @@ namespace AliHaFFMPEG
                     }
                     else
                     {
-                        var useTwoPass = settings.QualityMode == QualityMode.TargetSizeMb &&
-                                         !CommandBuilder.IsAudioOnlyFormat(settings.Format) &&
-                                         !string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
-                                         item.HasVideoStream != false &&
-                                         CommandBuilder.SupportsTwoPass(settings.VideoCodec) &&
-                                         CommandBuilder.ComputeTargetBitrate(settings, item.TotalSeconds, item.AudioBitrateKbps).HasValue;
+                        var isVideoEncode = !CommandBuilder.IsAudioOnlyFormat(settings.Format) &&
+                                            !string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                                            !string.IsNullOrEmpty(settings.VideoCodec) &&
+                                            !string.Equals(settings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
+                                            !CommandBuilder.IgnoresQualitySettings(settings.VideoCodec) &&
+                                            item.HasVideoStream != false &&
+                                            !item.IsStillImage;
 
-                        if (useTwoPass)
+                        var useAutoOptimal = isVideoEncode && settings.QualityMode == QualityMode.AutoOptimal;
+                        var useTwoPass = isVideoEncode &&
+                                         CommandBuilder.SupportsTwoPass(settings.VideoCodec) &&
+                                         ((settings.QualityMode == QualityMode.TargetSizeMb &&
+                                           CommandBuilder.ComputeTargetBitrate(settings, item.TotalSeconds, item.AudioBitrateKbps).HasValue) ||
+                                          (settings.QualityMode == QualityMode.Bitrate &&
+                                           settings.TwoPass &&
+                                           !string.IsNullOrWhiteSpace(settings.VideoBitrate)));
+
+                        if (useAutoOptimal)
+                        {
+                            (exitCode, probeLogHeader) = await RunAutoOptimalAsync(settings, item).ConfigureAwait(true);
+                        }
+                        else if (useTwoPass)
                         {
                             exitCode = await RunTwoPassAsync(settings, item).ConfigureAwait(true);
                         }
@@ -2236,10 +2359,24 @@ namespace AliHaFFMPEG
                         item.Status = QueueStatus.Done;
                         _lastOutputPath = item.OutputPath;
                         done++;
+                        try
+                        {
+                            var inBytes = item.SourceInfo?.FileSizeBytes ?? (File.Exists(item.InputPath) ? new FileInfo(item.InputPath).Length : 0);
+                            var outBytes = File.Exists(item.OutputPath) ? new FileInfo(item.OutputPath).Length : 0;
+                            if (inBytes > 0 && outBytes > 0)
+                            {
+                                totalInputBytes += inBytes;
+                                totalOutputBytes += outBytes;
+                                item.ResultSummary = MediaInfoReader.FormatSavingsSummary(inBytes, outBytes);
+                            }
+                        }
+                        catch
+                        {
+                        }
                     }
 
                     RefreshQueueRow(item);
-                    WriteLogFile(item, exitCode);
+                    WriteLogFile(item, exitCode, probeLogHeader);
 
                     if (canceled && i < items.Count - 1)
                     {
@@ -2268,7 +2405,10 @@ namespace AliHaFFMPEG
                 var statusParts = new List<string> { $"{done}/{items.Count} converted" };
                 if (canceledCount > 0) statusParts.Add($"{canceledCount} canceled");
                 if (failed > 0) statusParts.Add($"{failed} failed");
-                lblProgress.Text = string.Join(", ", statusParts) + ".";
+                var savingsNote = done > 0 && totalInputBytes > 0 && totalOutputBytes > 0
+                    ? " (" + MediaInfoReader.FormatSavingsSummary(totalInputBytes, totalOutputBytes) + ")"
+                    : string.Empty;
+                lblProgress.Text = string.Join(", ", statusParts) + savingsNote + ".";
                 if (failed == 0 && canceledCount == 0 && done == items.Count && _totalDurationSeconds.HasValue)
                 {
                     progressBar1.Value = 100;
@@ -2340,6 +2480,124 @@ namespace AliHaFFMPEG
                     $"Batch finished: {done} converted, {failed} failed.\n\nUse 'Retry Failed' or 'Open Last Log' for details.",
                     "Batch completed with errors", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        private async Task<(int ExitCode, string ProbeLog)> RunAutoOptimalAsync(ConversionSettings settings, QueueItem item)
+        {
+            var probeLines = new List<string>();
+            if (!txtLog.IsDisposed)
+            {
+                txtLog.Text = "Analyzing perceptual quality samples..." + Environment.NewLine;
+            }
+
+            var useVmaf = _filtersDetected
+                ? _supportsLibVmaf
+                : (await EncoderCatalog.DetectFiltersAsync(_ffmpegPath, _convertCts.Token).ConfigureAwait(true)).Contains("libvmaf");
+
+            var logProgress = new Progress<string>(line =>
+            {
+                if (string.IsNullOrEmpty(line))
+                {
+                    return;
+                }
+                probeLines.Add(line);
+                if (!txtLog.IsDisposed)
+                {
+                    txtLog.AppendText(line + Environment.NewLine);
+                    txtLog.SelectionStart = txtLog.TextLength;
+                    txtLog.ScrollToCaret();
+                }
+            });
+
+            var statusProgress = new Progress<(int Step, int TotalSteps, int CandidateCrf)>(info =>
+            {
+                if (!IsDisposed && !Disposing && converting)
+                {
+                    lblProgress.Text = $"Analyzing optimal quality: probe {info.Step}/{info.TotalSteps} (CRF {info.CandidateCrf})...";
+                }
+            });
+
+            OptimalQualityResult optResult;
+            try
+            {
+                optResult = await QualityOptimizer.FindOptimalCrfAsync(
+                    _ffmpegPath,
+                    settings,
+                    item.InputPath,
+                    item.SourceInfo,
+                    useVmaf,
+                    logProgress,
+                    statusProgress,
+                    _convertCts.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (canceled && !_formCts.IsCancellationRequested)
+            {
+                return (-1, string.Join(Environment.NewLine, probeLines));
+            }
+            catch (Exception ex)
+            {
+                item.Error = ex.Message;
+                return (-1, string.Join(Environment.NewLine, probeLines));
+            }
+
+            if (canceled || IsDisposed || Disposing)
+            {
+                return (-1, string.Join(Environment.NewLine, probeLines));
+            }
+
+            if (optResult.ExceededSourceBitrate)
+            {
+                var warnLine = "[Auto Optimal] Warning: estimated output bitrate meets or exceeds source bitrate.";
+                probeLines.Add(warnLine);
+            }
+
+            var resolved = new ConversionSettings
+            {
+                VideoCodec = settings.VideoCodec,
+                Crf = optResult.ChosenCrf,
+                QualityMode = QualityMode.Crf,
+                TargetQuality = settings.TargetQuality,
+                AudioCodec = settings.AudioCodec,
+                AudioBitrate = settings.AudioBitrate,
+                Profile = settings.Profile,
+                Level = settings.Level,
+                EncoderPreset = settings.EncoderPreset,
+                Tune = settings.Tune,
+                PixFormat = settings.PixFormat,
+                ScaleHeight = settings.ScaleHeight,
+                PreventUpscale = settings.PreventUpscale,
+                Fps = settings.Fps,
+                Subtitles = settings.Subtitles,
+                Format = settings.Format,
+                TrimStartSeconds = settings.TrimStartSeconds,
+                TrimEndSeconds = settings.TrimEndSeconds,
+                ExtraArgs = settings.ExtraArgs
+            };
+
+            List<string> args;
+            try
+            {
+                args = CommandBuilder.BuildArguments(
+                    resolved, item.InputPath, item.OutputPath,
+                    item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage);
+            }
+            catch (ArgumentException ex)
+            {
+                item.Error = ex.Message;
+                return (-1, string.Join(Environment.NewLine, probeLines));
+            }
+
+            var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, item.OutputPath);
+            UpdateCommandPreview(displayCmd);
+            _currentPass = 1;
+            _totalPasses = 1;
+            var exitCode = await RunFfmpegAsync(args, displayCmd).ConfigureAwait(true);
+            var probeHeader = string.Join(Environment.NewLine, probeLines);
+            if (!string.IsNullOrEmpty(probeHeader) && !txtLog.IsDisposed)
+            {
+                txtLog.Text = probeHeader + Environment.NewLine + Environment.NewLine + txtLog.Text;
+            }
+            return (exitCode, probeHeader);
         }
 
         private async Task<int> RunTwoPassAsync(ConversionSettings settings, QueueItem item)
@@ -2827,7 +3085,7 @@ namespace AliHaFFMPEG
             }
         }
 
-        private void WriteLogFile(QueueItem item, int exitCode)
+        private void WriteLogFile(QueueItem item, int exitCode, string extraHeader = null)
         {
             try
             {
@@ -2860,8 +3118,17 @@ namespace AliHaFFMPEG
                 sb.AppendLine("Output:   " + item.OutputPath);
                 sb.AppendLine("Command:  ffmpeg " + (_lastRunArgs ?? "<see Command & Log tab>"));
                 sb.AppendLine("ExitCode: " + exitCode);
+                if (!string.IsNullOrEmpty(item.ResultSummary))
+                {
+                    sb.AppendLine("Size:     " + item.ResultSummary);
+                }
                 sb.AppendLine("Finished: " + DateTime.Now);
                 sb.AppendLine();
+                if (!string.IsNullOrEmpty(extraHeader))
+                {
+                    sb.AppendLine(extraHeader);
+                    sb.AppendLine();
+                }
                 sb.AppendLine(tail);
 
                 File.WriteAllText(logPath, sb.ToString());
@@ -2975,6 +3242,7 @@ namespace AliHaFFMPEG
             public bool ShutdownWhenDone { get; set; }
             public bool NotifyWhenDone { get; set; }
             public string UpdateRepository { get; set; }
+            public bool? PreventUpscale { get; set; }
         }
 
         private void LoadUiSettings()
@@ -2996,6 +3264,12 @@ namespace AliHaFFMPEG
                 txtDestFolder.Text = s.DestFolder ?? string.Empty;
                 chkShutdown.Checked = s.ShutdownWhenDone;
                 chkNotify.Checked = s.NotifyWhenDone;
+                if (s.PreventUpscale.HasValue)
+                {
+                    _applyingPreset = true;
+                    try { chkPreventUpscale.Checked = s.PreventUpscale.Value; }
+                    finally { _applyingPreset = false; }
+                }
 
                 var repo = s.UpdateRepository?.Trim();
                 if (!string.IsNullOrEmpty(repo) &&
@@ -3040,7 +3314,8 @@ namespace AliHaFFMPEG
                     DestFolder = txtDestFolder.Text,
                     ShutdownWhenDone = chkShutdown.Checked,
                     NotifyWhenDone = chkNotify.Checked,
-                    UpdateRepository = repo
+                    UpdateRepository = repo,
+                    PreventUpscale = chkPreventUpscale.Checked
                 };
                 AppUpdater.WriteFileAtomically(Path.Combine(PresetsDir, "settings.json"), JsonSerializer.Serialize(s, JsonWriteOptions));
             }

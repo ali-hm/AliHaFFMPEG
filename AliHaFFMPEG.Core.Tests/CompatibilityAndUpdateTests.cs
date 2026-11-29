@@ -163,6 +163,51 @@ namespace AliHaFFMPEG.Core.Tests
                 new ConversionSettings { ExtraArgs = "positional_output.mkv" }, "mkv"),
                 w => w.Contains("positional token"));
         }
+
+        [Fact]
+        public void OptimizationHints_FlagBloatAudioStarvationAndHdrBitDepthLoss()
+        {
+            var source = new MediaInfo
+            {
+                HasVideoStream = true,
+                FileSizeBytes = 20L * 1024 * 1024,
+                DurationSeconds = 120,
+                VideoBitrateKbps = 1200,
+                AudioBitrateKbps = 128,
+                PixelFormat = "yuv420p10le",
+                IsHdr = true
+            };
+
+            var bloat = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "libx264",
+                    QualityMode = QualityMode.TargetSizeMb,
+                    TargetSizeMb = 25,
+                    AudioCodec = "aac",
+                    AudioBitrate = "128k"
+                }, "mp4", source);
+            Assert.Contains(bloat, h => h.Contains("exceeds source"));
+
+            var starved = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "libx264",
+                    QualityMode = QualityMode.TargetSizeMb,
+                    TargetSizeMb = 3,
+                    AudioCodec = "aac",
+                    AudioBitrate = "192k"
+                }, "mp4", source);
+            Assert.Contains(starved, h => h.Contains("budget"));
+
+            var hdrLoss = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "libx265",
+                    PixFormat = "yuv420p"
+                }, "mkv", source);
+            Assert.Contains(hdrLoss, h => h.Contains("10-bit/HDR"));
+        }
     }
 
     public class UpdateCheckerTests

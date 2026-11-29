@@ -310,5 +310,66 @@ namespace AliHaFFMPEG.Core.Tests
             var formatted = CommandBuilder.FormatCommandLine(new[] { "-metadata", @"path=C:\My Dir\" });
             Assert.Equal(@"-metadata ""path=C:\My Dir\\""", formatted);
         }
+
+        [Fact]
+        public void PreventUpscale_UsesMinLanczosExpression_WhileDefaultStaysLegacy()
+        {
+            var legacy = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "libx264", ScaleHeight = "1080" }, "in.mp4", "out.mkv");
+            Assert.Contains("-vf scale=-2:1080 ", legacy);
+
+            var noUpscale = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "libx264", ScaleHeight = "1080", PreventUpscale = true }, "in.mp4", "out.mkv");
+            Assert.Contains("scale=-2:'min(1080,ih)':flags=lanczos", noUpscale);
+        }
+
+        [Fact]
+        public void Vp9_AddsGoodDeadlineCpuUsedAndRowMtWithoutPresetFlag()
+        {
+            var s = new ConversionSettings { VideoCodec = "libvpx-vp9", Crf = 32, EncoderPreset = "slow", Format = "webm" };
+            var args = CommandBuilder.Build(s, "in.mp4", "out.webm");
+            Assert.Contains("-crf 32 -b:v 0 ", args);
+            Assert.Contains("-deadline good ", args);
+            Assert.Contains("-cpu-used 1 ", args);
+            Assert.Contains("-row-mt 1 ", args);
+            Assert.DoesNotContain("-preset", args);
+
+            var overridden = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "libvpx-vp9", Crf = 32, ExtraArgs = "-cpu-used 4", Format = "webm" }, "in.mp4", "out.webm");
+            Assert.Equal(1, overridden.Split("-cpu-used").Length - 1);
+        }
+
+        [Fact]
+        public void Nvenc_EmitsSpatialAqAndLookaheadUnlessOverridden()
+        {
+            var args = CommandBuilder.Build(new ConversionSettings { VideoCodec = "hevc_nvenc", Crf = 24 }, "in.mp4", "out.mkv");
+            Assert.Contains("-spatial-aq 1 ", args);
+            Assert.Contains("-rc-lookahead 32 ", args);
+
+            var custom = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "h264_nvenc", Crf = 22, ExtraArgs = "-spatial-aq 0" }, "in.mp4", "out.mkv");
+            Assert.DoesNotContain("-spatial-aq 1", custom);
+            Assert.Contains("-spatial-aq 0", custom);
+        }
+
+        [Fact]
+        public void SvtAv1_SupportsTwoPass_AndAutoOptimalUsesCodecFallbackCrf()
+        {
+            Assert.True(CommandBuilder.SupportsTwoPass("libsvtav1"));
+            Assert.True(CommandBuilder.SupportsTwoPass("libaom-av1"));
+            Assert.Equal("26-38", CommandBuilder.RecommendedCrfRange("libsvtav1"));
+            Assert.Equal("20-28", CommandBuilder.RecommendedCrfRange("libx265"));
+            Assert.Equal("18-24", CommandBuilder.RecommendedCrfRange("libx264"));
+
+            var autoArgs = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "libsvtav1", QualityMode = QualityMode.AutoOptimal, Format = "mkv" },
+                "in.mp4", "out.mkv");
+            Assert.Contains("-crf 32 -b:v 0 ", autoArgs);
+
+            var resolvedArgs = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "libsvtav1", QualityMode = QualityMode.AutoOptimal, Crf = 37, Format = "mkv" },
+                "in.mp4", "out.mkv");
+            Assert.Contains("-crf 37 -b:v 0 ", resolvedArgs);
+        }
     }
 }

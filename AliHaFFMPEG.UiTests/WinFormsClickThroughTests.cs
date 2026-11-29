@@ -98,7 +98,11 @@ namespace AliHaFFMPEG.UiTests
 
             // Audit UIA3 names on Advanced tab and verify quick-flag chips exist
             SelectTab(win, "Advanced");
-            foreach (var chipId in new[] { "btnFlagFaststart", "btnFlagNoAudio", "btnFlagNoVideo", "btnFlagMapAll", "btnFlagDeinterlace" })
+            foreach (var chipId in new[]
+            {
+                "btnFlagFaststart", "btnFlagNoAudio", "btnFlagNoVideo", "btnFlagMapAll",
+                "btnFlagDeinterlace", "btnFlagDenoise", "btnFlagFilmGrain", "btnFlagStereo"
+            })
             {
                 Assert.False(WaitById(win, chipId).IsOffscreen);
             }
@@ -144,16 +148,16 @@ namespace AliHaFFMPEG.UiTests
             Wait.UntilInputIsProcessed();
             _output.WriteLine("PASS: sidebar preset filter + lstBuiltInPresets -> applied Web / YouTube 1080p cleanly");
 
-            // Presets... modal opens, lists all 18 presets, closes on Escape
+            // Presets... modal opens, lists all 21 presets, closes on Escape
             InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
             var presetsDialog = WaitForDialog(session, "Presets");
             var lvPresets = WaitById(presetsDialog, "lvPresets");
             var presetRows = lvPresets.FindAllDescendants(cf =>
                 cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
-            Assert.Equal(18, presetRows.Length);
+            Assert.Equal(21, presetRows.Length);
             SendEscapeToDialog(presetsDialog);
             WaitUntilNoDialogs(session);
-            _output.WriteLine("PASS: btnBrowsePresets -> opened PresetBrowserForm (18 presets) and closed with Escape");
+            _output.WriteLine("PASS: btnBrowsePresets -> opened PresetBrowserForm (21 presets) and closed with Escape");
 
             // Re-open Presets..., select a preset, click Apply
             InvokeButtonAsync(WaitById(win, "btnBrowsePresets"));
@@ -197,28 +201,40 @@ namespace AliHaFFMPEG.UiTests
             WaitUntilNoDialogs(session);
             _output.WriteLine("PASS: btnDeletePreset -> confirmed and deleted 'FlaUiSmokePreset'");
 
-            // Quality modes on Video tab: Bitrate and Target Size toggle inputs and trigger empty-value warnings
+            // Quality modes on Video tab: Bitrate, Target Size, Auto Optimal, and 2-Pass / PreventUpscale toggles
             SelectTab(win, "Video");
             SelectBuiltInPreset(win, "Web / YouTube 1080p");
             var cmbQualityMode = WaitById(win, "cmbQualityMode").AsComboBox();
+            var cmbTargetQuality = WaitById(win, "cmbTargetQuality");
+            var chkPreventUpscale = WaitById(win, "chkPreventUpscale").AsCheckBox();
+            var chkTwoPass = WaitById(win, "chkTwoPass");
+            Assert.True(chkPreventUpscale.IsChecked);
+            Assert.True(chkPreventUpscale.IsEnabled);
+            Assert.False(cmbTargetQuality.IsEnabled);
+
             SelectComboItemContaining(session, cmbQualityMode, "Video Bitrate");
             AssertModifiedBadge(win, expectedVisible: true);
             var txtVideoBitrate = WaitById(win, "txtVideoBitrate");
             var cmbCrf = WaitById(win, "cmbCrf");
-            WaitForCondition(() => txtVideoBitrate.IsEnabled && !cmbCrf.IsEnabled,
+            WaitForCondition(() => txtVideoBitrate.IsEnabled && !cmbCrf.IsEnabled && chkTwoPass.IsEnabled,
                 TimeSpan.FromSeconds(3), "Video Bitrate mode did not toggle control enabled states.");
             var lblWarnings = WaitById(win, "lblWarnings");
             WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("no bitrate is set"),
                 TimeSpan.FromSeconds(3), "Missing bitrate warning was not shown.");
-            _output.WriteLine("PASS: cmbQualityMode=Video Bitrate -> enabled txtVideoBitrate, disabled cmbCrf, showed Modified badge and warning");
+            _output.WriteLine("PASS: cmbQualityMode=Video Bitrate -> enabled txtVideoBitrate and chkTwoPass, disabled cmbCrf, showed Modified badge and warning");
 
             SelectComboItemContaining(session, cmbQualityMode, "Target Size");
             var txtTargetSize = WaitById(win, "txtTargetSizeMB");
-            WaitForCondition(() => txtTargetSize.IsEnabled && !txtVideoBitrate.IsEnabled,
+            WaitForCondition(() => txtTargetSize.IsEnabled && !txtVideoBitrate.IsEnabled && !chkTwoPass.IsEnabled,
                 TimeSpan.FromSeconds(3), "Target Size mode did not enable txtTargetSizeMB.");
             WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("no size in MB is set"),
                 TimeSpan.FromSeconds(3), "Missing target size warning was not shown.");
             _output.WriteLine("PASS: cmbQualityMode=Target Size (MB) -> enabled txtTargetSizeMB and showed warning");
+
+            SelectComboItemContaining(session, cmbQualityMode, "Auto Optimal");
+            WaitForCondition(() => cmbTargetQuality.IsEnabled && !cmbCrf.IsEnabled && !txtTargetSize.IsEnabled,
+                TimeSpan.FromSeconds(3), "Auto Optimal mode did not enable cmbTargetQuality.");
+            _output.WriteLine("PASS: cmbQualityMode=Auto Optimal -> enabled cmbTargetQuality and disabled manual CRF/Bitrate/Size");
 
             // Switching to lossless codec disables quality controls and clears missing-size warning
             var cmbVideoCodec = WaitById(win, "cmbVideoCodec").AsComboBox();
@@ -234,6 +250,9 @@ namespace AliHaFFMPEG.UiTests
             // Video settings -> General, Audio, and Subtitle settings -> WebM warning + control updates
             SelectComboItemExact(session, cmbVideoCodec, "libx264");
             SelectComboItemContaining(session, cmbQualityMode, "CRF");
+            SelectComboItemContaining(session, cmbCrf.AsComboBox(), "63");
+            Assert.Contains("63", ReadText(cmbCrf));
+            SelectComboItemContaining(session, cmbCrf.AsComboBox(), "23");
             SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "fast");
             SelectComboItemExact(session, WaitById(win, "cmbTune").AsComboBox(), "animation");
             SelectComboItemExact(session, WaitById(win, "cmbPixFormat").AsComboBox(), "yuv420p");
@@ -273,6 +292,12 @@ namespace AliHaFFMPEG.UiTests
             InvokeButtonAsync(WaitById(win, "btnFlagNoAudio"));
             WaitForCondition(() => !ReadText(txtExtraArgs).Contains("-an"),
                 TimeSpan.FromSeconds(3), "btnFlagNoAudio toggle did not remove -an.");
+            InvokeButtonAsync(WaitById(win, "btnFlagStereo"));
+            WaitForCondition(() => ReadText(txtExtraArgs).Contains("-ac 2") && ReadText(txtAdvPreview).Contains("-ac 2"),
+                TimeSpan.FromSeconds(3), "btnFlagStereo did not add -ac 2.");
+            InvokeButtonAsync(WaitById(win, "btnFlagStereo"));
+            WaitForCondition(() => !ReadText(txtExtraArgs).Contains("-ac 2"),
+                TimeSpan.FromSeconds(3), "btnFlagStereo toggle did not remove -ac 2.");
             _output.WriteLine("PASS: Video/Audio/Advanced controls & quick-flag chips updated command preview");
 
             // Command & Log live command preview and Copy Command button
@@ -621,6 +646,49 @@ namespace AliHaFFMPEG.UiTests
             {
                 try { Directory.Delete(persistedTemp, true); } catch { }
             }
+        }
+
+        [Fact]
+        public void ClickThrough_AutoOptimal_SampleSearch_AndCompression()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Auto Optimal live UI test.");
+
+            using var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg));
+            var win = session.MainWindow;
+
+            var inputClip = Path.Combine(session.TempRoot, "auto_opt_clip.mp4");
+            var outputDir = Path.Combine(session.TempRoot, "out_auto");
+            Directory.CreateDirectory(outputDir);
+            CreateSampleClip(ffmpeg, inputClip, durationSeconds: 2.0, size: "320x240");
+
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+
+            WaitById(win, "txtFilePath").AsTextBox().Text = inputClip;
+            WaitById(win, "txtDestFolder").AsTextBox().Text = outputDir;
+
+            SelectTab(win, "Video");
+            SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+            SelectComboItemContaining(session, WaitById(win, "cmbQualityMode").AsComboBox(), "Auto Optimal");
+            SelectComboItemContaining(session, WaitById(win, "cmbTargetQuality").AsComboBox(), "Compact");
+
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+
+            var lblProgress = WaitById(win, "lblProgress");
+            WaitForCondition(() => ReadText(lblProgress).Contains("1/1 converted"),
+                TimeSpan.FromSeconds(60),
+                () => "Auto Optimal conversion did not finish cleanly. Progress=" + ReadText(lblProgress));
+
+            var outputFiles = Directory.GetFiles(outputDir);
+            Assert.Single(outputFiles);
+            Assert.True(new FileInfo(outputFiles[0]).Length > 0);
+            Assert.Empty(Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*"));
+
+            SelectTab(win, "Command");
+            var logText = ReadText(WaitById(win, "txtLog"));
+            Assert.Contains("[Auto Optimal]", logText, StringComparison.Ordinal);
+            _output.WriteLine("PASS: Auto Optimal sample search, log trace, and output verification passed");
         }
 
         [Fact]
@@ -1289,8 +1357,9 @@ namespace AliHaFFMPEG.UiTests
             SelectTab(win, "Video");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Video",
-                "cmbVideoCodec", "cmbQualityMode", "cmbCrf", "txtVideoBitrate", "txtTargetSizeMB",
-                "cmbPreset", "cmbScale", "cmbFps", "cmbPixFormat", "cmbProfile", "cmbLevel", "cmbTune");
+                "cmbVideoCodec", "cmbQualityMode", "cmbCrf", "txtVideoBitrate", "txtTargetSizeMB", "cmbTargetQuality",
+                "cmbPreset", "cmbScale", "cmbFps", "cmbPixFormat", "cmbProfile", "cmbLevel", "cmbTune",
+                "chkPreventUpscale", "chkTwoPass");
 
             SelectTab(win, "Audio");
             Wait.UntilInputIsProcessed();
@@ -1306,7 +1375,8 @@ namespace AliHaFFMPEG.UiTests
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Advanced",
                 "txtExtraArgs", "btnFlagFaststart", "btnFlagNoAudio", "btnFlagNoVideo",
-                "btnFlagMapAll", "btnFlagDeinterlace", "txtAdvancedCommandPreview");
+                "btnFlagMapAll", "btnFlagDeinterlace", "btnFlagDenoise", "btnFlagFilmGrain", "btnFlagStereo",
+                "txtAdvancedCommandPreview");
             AssertVerticalOrder(tabs, $"{sizeLabel} Advanced stack",
                 "txtExtraArgs", "btnFlagFaststart", "txtAdvancedCommandPreview");
 

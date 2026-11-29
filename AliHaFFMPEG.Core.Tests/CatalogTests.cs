@@ -89,6 +89,23 @@ Encoders:
         {
             Assert.Contains(expectedFragment, EncoderCatalog.Describe(name));
         }
+
+        [Fact]
+        public void ParseFilterList_DetectsVmafAndSsimFilters()
+        {
+            const string sampleFilters = @"
+Filters:
+  T.. = Timeline support
+  ... libvmaf           VV->V      Calculate the VMAF between two video streams.
+  T.. ssim              VV->V      Calculate the SSIM between two video frames.
+  ... hqdn3d            V->V       Apply a High Quality 3D Denoiser.
+";
+            var filters = EncoderCatalog.ParseFilterList(sampleFilters);
+            Assert.Contains("libvmaf", filters);
+            Assert.Contains("ssim", filters);
+            Assert.Contains("hqdn3d", filters);
+            Assert.DoesNotContain("Filters:", filters);
+        }
     }
 
     public class ContainerCatalogTests

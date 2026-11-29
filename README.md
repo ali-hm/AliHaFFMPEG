@@ -9,15 +9,15 @@ parameter, and watch real progress with ETA.
 ## Features
 
 - **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, custom-styled modern controls, and a 6-tab parameter inspector (`General`, `Video`, `Audio`, `Subtitle`, `Advanced`, `Command & Log`)
-- **Searchable preset sidebar**: 18 built-in one-click presets with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
+- **Searchable preset sidebar**: 21 built-in one-click presets (including AV1 10-bit + Opus, HEVC 1080p, and Auto Optimal) with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
 - **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
 - **Windows Explorer context menu**: opt in from **About** (**Add Explorer menu**) to add `"Convert with AliHa FFMPEG"` for folders and supported media files (per-user `HKCU` on Windows 10, plus top-level Windows 11 menu via a lightweight sparse package built alongside `AliHaFFMPEG.exe`, silent when Developer Mode is on or one UAC prompt otherwise with automatic classic fallback), forwarding selections into the running window without shifting settings out of `%APPDATA%`
-- **Live media info**: resolution, codecs, duration and bitrate via ffprobe
+- **Live media info & savings summary**: source resolution, codecs, frame rate, HDR/bit-depth detection, file size, duration, and bitrate via ffprobe, plus post-conversion size and savings percentage
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
-- **Full parameter control**: video/audio codec, quality mode (CRF, fixed bitrate, or target file size MB), preset, tune, pixel format, profile/level, scale, frame rate, container, output naming mode, subtitle handling (copy/mov_text/drop), trim start/end
-- **Advanced tab & quick flags**: raw extra FFmpeg arguments with one-click toggle chips (`+faststart`, `-an`, `-vn`, `-map 0`, `yadif`) and live synchronized command preview
-- **Hardware encoding**: NVENC / QSV / AMF are auto-detected and listed when present
-- **Codec/container compatibility warnings** before a conversion starts
+- **Full parameter control**: video/audio codec, quality mode (CRF `0-63` with codec sweet-spot hints, fixed bitrate with optional 2-pass, target file size MB, or **Auto Optimal (VMAF/SSIM)** perceptual search across Compact/Balanced/High targets), preset, tune, pixel format, profile/level, scale with **Never upscale** guard, frame rate, container, output naming mode, subtitle handling (copy/mov_text/drop), trim start/end
+- **Advanced tab & quick flags**: raw extra FFmpeg arguments with one-click toggle chips (`+faststart`, `-an`, `-vn`, `-map 0`, `yadif`, `Light Denoise`, `AV1 Film Grain`, `Stereo (2ch)`) and live synchronized command preview
+- **Hardware & filter detection**: NVENC (with spatial AQ and lookahead) / QSV / AMF and `libvmaf` availability are auto-detected at startup
+- **Pre-encode compatibility & optimization hints**: catches codec/container mismatches plus target bloat, low video bitrate budgets, and 10-bit HDR to 8-bit loss before encoding starts
 - **Command & Log tab**: inspect and copy the exact ffmpeg command, view live output log, and open per-job log files
 - **Self-updating & High Contrast support**: checks GitHub releases silently on startup, one-click download + install, optional ffmpeg build downloader, and automatic OS High Contrast adaptation
 - **Options**: notify when done, shut down PC when done, open output folder

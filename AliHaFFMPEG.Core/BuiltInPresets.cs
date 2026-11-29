@@ -17,8 +17,48 @@ namespace AliHaFFMPEG.Core
                 AudioCodec = "aac",
                 AudioBitrate = "192k",
                 Scale = "1080",
+                PreventUpscale = true,
                 Format = "mp4",
                 Subs = "mov_text"
+            },
+            ["Smallest size (AV1 10-bit + Opus)"] = new MyPreset
+            {
+                VideoCodec = "libsvtav1",
+                CRF = 34,
+                Preset = "medium",
+                PixFormat = "yuv420p10le",
+                Scale = "1080",
+                PreventUpscale = true,
+                AudioCodec = "libopus",
+                AudioBitrate = "96k",
+                Subs = "copy",
+                Format = "mkv"
+            },
+            ["Compact universal (HEVC 1080p)"] = new MyPreset
+            {
+                VideoCodec = "libx265",
+                CRF = 25,
+                Preset = "slow",
+                Scale = "1080",
+                PreventUpscale = true,
+                AudioCodec = "aac",
+                AudioBitrate = "128k",
+                Subs = "mov_text",
+                Format = "mp4"
+            },
+            ["Auto Optimal (smallest good quality)"] = new MyPreset
+            {
+                VideoCodec = "libsvtav1",
+                QualityMode = "AutoOptimal",
+                TargetQuality = "Balanced",
+                Preset = "medium",
+                PixFormat = "yuv420p10le",
+                Scale = "1080",
+                PreventUpscale = true,
+                AudioCodec = "libopus",
+                AudioBitrate = "96k",
+                Subs = "copy",
+                Format = "mkv"
             },
             ["Half the size (H.265 / x265)"] = new MyPreset
             {
@@ -57,11 +97,12 @@ namespace AliHaFFMPEG.Core
             {
                 VideoCodec = "libx264",
                 CRF = 28,
-                Preset = "veryfast",
+                Preset = "medium",
                 PixFormat = "yuv420p",
                 AudioCodec = "aac",
                 AudioBitrate = "96k",
                 Scale = "720",
+                PreventUpscale = true,
                 Format = "mp4",
                 Subs = "drop"
             },
@@ -97,6 +138,7 @@ namespace AliHaFFMPEG.Core
                 AudioCodec = "aac",
                 AudioBitrate = "128k",
                 Scale = "720",
+                PreventUpscale = true,
                 Format = "mp4",
                 Subs = "mov_text"
             },
@@ -104,11 +146,12 @@ namespace AliHaFFMPEG.Core
             {
                 VideoCodec = "libx264",
                 CRF = 30,
-                Preset = "superfast",
+                Preset = "medium",
                 PixFormat = "yuv420p",
                 AudioCodec = "aac",
                 AudioBitrate = "96k",
                 Scale = "480",
+                PreventUpscale = true,
                 Format = "mp4",
                 Subs = "drop"
             },
@@ -127,6 +170,7 @@ namespace AliHaFFMPEG.Core
                 VideoCodec = "libx265",
                 CRF = 24,
                 Preset = "slower",
+                PixFormat = "yuv420p10le",
                 AudioCodec = "aac",
                 AudioBitrate = "192k",
                 Format = "mkv"
@@ -204,7 +248,11 @@ namespace AliHaFFMPEG.Core
             else if (!string.IsNullOrEmpty(p.VideoCodec))
             {
                 var video = "video: " + p.VideoCodec;
-                if (string.Equals(p.QualityMode, "TargetSizeMb", StringComparison.OrdinalIgnoreCase) &&
+                if (string.Equals(p.QualityMode, "AutoOptimal", StringComparison.OrdinalIgnoreCase))
+                {
+                    video += " Auto Optimal (" + (string.IsNullOrEmpty(p.TargetQuality) ? "Balanced" : p.TargetQuality) + ")";
+                }
+                else if (string.Equals(p.QualityMode, "TargetSizeMb", StringComparison.OrdinalIgnoreCase) &&
                     !string.IsNullOrEmpty(p.TargetSizeMb))
                 {
                     video += " ~" + p.TargetSizeMb + " MB";
@@ -212,7 +260,7 @@ namespace AliHaFFMPEG.Core
                 else if (string.Equals(p.QualityMode, "Bitrate", StringComparison.OrdinalIgnoreCase) &&
                          !string.IsNullOrEmpty(p.VideoBitrate))
                 {
-                    video += " " + p.VideoBitrate;
+                    video += " " + p.VideoBitrate + (p.TwoPass == true ? " 2-pass" : string.Empty);
                 }
                 else if (p.CRF.HasValue)
                 {
@@ -248,7 +296,7 @@ namespace AliHaFFMPEG.Core
 
             if (!string.IsNullOrEmpty(p.Scale))
             {
-                parts.Add(p.Scale + "p");
+                parts.Add(p.Scale + "p" + (p.PreventUpscale == true ? " max" : string.Empty));
             }
 
             if (!string.IsNullOrEmpty(p.Fps))

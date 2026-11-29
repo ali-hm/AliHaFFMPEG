@@ -255,5 +255,35 @@ namespace AliHaFFMPEG.Core.Tests
         {
             Assert.Equal(expected, MediaInfoReader.ParseDurationOutput(output));
         }
+
+        [Fact]
+        public void ExtendedJson_ParsesSizeFpsPixFmtHdrAndAudioChannels()
+        {
+            const string hdrJson = @"{
+  ""streams"": [
+    { ""codec_type"": ""video"", ""codec_name"": ""hevc"", ""width"": 3840, ""height"": 2160, ""pix_fmt"": ""yuv420p10le"", ""color_transfer"": ""smpte2084"", ""r_frame_rate"": ""24000/1001"", ""avg_frame_rate"": ""24000/1001"", ""bit_rate"": ""15000000"" },
+    { ""codec_type"": ""audio"", ""codec_name"": ""eac3"", ""channels"": 6, ""bit_rate"": ""640000"" }
+  ],
+  ""format"": { ""duration"": ""120.0"", ""size"": ""234600000"", ""bit_rate"": ""15640000"" }
+}";
+            var info = MediaInfoReader.ParseMediaInfoJson(hdrJson);
+            Assert.NotNull(info);
+            Assert.Equal(234600000L, info.FileSizeBytes.Value);
+            Assert.Equal(15000.0, info.VideoBitrateKbps.Value, 1);
+            Assert.Equal(23.976, info.Fps.Value, 2);
+            Assert.Equal("yuv420p10le", info.PixelFormat);
+            Assert.Equal("smpte2084", info.ColorTransfer);
+            Assert.True(info.IsHdr);
+            Assert.Equal(6, info.AudioChannels.Value);
+        }
+
+        [Fact]
+        public void FormatFileSizeAndSavingsSummary_UseInvariantFormatting()
+        {
+            Assert.Equal("512 B", MediaInfoReader.FormatFileSize(512));
+            Assert.Equal("2 MB", MediaInfoReader.FormatFileSize(2 * 1024 * 1024));
+            Assert.Equal("10 MB -> 4 MB, 60% saved", MediaInfoReader.FormatSavingsSummary(10 * 1024 * 1024, 4 * 1024 * 1024));
+            Assert.Equal("10 MB -> 12 MB, +20% larger", MediaInfoReader.FormatSavingsSummary(10 * 1024 * 1024, 12 * 1024 * 1024));
+        }
     }
 }

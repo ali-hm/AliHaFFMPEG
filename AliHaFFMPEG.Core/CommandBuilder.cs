@@ -65,6 +65,105 @@ namespace AliHaFFMPEG.Core
                    codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>Maps UI speed names onto libvpx-vp9 -cpu-used values (0..5; 2 balances speed and size).</summary>
+        public static string MapVp9CpuUsed(string preset)
+        {
+            if (string.IsNullOrEmpty(preset))
+            {
+                return "2";
+            }
+
+            switch (preset.Trim().ToLowerInvariant())
+            {
+                case "ultrafast": return "5";
+                case "superfast":
+                case "veryfast": return "4";
+                case "faster":
+                case "fast": return "3";
+                case "medium": return "2";
+                case "slow": return "1";
+                case "slower":
+                case "veryslow":
+                case "placebo": return "0";
+                default: return "2";
+            }
+        }
+
+        /// <summary>Concise CRF/CQ sweet-spot range guidance for the active encoder.</summary>
+        public static string RecommendedCrfRange(string codec)
+        {
+            if (string.IsNullOrEmpty(codec) ||
+                string.Equals(codec, "copy", StringComparison.OrdinalIgnoreCase) ||
+                IgnoresQualitySettings(codec))
+            {
+                return null;
+            }
+
+            if (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase))
+            {
+                return "26-38";
+            }
+
+            if (codec.Equals("libvpx-vp9", StringComparison.OrdinalIgnoreCase))
+            {
+                return "24-36";
+            }
+
+            if (codec.Equals("libvpx", StringComparison.OrdinalIgnoreCase))
+            {
+                return "18-32";
+            }
+
+            if (IsHevcCodec(codec))
+            {
+                return "20-28";
+            }
+
+            if (codec.Equals("libx264", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_amf", StringComparison.OrdinalIgnoreCase))
+            {
+                return "18-24";
+            }
+
+            return null;
+        }
+
+        public static int GetDefaultAutoOptimalCrf(string codec)
+        {
+            if (string.IsNullOrEmpty(codec))
+            {
+                return 23;
+            }
+
+            if (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase))
+            {
+                return 32;
+            }
+
+            if (codec.Equals("libvpx-vp9", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libvpx", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase))
+            {
+                return 30;
+            }
+
+            if (IsHevcCodec(codec))
+            {
+                return 25;
+            }
+
+            return 22;
+        }
+
         /// <summary>Maps UI x264 speed names onto values accepted by NVENC, QSV, and SVT-AV1.</summary>
         public static string NormalizeEncoderPreset(string codec, string preset)
         {
@@ -190,7 +289,7 @@ namespace AliHaFFMPEG.Core
         {
             return codec != null && new[]
             {
-                "libx264", "libx265", "libvpx", "libvpx-vp9", "mpeg4", "mpeg2video", "mpeg1video"
+                "libx264", "libx265", "libvpx", "libvpx-vp9", "libsvtav1", "libaom-av1", "mpeg4", "mpeg2video", "mpeg1video"
             }.Contains(codec, StringComparer.OrdinalIgnoreCase);
         }
 
@@ -417,6 +516,38 @@ namespace AliHaFFMPEG.Core
                         args.Add(NormalizeEncoderPreset(videoCodec, s.EncoderPreset));
                     }
 
+                    if (string.Equals(videoCodec, "libvpx-vp9", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!HasExtraFlag(extraTokens, "-deadline"))
+                        {
+                            args.Add("-deadline");
+                            args.Add("good");
+                        }
+                        if (!HasExtraFlag(extraTokens, "-cpu-used"))
+                        {
+                            args.Add("-cpu-used");
+                            args.Add(MapVp9CpuUsed(s.EncoderPreset));
+                        }
+                        if (!HasExtraFlag(extraTokens, "-row-mt"))
+                        {
+                            args.Add("-row-mt");
+                            args.Add("1");
+                        }
+                    }
+                    else if (videoCodec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!HasExtraFlag(extraTokens, "-spatial-aq"))
+                        {
+                            args.Add("-spatial-aq");
+                            args.Add("1");
+                        }
+                        if (!HasExtraFlag(extraTokens, "-rc-lookahead"))
+                        {
+                            args.Add("-rc-lookahead");
+                            args.Add("32");
+                        }
+                    }
+
                     if (!string.IsNullOrEmpty(s.Tune) && SupportsTune(videoCodec, s.Tune))
                     {
                         args.Add("-tune");
@@ -456,7 +587,10 @@ namespace AliHaFFMPEG.Core
                     if (!string.IsNullOrEmpty(s.ScaleHeight))
                     {
                         // Run user filters (e.g. yadif deinterlace) before scaling.
-                        extraVideoFilters.Add("scale=-2:" + s.ScaleHeight.Trim());
+                        var h = s.ScaleHeight.Trim();
+                        extraVideoFilters.Add(s.PreventUpscale
+                            ? $"scale=-2:'min({h},ih)':flags=lanczos"
+                            : "scale=-2:" + h);
                         args.Add("-vf");
                         args.Add(string.Join(",", extraVideoFilters));
                     }
@@ -657,6 +791,13 @@ namespace AliHaFFMPEG.Core
                    string.Equals(codec, "prores", StringComparison.OrdinalIgnoreCase);
         }
 
+        private static bool HasExtraFlag(List<string> extraTokens, string flag)
+        {
+            return extraTokens != null && extraTokens.Any(t =>
+                string.Equals(t, flag, StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith(flag + "=", StringComparison.OrdinalIgnoreCase));
+        }
+
         private static void AppendQuality(List<string> args, ConversionSettings s, double? totalDurationSeconds,
             double? sourceAudioKbps)
         {
@@ -684,6 +825,10 @@ namespace AliHaFFMPEG.Core
                     }
                     break;
 
+                case QualityMode.AutoOptimal:
+                    AppendConstantQualityValue(args, s.VideoCodec, s.Crf ?? GetDefaultAutoOptimalCrf(s.VideoCodec));
+                    break;
+
                 default:
                     AppendConstantQuality(args, s);
                     break;
@@ -697,9 +842,11 @@ namespace AliHaFFMPEG.Core
                 return;
             }
 
-            var codec = s.VideoCodec;
-            var crf = s.Crf.Value;
+            AppendConstantQualityValue(args, s.VideoCodec, s.Crf.Value);
+        }
 
+        private static void AppendConstantQualityValue(List<string> args, string codec, int crf)
+        {
             if (IsHardwareEncoder(codec))
             {
                 AppendHardwareQuality(args, codec, crf);

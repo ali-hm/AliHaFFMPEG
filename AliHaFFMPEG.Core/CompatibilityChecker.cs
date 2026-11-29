@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace AliHaFFMPEG.Core
@@ -273,6 +274,120 @@ namespace AliHaFFMPEG.Core
             }
 
             return warnings;
+        }
+
+        /// <summary>
+        /// Non-blocking size and quality efficiency hints driven by probed source media metadata.
+        /// Displayed alongside validation warnings in the UI without gating batch conversions.
+        /// </summary>
+        public static IList<string> GetOptimizationHints(ConversionSettings settings, string format, MediaInfo mediaInfo)
+        {
+            var hints = new List<string>();
+            if (settings == null || mediaInfo == null)
+            {
+                return hints;
+            }
+
+            var container = string.IsNullOrEmpty(format) ? settings.Format : format;
+            container = (container ?? "mkv").ToLowerInvariant();
+            var info = ContainerCatalog.Find(container);
+            var video = settings.VideoCodec;
+            var audio = CommandBuilder.NormalizeAudioCodec(settings.AudioCodec);
+            var isCopyVideo = string.Equals(video, "copy", StringComparison.OrdinalIgnoreCase);
+            var hasVideo = !string.IsNullOrEmpty(video) && !isCopyVideo &&
+                           (info == null || (!info.AudioOnly && !info.ImageOnly));
+
+            List<string> extraTokens = null;
+            if (!string.IsNullOrWhiteSpace(settings.ExtraArgs))
+            {
+                try { extraTokens = FfmpegArgValidator.TokenizeExtraArgs(settings.ExtraArgs); }
+                catch { extraTokens = null; }
+            }
+            var hasExtraNoAudio = extraTokens != null &&
+                                  extraTokens.Any(t => string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase));
+
+            if (settings.QualityMode == QualityMode.AutoOptimal &&
+                hasVideo &&
+                !CommandBuilder.IgnoresQualitySettings(video) &&
+                (mediaInfo.IsStillImage || !mediaInfo.HasVideoStream))
+            {
+                hints.Add("Auto Optimal targets video streams and will fall back to standard settings for still images or audio-only inputs.");
+            }
+
+            if (!hasVideo || CommandBuilder.IgnoresQualitySettings(video))
+            {
+                return hints;
+            }
+
+            var effectiveDuration = CommandBuilder.GetEffectiveDurationSeconds(settings, mediaInfo.DurationSeconds);
+
+            if (settings.QualityMode == QualityMode.TargetSizeMb &&
+                settings.TargetSizeMb.HasValue && settings.TargetSizeMb.Value > 0)
+            {
+                if (!settings.TrimStartSeconds.HasValue && !settings.TrimEndSeconds.HasValue &&
+                    mediaInfo.FileSizeBytes.HasValue &&
+                    settings.TargetSizeMb.Value * 1048576.0 >= mediaInfo.FileSizeBytes.Value * 0.98)
+                {
+                    hints.Add(string.Create(CultureInfo.InvariantCulture,
+                        $"Target size ({settings.TargetSizeMb.Value:0.#} MB) meets or exceeds source ({MediaInfoReader.FormatFileSize(mediaInfo.FileSizeBytes.Value)}) - output may not shrink."));
+                }
+
+                if (effectiveDuration.HasValue && effectiveDuration.Value > 0)
+                {
+                    var totalKbps = settings.TargetSizeMb.Value * 8192.0 / effectiveDuration.Value;
+                    var audioKbps = ResolvePlannedAudioKbps(settings, audio, mediaInfo, hasExtraNoAudio);
+                    if (audioKbps > 0 && totalKbps > 0 &&
+                        (audioKbps > totalKbps * 0.30 || (totalKbps - audioKbps) < 180.0))
+                    {
+                        var sharePct = Math.Min(99, (int)Math.Round(audioKbps * 100.0 / totalKbps));
+                        var remainingVideo = Math.Max(0, (int)Math.Round(totalKbps - audioKbps));
+                        hints.Add(string.Create(CultureInfo.InvariantCulture,
+                            $"Audio uses ~{sharePct}% of target size budget (leaving {remainingVideo} kb/s for video) - lower audio bitrate, switch to libopus, use Stereo Downmix (-ac 2), or downscale."));
+                    }
+                }
+            }
+            else if (settings.QualityMode == QualityMode.Bitrate &&
+                     FfmpegArgValidator.TryParseBitrateKbps(settings.VideoBitrate, out var targetVbr) &&
+                     mediaInfo.VideoBitrateKbps.HasValue &&
+                     targetVbr >= mediaInfo.VideoBitrateKbps.Value * 0.95)
+            {
+                hints.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"Target video bitrate ({Math.Round(targetVbr):0} kb/s) meets or exceeds source ({Math.Round(mediaInfo.VideoBitrateKbps.Value):0} kb/s) - output may be larger than source."));
+            }
+
+            var sourceIs10Bit = mediaInfo.IsHdr ||
+                                (mediaInfo.PixelFormat != null && mediaInfo.PixelFormat.Contains("10", StringComparison.OrdinalIgnoreCase));
+            if (sourceIs10Bit && string.Equals(settings.PixFormat, "yuv420p", StringComparison.OrdinalIgnoreCase))
+            {
+                hints.Add("Source video is 10-bit/HDR; forcing yuv420p drops bit depth and can cause banding. Use yuv420p10le or leave Pixel Format blank.");
+            }
+
+            return hints;
+        }
+
+        private static double ResolvePlannedAudioKbps(
+            ConversionSettings settings, string normalizedAudio, MediaInfo mediaInfo, bool hasExtraNoAudio)
+        {
+            if (hasExtraNoAudio || (mediaInfo.AudioBitrateKbps.HasValue && mediaInfo.AudioBitrateKbps.Value == 0))
+            {
+                return 0.0;
+            }
+
+            if (!string.IsNullOrEmpty(settings.AudioBitrate) &&
+                !string.Equals(normalizedAudio, "copy", StringComparison.OrdinalIgnoreCase) &&
+                FfmpegArgValidator.TryParseBitrateKbps(settings.AudioBitrate, out var parsed) &&
+                parsed > 0)
+            {
+                return parsed;
+            }
+
+            if (string.Equals(normalizedAudio, "copy", StringComparison.OrdinalIgnoreCase) &&
+                mediaInfo.AudioBitrateKbps.HasValue && mediaInfo.AudioBitrateKbps.Value > 0)
+            {
+                return mediaInfo.AudioBitrateKbps.Value;
+            }
+
+            return 128.0;
         }
 
         private static bool In(string value, params string[] candidates)

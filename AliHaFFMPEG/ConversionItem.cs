@@ -18,6 +18,8 @@ namespace AliHaFFMPEG
         public double? AudioBitrateKbps { get; set; }
         public bool? HasVideoStream { get; set; }
         public bool IsStillImage { get; set; }
+        public Core.MediaInfo SourceInfo { get; set; }
+        public string ResultSummary { get; set; }
         public string Error { get; set; }
     }
 }

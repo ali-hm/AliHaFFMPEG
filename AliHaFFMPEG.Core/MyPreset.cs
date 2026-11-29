@@ -28,7 +28,10 @@ namespace AliHaFFMPEG.Core
         public string Subs { get; set; }
         public string ExtraArgs { get; set; }
         public string QualityMode { get; set; }
+        public string TargetQuality { get; set; }
         public string VideoBitrate { get; set; }
         public string TargetSizeMb { get; set; }
+        public bool? PreventUpscale { get; set; }
+        public bool? TwoPass { get; set; }
     }
 }

@@ -22,6 +22,9 @@ namespace AliHaFFMPEG.Core.Tests
         [InlineData("Old TV / USB player (H.264 High 4.1)")]
         [InlineData("Fit in 25 MB (target size)")]
         [InlineData("Web / YouTube 1080p (H.264 + AAC)")]
+        [InlineData("Smallest size (AV1 10-bit + Opus)")]
+        [InlineData("Compact universal (HEVC 1080p)")]
+        [InlineData("Auto Optimal (smallest good quality)")]
         [InlineData("Discord / WhatsApp (small)")]
         [InlineData("Remux (copy, no re-encode)")]
         [InlineData("Extract audio (MP3 320k)")]
@@ -57,7 +60,15 @@ namespace AliHaFFMPEG.Core.Tests
                     Format = preset.Format,
                     Subtitles = preset.Subs,
                     ExtraArgs = preset.ExtraArgs,
-                    QualityMode = preset.QualityMode == "TargetSizeMb" ? QualityMode.TargetSizeMb : QualityMode.Crf,
+                    QualityMode = string.Equals(preset.QualityMode, "TargetSizeMb", StringComparison.OrdinalIgnoreCase)
+                        ? QualityMode.TargetSizeMb
+                        : string.Equals(preset.QualityMode, "Bitrate", StringComparison.OrdinalIgnoreCase)
+                            ? QualityMode.Bitrate
+                            : string.Equals(preset.QualityMode, "AutoOptimal", StringComparison.OrdinalIgnoreCase)
+                                ? QualityMode.AutoOptimal
+                                : QualityMode.Crf,
+                    PreventUpscale = preset.PreventUpscale ?? false,
+                    TwoPass = preset.TwoPass ?? false,
                     TargetSizeMb = preset.TargetSizeMb == null
                         ? (double?)null
                         : double.Parse(preset.TargetSizeMb, CultureInfo.InvariantCulture)
@@ -115,10 +126,12 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
-        public void PresetCount_IsAtLeast18()
+        public void PresetCount_IsAtLeast21()
         {
-            Assert.True(BuiltInPresets.All.Count >= 18,
+            Assert.True(BuiltInPresets.All.Count >= 21,
                 $"Only {BuiltInPresets.All.Count} built-in presets found");
+            Assert.Contains("Auto Optimal", BuiltInPresets.Describe(BuiltInPresets.All["Auto Optimal (smallest good quality)"]));
+            Assert.Contains("1080p max", BuiltInPresets.Describe(BuiltInPresets.All["Smallest size (AV1 10-bit + Opus)"]));
         }
 
         [Fact]
