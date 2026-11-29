@@ -100,6 +100,64 @@ namespace AliHaFFMPEG
 
         [DllImport("gdi32.dll")]
         public static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+        private static extern int SetWindowTheme(IntPtr hWnd, string pszSubAppName, string pszSubIdList);
+
+        [DllImport("uxtheme.dll", EntryPoint = "#135", SetLastError = true)]
+        private static extern int SetPreferredAppMode(int preferredAppMode);
+
+        [DllImport("uxtheme.dll", EntryPoint = "#133", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AllowDarkModeForWindow(IntPtr hWnd, [MarshalAs(UnmanagedType.Bool)] bool allow);
+
+        [DllImport("uxtheme.dll", EntryPoint = "#136", SetLastError = true)]
+        private static extern void FlushMenuThemes();
+
+        private static bool? _lastAppDarkMode;
+
+        public static void ApplyPreferredAppDarkMode(bool dark)
+        {
+            if (_lastAppDarkMode == dark || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+            {
+                return;
+            }
+
+            try
+            {
+                // Require SetPreferredAppMode(ForceDark) before DarkMode_Explorer, otherwise Windows strips visual styles to classic 3D scrollbars.
+                _ = SetPreferredAppMode(dark ? 2 : 0);
+                FlushMenuThemes();
+                _lastAppDarkMode = dark;
+            }
+            catch
+            {
+            }
+        }
+
+        public static void ApplyDarkScrollbars(Control control, bool dark)
+        {
+            if (control == null || control.IsDisposed || !control.IsHandleCreated)
+            {
+                return;
+            }
+
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 18362))
+            {
+                return;
+            }
+
+            ApplyPreferredAppDarkMode(dark);
+            try
+            {
+                _ = AllowDarkModeForWindow(control.Handle, dark);
+                _ = SetWindowTheme(control.Handle, dark ? "DarkMode_Explorer" : string.Empty, null);
+                _ = RedrawWindow(control.Handle, IntPtr.Zero, IntPtr.Zero, RdwFrame | RdwInvalidate);
+            }
+            catch
+            {
+            }
+        }
     }
 
     internal sealed class ModernButton : Button
@@ -856,6 +914,7 @@ namespace AliHaFFMPEG
         {
             var hc = SystemInformation.HighContrast;
             BorderStyle = hc ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
+            ModernNativeMethods.ApplyDarkScrollbars(this, !hc);
             if (IsHandleCreated && !IsDisposed)
             {
                 _ = ModernNativeMethods.RedrawWindow(
@@ -864,6 +923,12 @@ namespace AliHaFFMPEG
                     IntPtr.Zero,
                     ModernNativeMethods.RdwFrame | ModernNativeMethods.RdwInvalidate);
             }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ModernNativeMethods.ApplyDarkScrollbars(this, !SystemInformation.HighContrast);
         }
 
         protected override void OnGotFocus(EventArgs e)
@@ -973,12 +1038,14 @@ namespace AliHaFFMPEG
             BorderStyle = hc ? BorderStyle.Fixed3D : _darkBorderStyle;
             BackColor = hc ? SystemColors.Window : WorkbenchTheme.InputBg;
             ForeColor = hc ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            ModernNativeMethods.ApplyDarkScrollbars(this, !hc);
             Invalidate();
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            ModernNativeMethods.ApplyDarkScrollbars(this, !SystemInformation.HighContrast);
             AttachHeaderSubclass();
         }
 
@@ -1066,7 +1133,7 @@ namespace AliHaFFMPEG
             var textX = e.Bounds.X + pad;
             var fg = selected ? Color.White : e.Item.ForeColor;
 
-            if (e.ColumnIndex == 1 && e.Item.Tag is QueueItem queueItem)
+            if (e.ColumnIndex == 2 && e.Item.Tag is QueueItem queueItem)
             {
                 var dotSize = ModernPaint.ScalePx(this, 7);
                 var dotY = e.Bounds.Y + ((e.Bounds.Height - dotSize) / 2);
@@ -1370,6 +1437,30 @@ namespace AliHaFFMPEG
                 using var focusPen = new Pen(WorkbenchTheme.AccentText) { DashStyle = DashStyle.Dot };
                 g.DrawRectangle(focusPen, focusRect);
             }
+        }
+    }
+
+    internal sealed class ModernListBox : ListBox
+    {
+        public ModernListBox()
+        {
+            ApplyThemeMode();
+        }
+
+        public void ApplyThemeMode()
+        {
+            var hc = SystemInformation.HighContrast;
+            BorderStyle = BorderStyle.None;
+            BackColor = hc ? SystemColors.Window : WorkbenchTheme.SidebarBg;
+            ForeColor = hc ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            ModernNativeMethods.ApplyDarkScrollbars(this, !hc);
+            Invalidate();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            ModernNativeMethods.ApplyDarkScrollbars(this, !SystemInformation.HighContrast);
         }
     }
 

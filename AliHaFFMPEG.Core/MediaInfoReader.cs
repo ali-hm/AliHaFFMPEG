@@ -284,6 +284,38 @@ namespace AliHaFFMPEG.Core
                 : string.Create(CultureInfo.InvariantCulture, $"{inLabel} -> {outLabel}, +{Math.Abs(deltaPct)}% larger");
         }
 
+        public static string FormatCompactSavings(long? inputBytes, long? outputBytes, bool approximate = false)
+        {
+            if (!outputBytes.HasValue || outputBytes.Value <= 0)
+            {
+                return string.Empty;
+            }
+
+            var prefix = approximate ? "~" : string.Empty;
+            var outLabel = prefix + FormatFileSize(outputBytes.Value);
+            if (!inputBytes.HasValue || inputBytes.Value <= 0)
+            {
+                return outLabel;
+            }
+
+            var deltaPct = (int)Math.Round((outputBytes.Value - inputBytes.Value) * 100.0 / inputBytes.Value);
+            if (deltaPct == 0)
+            {
+                return outLabel + " (0%, 1x)";
+            }
+
+            if (deltaPct < 0)
+            {
+                var ratio = inputBytes.Value / (double)outputBytes.Value;
+                var ratioText = ratio >= 10.0
+                    ? ratio.ToString("0", CultureInfo.InvariantCulture)
+                    : ratio.ToString("0.#", CultureInfo.InvariantCulture);
+                return string.Create(CultureInfo.InvariantCulture, $"{outLabel} ({deltaPct}%, {ratioText}x)");
+            }
+
+            return string.Create(CultureInfo.InvariantCulture, $"{outLabel} (+{deltaPct}%)");
+        }
+
         private static bool IsHdrTransfer(string transfer)
         {
             return string.Equals(transfer, "smpte2084", StringComparison.OrdinalIgnoreCase) ||

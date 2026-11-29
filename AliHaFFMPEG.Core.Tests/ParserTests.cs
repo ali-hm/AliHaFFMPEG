@@ -284,6 +284,10 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal("2 MB", MediaInfoReader.FormatFileSize(2 * 1024 * 1024));
             Assert.Equal("10 MB -> 4 MB, 60% saved", MediaInfoReader.FormatSavingsSummary(10 * 1024 * 1024, 4 * 1024 * 1024));
             Assert.Equal("10 MB -> 12 MB, +20% larger", MediaInfoReader.FormatSavingsSummary(10 * 1024 * 1024, 12 * 1024 * 1024));
+            Assert.Equal("4 MB (-60%, 2.5x)", MediaInfoReader.FormatCompactSavings(10 * 1024 * 1024, 4 * 1024 * 1024));
+            Assert.Equal("~4 MB (-60%, 2.5x)", MediaInfoReader.FormatCompactSavings(10 * 1024 * 1024, 4 * 1024 * 1024, approximate: true));
+            Assert.Equal("12 MB (+20%)", MediaInfoReader.FormatCompactSavings(10 * 1024 * 1024, 12 * 1024 * 1024));
+            Assert.Equal("4 MB", MediaInfoReader.FormatCompactSavings(null, 4 * 1024 * 1024));
         }
     }
 }

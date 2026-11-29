@@ -339,7 +339,8 @@ namespace AliHaFFMPEG.UiTests
             }
             Assert.StartsWith("Releases on GitHub", WaitById(about, "lnkReleases").Name, StringComparison.Ordinal);
             Assert.StartsWith("Source code on GitHub", WaitById(about, "lnkGithub").Name, StringComparison.Ordinal);
-            _output.WriteLine("PASS: AboutForm -> all links, labels, and action buttons present with UIA names");
+            Assert.Contains("3.0.0", ReadText(WaitById(about, "lblVersion")), StringComparison.Ordinal);
+            _output.WriteLine("PASS: AboutForm -> all links, labels, version 3.0.0, and action buttons present with UIA names");
 
             // Escape closes AboutForm via CancelButton
             SendEscapeToDialog(about);
@@ -457,9 +458,29 @@ namespace AliHaFFMPEG.UiTests
                 TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
             SelectBuiltInPreset(win, "Remux (copy");
 
-            // Set paths, toggle checkboxes safely (leave unchecked), run Convert
+            // Queue clip first to verify Est. / Output column populates from background probe & updates live
             WaitById(win, "txtFilePath").AsTextBox().Text = inputClip;
             WaitById(win, "txtDestFolder").AsTextBox().Text = outputDir;
+            InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+
+            var lstQueueEl = WaitById(win, "lstQueue");
+            var headerNames = lstQueueEl.FindAllDescendants(cf => cf.ByControlType(ControlType.HeaderItem))
+                .Select(h => h.Name ?? string.Empty).ToList();
+            Assert.Contains(headerNames, h => h.Contains("Est. / Output", StringComparison.OrdinalIgnoreCase));
+
+            WaitForCondition(() =>
+                {
+                    var row = lstQueueEl.FindFirstDescendant(cf =>
+                        cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+                    if (row == null) return false;
+                    var cells = row.FindAllChildren().Select(ReadText).ToList();
+                    return cells.Count >= 3 &&
+                           (cells[1].Contains("KB", StringComparison.Ordinal) ||
+                            cells[1].Contains("MB", StringComparison.Ordinal) ||
+                            cells[1].Contains("B", StringComparison.Ordinal));
+                },
+                TimeSpan.FromSeconds(10), "lstQueue Est. / Output column did not populate estimate for queued file.");
+            _output.WriteLine("PASS: lstQueue -> Est. / Output column populated live estimate before conversion");
 
             var chkNotify = WaitById(win, "chkNotify").AsCheckBox();
             chkNotify.IsChecked = true;
@@ -493,7 +514,13 @@ namespace AliHaFFMPEG.UiTests
             var queueItems = WaitById(win, "lstQueue").FindAllDescendants(cf =>
                 cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
             Assert.Single(queueItems);
-            _output.WriteLine("PASS: lstQueue -> shows 1 completed row, updates lblQueueCount, and hides lblQueueEmpty");
+            var doneCells = queueItems[0].FindAllChildren().Select(ReadText).ToList();
+            Assert.True(doneCells.Count >= 3, "Expected 3 columns on completed queue row.");
+            Assert.False(doneCells[1].StartsWith("~", StringComparison.Ordinal),
+                $"Completed Est. / Output cell should show exact size instead of estimate, got '{doneCells[1]}'.");
+            Assert.Contains("%", doneCells[1], StringComparison.Ordinal);
+            Assert.Equal("Done", doneCells[2]);
+            _output.WriteLine("PASS: lstQueue -> shows exact output size & delta in Est. / Output, Done in Status, and hides lblQueueEmpty");
 
             // Command & Log tab shows real ffmpeg output
             SelectTab(win, "Command");
@@ -768,6 +795,8 @@ namespace AliHaFFMPEG.UiTests
                     Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, enter1.Effect);
                     SimulateDragDrop(sidebar, new[] { clip1 });
                     Assert.Single(lstQueue.Items);
+                    Assert.Equal(3, lstQueue.Columns.Count);
+                    Assert.Equal(3, lstQueue.Items[0].SubItems.Count);
                     Assert.Equal(Path.GetFullPath(clip1), txtFile.Text);
 
                     // Drop folder recursively onto Command & Log RichTextBox (verifying RichTextBox accepts FileDrop)

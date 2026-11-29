@@ -87,6 +87,8 @@ namespace AliHaFFMPEG
         private bool _formLoaded;
         private bool _closingConfirmed;
         private readonly List<QueueItem> _queue = new List<QueueItem>();
+        private readonly Queue<QueueItem> _queueProbeBacklog = new Queue<QueueItem>();
+        private bool _queueProbeRunning;
         private string _lastRunArgs;
         private string _lastLogFile;
         private string _lastOutputPath;
@@ -276,7 +278,8 @@ namespace AliHaFFMPEG
             cmbSavedPresets_SelectedIndexChanged(sender, e);
             UpdateControlStates();
             UpdateQueueEmptyState();
-            colStatus.Width = ScalePx(150);
+            colEstimatedSize.Width = ScalePx(170);
+            colStatus.Width = ScalePx(130);
             lstQueue_SizeChanged(lstQueue, EventArgs.Empty);
             ApplyThemeColors();
             UpdateWrappedLabelWidths();
@@ -1221,6 +1224,7 @@ namespace AliHaFFMPEG
                 try { lenient = BuildSettings(strict: false); } catch { lenient = new ConversionSettings(); }
                 UpdateInfoLabels(lenient);
                 UpdateActiveSummary(lenient);
+                RefreshPendingQueueEstimates(null);
                 lblWarnings.Visible = true;
                 lblWarnings.Text = "Invalid setting: " + ex.Message;
                 UpdateWrappedLabelWidths();
@@ -1228,6 +1232,7 @@ namespace AliHaFFMPEG
             }
             UpdateInfoLabels(settings);
             UpdateActiveSummary(settings);
+            RefreshPendingQueueEstimates(settings);
             UpdateWrappedLabelWidths();
 
             if (!string.IsNullOrEmpty(txtFilePath.Text) && File.Exists(txtFilePath.Text))
@@ -1763,12 +1768,243 @@ namespace AliHaFFMPEG
         private void AddToQueue(string path)
         {
             var item = new QueueItem { InputPath = path, Status = QueueStatus.Pending };
+            if (_selectedMediaInfo != null &&
+                string.Equals(path, txtFilePath.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                item.SourceInfo = _selectedMediaInfo;
+                item.TotalSeconds = _selectedMediaInfo.DurationSeconds;
+                item.AudioBitrateKbps = _selectedMediaInfo.AudioBitrateKbps;
+                item.HasVideoStream = _selectedMediaInfo.HasVideoStream;
+                item.IsStillImage = _selectedMediaInfo.IsStillImage;
+                item.InputSizeBytes = _selectedMediaInfo.FileSizeBytes;
+                item.ProbeAttempted = true;
+            }
+            else
+            {
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        item.InputSizeBytes = new FileInfo(path).Length;
+                    }
+                }
+                catch
+                {
+                }
+            }
+
             _queue.Add(item);
-            var lvi = new ListViewItem(Path.GetFileName(path)) { Tag = item, ToolTipText = path };
+            var activeSettings = GetEstimateSettings();
+            var lvi = new ListViewItem(Path.GetFileName(path)) { Tag = item };
+            lvi.SubItems.Add(FormatQueueSizeCell(item, activeSettings));
             lvi.SubItems.Add("Pending");
+            lvi.ToolTipText = BuildQueueRowToolTip(item, activeSettings);
             lstQueue.Items.Add(lvi);
             UpdateQueueEmptyState();
+
+            if (item.SourceInfo == null && !item.ProbeAttempted && !string.IsNullOrEmpty(_ffprobePath))
+            {
+                _queueProbeBacklog.Enqueue(item);
+                if (!_queueProbeRunning)
+                {
+                    _ = RunQueueProbeLoopAsync();
+                }
+            }
         }
+
+        private ConversionSettings GetEstimateSettings()
+        {
+            try
+            {
+                var settings = BuildSettings();
+                CommandBuilder.Validate(settings, null);
+                return settings;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void RefreshPendingQueueEstimates(ConversionSettings activeSettings)
+        {
+            if (lstQueue == null || lstQueue.IsDisposed || lstQueue.Items.Count == 0)
+            {
+                return;
+            }
+
+            var hasPendingOrConverting = _queue.Any(x => x.Status == QueueStatus.Pending || x.Status == QueueStatus.Converting);
+            if (!hasPendingOrConverting)
+            {
+                return;
+            }
+
+            lstQueue.BeginUpdate();
+            try
+            {
+                foreach (ListViewItem lvi in lstQueue.Items)
+                {
+                    if (lvi.Tag is QueueItem item &&
+                        (item.Status == QueueStatus.Pending || item.Status == QueueStatus.Converting))
+                    {
+                        if (lvi.SubItems.Count > 1)
+                        {
+                            lvi.SubItems[1].Text = FormatQueueSizeCell(item, activeSettings);
+                        }
+                        lvi.ToolTipText = BuildQueueRowToolTip(item, activeSettings);
+                    }
+                }
+            }
+            finally
+            {
+                lstQueue.EndUpdate();
+            }
+        }
+
+        private async Task RunQueueProbeLoopAsync()
+        {
+            if (_queueProbeRunning)
+            {
+                return;
+            }
+
+            _queueProbeRunning = true;
+            try
+            {
+                while (_queueProbeBacklog.Count > 0)
+                {
+                    if (IsDisposed || Disposing || _closingConfirmed || _formCts.IsCancellationRequested ||
+                        string.IsNullOrEmpty(_ffprobePath) || converting)
+                    {
+                        break;
+                    }
+
+                    var item = _queueProbeBacklog.Dequeue();
+                    if (!_queue.Contains(item) || item.SourceInfo != null || item.Status != QueueStatus.Pending)
+                    {
+                        continue;
+                    }
+
+                    MediaInfo info = null;
+                    try
+                    {
+                        info = await MediaInfoReader.GetMediaInfoAsync(_ffprobePath, item.InputPath, _formCts.Token)
+                            .ConfigureAwait(true);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        info = null;
+                    }
+
+                    if (IsDisposed || Disposing || _closingConfirmed)
+                    {
+                        break;
+                    }
+
+                    item.ProbeAttempted = true;
+                    if (info != null)
+                    {
+                        item.SourceInfo = info;
+                        item.TotalSeconds = info.DurationSeconds;
+                        item.AudioBitrateKbps = info.AudioBitrateKbps;
+                        item.HasVideoStream = info.HasVideoStream;
+                        item.IsStillImage = info.IsStillImage;
+                        if (info.FileSizeBytes.HasValue && info.FileSizeBytes.Value > 0)
+                        {
+                            item.InputSizeBytes = info.FileSizeBytes;
+                        }
+                    }
+
+                    if (_queue.Contains(item))
+                    {
+                        RefreshQueueRow(item, GetEstimateSettings());
+                    }
+                }
+            }
+            finally
+            {
+                _queueProbeRunning = false;
+            }
+        }
+
+        private string FormatQueueSizeCell(QueueItem item, ConversionSettings activeSettings)
+        {
+            if (item == null)
+            {
+                return "-";
+            }
+
+            if (item.Status == QueueStatus.Done)
+            {
+                var summary = MediaInfoReader.FormatCompactSavings(item.InputSizeBytes, item.OutputSizeBytes);
+                return string.IsNullOrEmpty(summary) ? "-" : summary;
+            }
+
+            if (item.Status == QueueStatus.Failed || item.Status == QueueStatus.Canceled)
+            {
+                return "-";
+            }
+
+            if (item.SourceInfo != null)
+            {
+                if (activeSettings == null)
+                {
+                    return "-";
+                }
+
+                var est = CommandBuilder.EstimateOutputSize(activeSettings, item.SourceInfo);
+                if (est == null)
+                {
+                    return "-";
+                }
+
+                return !string.IsNullOrEmpty(est.FormattedWithRatio) ? est.FormattedWithRatio : est.FormattedSize;
+            }
+
+            return !item.ProbeAttempted && !string.IsNullOrEmpty(_ffprobePath) ? "..." : "-";
+        }
+
+        private static string BuildQueueRowToolTip(QueueItem item, ConversionSettings activeSettings)
+        {
+            if (item == null)
+            {
+                return string.Empty;
+            }
+
+            var tip = item.InputPath ?? string.Empty;
+            if (item.Status == QueueStatus.Pending || item.Status == QueueStatus.Converting)
+            {
+                if (item.SourceInfo != null && activeSettings != null)
+                {
+                    var est = CommandBuilder.EstimateOutputSize(activeSettings, item.SourceInfo);
+                    if (est != null)
+                    {
+                        var estText = !string.IsNullOrEmpty(est.FormattedWithRatio) ? est.FormattedWithRatio : est.FormattedSize;
+                        var inPrefix = item.InputSizeBytes.HasValue && item.InputSizeBytes.Value > 0
+                            ? $"Input: {MediaInfoReader.FormatFileSize(item.InputSizeBytes.Value)} | "
+                            : string.Empty;
+                        tip += Environment.NewLine + inPrefix + "Estimated output: " + estText;
+                    }
+                }
+            }
+            else if (!string.IsNullOrEmpty(item.ResultSummary))
+            {
+                tip += Environment.NewLine + item.ResultSummary;
+            }
+
+            if (!string.IsNullOrEmpty(item.Error))
+            {
+                tip += Environment.NewLine + item.Error;
+            }
+
+            return tip;
+        }
+
+        private bool _adjustingQueueColumns;
 
         private void UpdateQueueEmptyState()
         {
@@ -1781,6 +2017,36 @@ namespace AliHaFFMPEG
             {
                 lblQueueEmpty.Visible = count == 0;
                 CenterQueueEmptyLabel();
+            }
+            AdjustQueueColumnWidths();
+        }
+
+        private void AdjustQueueColumnWidths()
+        {
+            if (_adjustingQueueColumns || lstQueue == null || lstQueue.IsDisposed || !lstQueue.IsHandleCreated)
+            {
+                return;
+            }
+
+            var minFileWidth = ScalePx(120);
+            var reserved = colEstimatedSize.Width + colStatus.Width + ScalePx(2);
+            if (lstQueue.ClientSize.Width <= reserved + minFileWidth)
+            {
+                return;
+            }
+
+            var targetWidth = lstQueue.ClientSize.Width - reserved;
+            if (colFile.Width != targetWidth)
+            {
+                _adjustingQueueColumns = true;
+                try
+                {
+                    colFile.Width = targetWidth;
+                }
+                finally
+                {
+                    _adjustingQueueColumns = false;
+                }
             }
         }
 
@@ -1849,14 +2115,12 @@ namespace AliHaFFMPEG
         private void lstQueue_SizeChanged(object sender, EventArgs e)
         {
             CenterQueueEmptyLabel();
-            if (lstQueue.ClientSize.Width > colStatus.Width + 140)
-            {
-                colFile.Width = lstQueue.ClientSize.Width - colStatus.Width - 4;
-            }
+            AdjustQueueColumnWidths();
         }
 
-        private void RefreshQueueRow(QueueItem item)
+        private void RefreshQueueRow(QueueItem item, ConversionSettings activeSettings = null)
         {
+            var settings = activeSettings ?? GetEstimateSettings();
             var highContrast = SystemInformation.HighContrast;
             foreach (ListViewItem lvi in lstQueue.Items)
             {
@@ -1874,18 +2138,16 @@ namespace AliHaFFMPEG
                     _ => "Pending"
                 };
 
-                lvi.SubItems[1].Text = status;
+                if (lvi.SubItems.Count > 1)
+                {
+                    lvi.SubItems[1].Text = FormatQueueSizeCell(item, settings);
+                }
+                if (lvi.SubItems.Count > 2)
+                {
+                    lvi.SubItems[2].Text = status;
+                }
                 lvi.ForeColor = GetQueueStatusColor(item.Status, highContrast);
-                var tip = item.InputPath;
-                if (!string.IsNullOrEmpty(item.ResultSummary))
-                {
-                    tip += Environment.NewLine + item.ResultSummary;
-                }
-                if (!string.IsNullOrEmpty(item.Error))
-                {
-                    tip += Environment.NewLine + item.Error;
-                }
-                lvi.ToolTipText = tip;
+                lvi.ToolTipText = BuildQueueRowToolTip(item, settings);
             }
         }
 
@@ -1905,6 +2167,7 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            _queueProbeBacklog.Clear();
             _queue.Clear();
             lstQueue.Items.Clear();
             UpdateQueueEmptyState();
@@ -2046,6 +2309,24 @@ namespace AliHaFFMPEG
             }
 
             lblMediaInfo.Text = parts.Count > 0 ? string.Join("   |   ", parts) : "Media info unavailable for this file.";
+            foreach (var qItem in _queue)
+            {
+                if (qItem.SourceInfo == null &&
+                    string.Equals(qItem.InputPath, requestedPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    qItem.SourceInfo = info;
+                    qItem.TotalSeconds = info.DurationSeconds;
+                    qItem.AudioBitrateKbps = info.AudioBitrateKbps;
+                    qItem.HasVideoStream = info.HasVideoStream;
+                    qItem.IsStillImage = info.IsStillImage;
+                    qItem.ProbeAttempted = true;
+                    if (info.FileSizeBytes.HasValue && info.FileSizeBytes.Value > 0)
+                    {
+                        qItem.InputSizeBytes = info.FileSizeBytes;
+                    }
+                    RefreshQueueRow(qItem, GetEstimateSettings());
+                }
+            }
             if (!converting)
             {
                 BuildParams();
@@ -2361,8 +2642,16 @@ namespace AliHaFFMPEG
                         done++;
                         try
                         {
-                            var inBytes = item.SourceInfo?.FileSizeBytes ?? (File.Exists(item.InputPath) ? new FileInfo(item.InputPath).Length : 0);
+                            var inBytes = item.SourceInfo?.FileSizeBytes ?? item.InputSizeBytes ?? (File.Exists(item.InputPath) ? new FileInfo(item.InputPath).Length : 0);
                             var outBytes = File.Exists(item.OutputPath) ? new FileInfo(item.OutputPath).Length : 0;
+                            if (inBytes > 0)
+                            {
+                                item.InputSizeBytes = inBytes;
+                            }
+                            if (outBytes > 0)
+                            {
+                                item.OutputSizeBytes = outBytes;
+                            }
                             if (inBytes > 0 && outBytes > 0)
                             {
                                 totalInputBytes += inBytes;
@@ -2375,7 +2664,7 @@ namespace AliHaFFMPEG
                         }
                     }
 
-                    RefreshQueueRow(item);
+                    RefreshQueueRow(item, settings);
                     WriteLogFile(item, exitCode, probeLogHeader);
 
                     if (canceled && i < items.Count - 1)
@@ -2443,6 +2732,10 @@ namespace AliHaFFMPEG
                         _pendingEncoderRefresh = false;
                         ApplyCodecAndContainerLists(_availableEncoders, _workingHardwareEncoders, detecting: _encoderDetecting);
                         BuildParams();
+                    }
+                    if (_queueProbeBacklog.Count > 0 && !_queueProbeRunning && !string.IsNullOrEmpty(_ffprobePath))
+                    {
+                        _ = RunQueueProbeLoopAsync();
                     }
                 }
             }
@@ -3193,13 +3486,16 @@ namespace AliHaFFMPEG
             }
 
             var reset = 0;
+            var estimateSettings = GetEstimateSettings();
             foreach (var item in _queue
                          .Where(x => x.Status == QueueStatus.Failed || x.Status == QueueStatus.Canceled)
                          .ToList())
             {
                 item.Error = null;
+                item.OutputSizeBytes = null;
+                item.ResultSummary = null;
                 item.Status = QueueStatus.Pending;
-                RefreshQueueRow(item);
+                RefreshQueueRow(item, estimateSettings);
                 reset++;
             }
 

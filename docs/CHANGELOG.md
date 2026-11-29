@@ -16,9 +16,16 @@ All notable user- and operator-facing changes to `AliHaFFMPEG` are recorded in t
   - Full `0-63` CRF range with codec sweet-spot indicators, non-upscaling Lanczos scaling (`Never upscale`, enabled by default in UI), VP9 `-deadline good -cpu-used <N> -row-mt 1` multi-threaded encoding, NVENC spatial AQ and lookahead, `libsvtav1`/`libaom-av1` 2-pass plus optional 2-pass Bitrate checkbox, and three new compression presets (`Smallest size (AV1 10-bit + Opus)`, `Compact universal (HEVC 1080p)`, and `Auto Optimal (smallest good quality)`) bringing built-in presets to 21.
   - Automatic perceptual quality mode (`Auto Optimal (VMAF/SSIM)`) with `High (~95 VMAF)`, `Balanced (~93 VMAF)`, and `Compact (~90 VMAF)` targets that probes representative source slices via bounded CRF binary search (`libvmaf` with automatic `ssim` fallback) before encoding.
   - Extended `ffprobe` telemetry (`FileSizeBytes`, `VideoBitrateKbps`, `Fps`, `PixelFormat`, HDR flag, `AudioChannels`), pre-encode optimization tips (target >= source bloat, audio-starved bitrate budget, 10-bit HDR to 8-bit warning), three `Advanced` preprocessing chips (`Light Denoise`, `AV1 Film Grain`, `Stereo (2ch)`), and post-conversion file-size savings reporting.
+- Live per-file `Est. / Output` column in the conversion queue (`CommandBuilder.EstimateOutputSize`, `MediaInfoReader.FormatCompactSavings`, serialized background `ffprobe` inspection) displaying pre-encode size projections, savings percentages, and compression ratios (`~4.8 MB (-52%, 2.1x)`) that update live on settings changes and switch to exact measured output sizes and compression ratios upon completion.
+
+### Changed
+
+- Bumped application version to `3.0.0` (`AliHaFFMPEG.csproj`) with compacted `Video` tab rows (`MinimumSize 1040x680`) and refreshed Release screenshots.
 
 ### Fixed
 
 - Startup initialization ordering in `AliHaFFMPEG/Program.cs` so `SetCompatibleTextRenderingDefault` and `SetUnhandledExceptionMode` always execute before `SystemInformation.HighContrast` / `Application.SetColorMode`.
 - Responsive `Dock` and `TableLayoutPanel` layouts across the split-pane workbench and modal dialogs at default, resized, and maximized window sizes, plus `PresetBrowserForm` column DPI scaling and `AboutForm` layout spacing.
 - Ampersand mnemonic escaping on `"Command & Log"` tab header and UIA tab name (`TextFormatFlags.NoPrefix` across `ModernTabControl`, `ModernButton`, `ModernCheckBox`, and `WorkbenchTheme.DrawInspectorTabItem`).
+- `Video` tab minimum-size containment (`cmbTune` stayed within `tabs` at `1040x680` even with multi-line compatibility warnings and thicker runner window frames by compacting `tlpVideoGrid` to 6 rows and setting `tlpRightMain` weights to `26%` / `74%`).
+- Dark native Windows 11 scrollbars across `lstQueue`, `lstBuiltInPresets`, `lvPresets`, and `ModernRichTextBox` (`uxtheme.dll` `SetPreferredAppMode`, `AllowDarkModeForWindow`, `FlushMenuThemes`, and `DarkMode_Explorer`, reverting under OS High Contrast) plus `ClientSizeChanged` proportional `lstQueue` column fitting to prevent spurious horizontal scrollbars when vertical scrolling activates.

@@ -10,9 +10,9 @@ parameter, and watch real progress with ETA.
 
 - **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, custom-styled modern controls, and a 6-tab parameter inspector (`General`, `Video`, `Audio`, `Subtitle`, `Advanced`, `Command & Log`)
 - **Searchable preset sidebar**: 21 built-in one-click presets (including AV1 10-bit + Opus, HEVC 1080p, and Auto Optimal) with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
-- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
+- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); live `Est. / Output` size estimates and compression ratios (`~4.8 MB (-52%, 2.1x)` before encoding, exact measured output after completion), per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
 - **Windows Explorer context menu**: opt in from **About** (**Add Explorer menu**) to add `"Convert with AliHa FFMPEG"` for folders and supported media files (per-user `HKCU` on Windows 10, plus top-level Windows 11 menu via a lightweight sparse package built alongside `AliHaFFMPEG.exe`, silent when Developer Mode is on or one UAC prompt otherwise with automatic classic fallback), forwarding selections into the running window without shifting settings out of `%APPDATA%`
-- **Live media info & savings summary**: source resolution, codecs, frame rate, HDR/bit-depth detection, file size, duration, and bitrate via ffprobe, plus post-conversion size and savings percentage
+- **Live media info & savings summary**: source resolution, codecs, frame rate, HDR/bit-depth detection, file size, duration, and bitrate via ffprobe, plus pre-encode size projections and post-conversion size, savings percentage, and compression ratio
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
 - **Full parameter control**: video/audio codec, quality mode (CRF `0-63` with codec sweet-spot hints, fixed bitrate with optional 2-pass, target file size MB, or **Auto Optimal (VMAF/SSIM)** perceptual search across Compact/Balanced/High targets), preset, tune, pixel format, profile/level, scale with **Never upscale** guard, frame rate, container, output naming mode, subtitle handling (copy/mov_text/drop), trim start/end
 - **Advanced tab & quick flags**: raw extra FFmpeg arguments with one-click toggle chips (`+faststart`, `-an`, `-vn`, `-map 0`, `yadif`, `Light Denoise`, `AV1 Film Grain`, `Stereo (2ch)`) and live synchronized command preview
@@ -83,7 +83,7 @@ They differ only in **who builds the zip**.
 ```powershell
 pwsh ./scripts/release.ps1 -Mode Local                 # auto-detect version
 pwsh ./scripts/release.ps1 -Mode Local -Bump Minor     # explicit bump
-pwsh ./scripts/release.ps1 -Mode Local -Version 2.2.0  # explicit version
+pwsh ./scripts/release.ps1 -Mode Local -Version 3.0.0  # explicit version
 ```
 
 1. Refuses a dirty working tree.

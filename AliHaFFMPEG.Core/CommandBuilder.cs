@@ -1023,5 +1023,359 @@ namespace AliHaFFMPEG.Core
 
             return (int)Math.Clamp(Math.Round(totalKbps - audioKbps), 64.0, 1_000_000.0);
         }
+
+        public static OutputSizeEstimate EstimateOutputSize(ConversionSettings s, MediaInfo source)
+        {
+            if (s == null || source == null)
+            {
+                return null;
+            }
+
+            var effectiveDuration = GetEffectiveDurationSeconds(s, source.DurationSeconds);
+            if (!effectiveDuration.HasValue || !double.IsFinite(effectiveDuration.Value) || effectiveDuration.Value <= 0)
+            {
+                return null;
+            }
+
+            List<string> extraTokens = null;
+            if (!string.IsNullOrWhiteSpace(s.ExtraArgs))
+            {
+                try { extraTokens = FfmpegArgValidator.TokenizeExtraArgs(s.ExtraArgs); }
+                catch { extraTokens = null; }
+            }
+
+            var hasNoAudio = HasExtraFlag(extraTokens, "-an");
+            var hasNoVideo = HasExtraFlag(extraTokens, "-vn");
+            var hasStereoDownmix = HasStereoAudioFlag(extraTokens);
+
+            var format = string.IsNullOrEmpty(s.Format) ? "mkv" : s.Format;
+            var isAudioOnly = IsAudioOnlyFormat(format);
+            var isGif = string.Equals(format, "gif", StringComparison.OrdinalIgnoreCase);
+
+            var (audioKbps, audioApprox) = ResolveAudioEstimateKbps(s, source, format, isGif, hasNoAudio, hasStereoDownmix);
+
+            double videoKbps;
+            bool isApproximate;
+            double containerOverhead;
+
+            if (isGif && source.HasVideoStream)
+            {
+                var targetH = ResolveScaledHeight(s, source.Height, fallbackHeight: 480);
+                var scaleRatio = Math.Pow(targetH / 480.0, 1.8);
+                videoKbps = Math.Clamp(1600.0 * scaleRatio, 250.0, 12000.0);
+                audioKbps = 0;
+                isApproximate = true;
+                containerOverhead = 1.01;
+            }
+            else if (isAudioOnly || hasNoVideo || !source.HasVideoStream)
+            {
+                if (isAudioOnly && source.AudioBitrateKbps.HasValue && source.AudioBitrateKbps.Value == 0)
+                {
+                    return null;
+                }
+                if (hasNoAudio && (isAudioOnly || !source.HasVideoStream))
+                {
+                    return null;
+                }
+                videoKbps = 0;
+                isApproximate = audioApprox;
+                containerOverhead = 1.005;
+            }
+            else if (source.IsStillImage)
+            {
+                return null;
+            }
+            else if (string.Equals(s.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase))
+            {
+                var srcVbps = source.VideoBitrateKbps ?? DeriveFallbackVideoKbps(source, source.AudioBitrateKbps);
+                if (!srcVbps.HasValue || srcVbps.Value <= 0)
+                {
+                    return null;
+                }
+                videoKbps = srcVbps.Value;
+                isApproximate = !source.VideoBitrateKbps.HasValue || audioApprox ||
+                                s.TrimStartSeconds.HasValue || s.TrimEndSeconds.HasValue;
+                containerOverhead = 1.01;
+            }
+            else if (IgnoresQualitySettings(s.VideoCodec))
+            {
+                var targetH = ResolveScaledHeight(s, source.Height, fallbackHeight: 1080);
+                var scaleRatio = Math.Pow(targetH / 1080.0, 1.8);
+                var baseKbps = string.Equals(s.VideoCodec, "prores", StringComparison.OrdinalIgnoreCase) ? 45000.0 : 35000.0;
+                videoKbps = Math.Clamp(baseKbps * scaleRatio, 500.0, 200000.0);
+                isApproximate = true;
+                containerOverhead = 1.015;
+            }
+            else if (s.QualityMode == QualityMode.TargetSizeMb)
+            {
+                var targetVbps = ComputeTargetBitrate(s, source.DurationSeconds, hasNoAudio ? 0.0 : source.AudioBitrateKbps);
+                if (!targetVbps.HasValue)
+                {
+                    return null;
+                }
+                videoKbps = targetVbps.Value;
+                isApproximate = audioApprox;
+                containerOverhead = 1.024;
+            }
+            else if (s.QualityMode == QualityMode.Bitrate)
+            {
+                if (!FfmpegArgValidator.TryParseBitrateKbps(s.VideoBitrate, out var explicitVbps) || explicitVbps <= 0)
+                {
+                    return null;
+                }
+                videoKbps = explicitVbps;
+                isApproximate = audioApprox;
+                containerOverhead = 1.015;
+            }
+            else
+            {
+                var effectiveCodec = string.IsNullOrEmpty(s.VideoCodec) ? "libx264" : s.VideoCodec;
+                var crf = s.QualityMode == QualityMode.AutoOptimal
+                    ? GetAutoOptimalEstimateCrf(effectiveCodec, s.TargetQuality)
+                    : (s.Crf ?? GetDefaultAutoOptimalCrf(effectiveCodec));
+                var srcH = source.Height.HasValue && source.Height.Value > 0 ? source.Height.Value : 1080;
+                var targetH = ResolveScaledHeight(s, srcH, fallbackHeight: srcH);
+                var resRatio = Math.Pow((double)targetH / srcH, 1.85);
+
+                var fpsRatio = 1.0;
+                if (!string.IsNullOrEmpty(s.Fps) &&
+                    double.TryParse(s.Fps.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var targetFps) &&
+                    targetFps > 0 && source.Fps.HasValue && source.Fps.Value > 0)
+                {
+                    fpsRatio = Math.Pow(Math.Clamp(targetFps / source.Fps.Value, 0.2, 2.0), 0.70);
+                }
+
+                var targetEff = GetCodecEfficiencyFactor(effectiveCodec);
+                var sourceEff = GetCodecEfficiencyFactor(source.VideoCodec);
+                var srcVbps = source.VideoBitrateKbps ??
+                              DeriveFallbackVideoKbps(source, source.AudioBitrateKbps) ??
+                              (3500.0 * Math.Pow(srcH / 1080.0, 1.85));
+                var srcH264Anchor = srcVbps / sourceEff;
+                var typicalCeiling = 16000.0 * Math.Pow(srcH / 1080.0, 1.85);
+                var anchoredH264 = Math.Min(srcH264Anchor, typicalCeiling) * 0.85;
+                var neutralCrf = GetNeutralCrf(effectiveCodec);
+                var crfFactor = Math.Clamp(Math.Pow(2.0, (neutralCrf - crf) / 6.0), 0.06, 6.0);
+
+                videoKbps = Math.Clamp(anchoredH264 * targetEff * resRatio * fpsRatio * crfFactor, 64.0, 250000.0);
+                isApproximate = true;
+                containerOverhead = 1.015;
+            }
+
+            var totalBits = (videoKbps + audioKbps) * 1000.0 * effectiveDuration.Value * containerOverhead;
+            if (!double.IsFinite(totalBits) || totalBits <= 0)
+            {
+                return null;
+            }
+
+            var bytes = Math.Max(1024L, (long)Math.Round(totalBits / 8.0));
+            var ratio = source.FileSizeBytes.HasValue && source.FileSizeBytes.Value > 0
+                ? source.FileSizeBytes.Value / (double)bytes
+                : (double?)null;
+            var formatted = (isApproximate ? "~" : string.Empty) + MediaInfoReader.FormatFileSize(bytes);
+            var formattedWithRatio = MediaInfoReader.FormatCompactSavings(source.FileSizeBytes, bytes, isApproximate);
+            return new OutputSizeEstimate
+            {
+                EstimatedBytes = bytes,
+                IsApproximate = isApproximate,
+                CompressionRatio = ratio,
+                FormattedSize = formatted,
+                FormattedWithRatio = formattedWithRatio
+            };
+        }
+
+        private static (double Kbps, bool IsApproximate) ResolveAudioEstimateKbps(
+            ConversionSettings s, MediaInfo source, string format, bool isGif, bool hasNoAudio, bool hasStereoDownmix)
+        {
+            if (isGif || hasNoAudio || (source.AudioBitrateKbps.HasValue && source.AudioBitrateKbps.Value == 0))
+            {
+                return (0, false);
+            }
+
+            var audioCodec = NormalizeAudioCodec(s.AudioCodec);
+            if (string.Equals(format, "wav", StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(audioCodec) && audioCodec.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase)))
+            {
+                var channels = hasStereoDownmix ? 2 : Math.Clamp(source.AudioChannels ?? 2, 1, 8);
+                var bits = audioCodec != null && audioCodec.Contains("24", StringComparison.Ordinal) ? 24
+                    : audioCodec != null && audioCodec.Contains("32", StringComparison.Ordinal) ? 32
+                    : audioCodec != null && audioCodec.Contains("u8", StringComparison.Ordinal) ? 8
+                    : 16;
+                var approx = !source.AudioChannels.HasValue && !hasStereoDownmix;
+                return (48.0 * channels * bits, approx);
+            }
+
+            if (string.Equals(audioCodec, "copy", StringComparison.OrdinalIgnoreCase))
+            {
+                return source.AudioBitrateKbps.HasValue && source.AudioBitrateKbps.Value > 0
+                    ? (source.AudioBitrateKbps.Value, false)
+                    : (128.0, true);
+            }
+
+            if (!string.IsNullOrEmpty(s.AudioBitrate) &&
+                FfmpegArgValidator.TryParseBitrateKbps(s.AudioBitrate, out var parsed) &&
+                parsed > 0)
+            {
+                return (parsed, false);
+            }
+
+            if (string.Equals(audioCodec, "flac", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(audioCodec, "alac", StringComparison.OrdinalIgnoreCase))
+            {
+                return (850.0, true);
+            }
+
+            if (string.Equals(audioCodec, "libopus", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(audioCodec, "opus", StringComparison.OrdinalIgnoreCase))
+            {
+                return (96.0, true);
+            }
+
+            if (string.Equals(audioCodec, "ac3", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(audioCodec, "eac3", StringComparison.OrdinalIgnoreCase))
+            {
+                return (384.0, true);
+            }
+
+            return (128.0, true);
+        }
+
+        private static bool HasStereoAudioFlag(List<string> extraTokens)
+        {
+            if (extraTokens == null)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < extraTokens.Count; i++)
+            {
+                if (string.Equals(extraTokens[i], "-ac=2", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (string.Equals(extraTokens[i], "-ac", StringComparison.OrdinalIgnoreCase) &&
+                    i + 1 < extraTokens.Count &&
+                    string.Equals(extraTokens[i + 1], "2", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static int ResolveScaledHeight(ConversionSettings s, int? sourceHeight, int fallbackHeight)
+        {
+            var srcH = sourceHeight.HasValue && sourceHeight.Value > 0 ? sourceHeight.Value : fallbackHeight;
+            if (!string.IsNullOrEmpty(s.ScaleHeight) &&
+                int.TryParse(s.ScaleHeight.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedH) &&
+                parsedH > 0)
+            {
+                return s.PreventUpscale && parsedH > srcH ? srcH : parsedH;
+            }
+            return srcH;
+        }
+
+        private static double? DeriveFallbackVideoKbps(MediaInfo source, double? audioKbps)
+        {
+            if (!source.FileSizeBytes.HasValue || source.FileSizeBytes.Value <= 0 ||
+                !source.DurationSeconds.HasValue || source.DurationSeconds.Value <= 0)
+            {
+                return null;
+            }
+
+            var totalKbps = source.FileSizeBytes.Value * 8.0 / 1000.0 / source.DurationSeconds.Value;
+            var derived = totalKbps - (audioKbps ?? 0.0);
+            return derived > 0 ? derived : (double?)null;
+        }
+
+        private static int GetAutoOptimalEstimateCrf(string codec, QualityTargetLevel level)
+        {
+            var baseCrf = GetDefaultAutoOptimalCrf(codec);
+            return level switch
+            {
+                QualityTargetLevel.High => Math.Max(0, baseCrf - 3),
+                QualityTargetLevel.Compact => Math.Min(63, baseCrf + 3),
+                _ => baseCrf
+            };
+        }
+
+        private static double GetCodecEfficiencyFactor(string codec)
+        {
+            if (string.IsNullOrEmpty(codec))
+            {
+                return 1.0;
+            }
+            if (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0.50;
+            }
+            if (codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libvpx-vp9", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("vp9", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0.58;
+            }
+            if (codec.Equals("libx265", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("hevc", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0.62;
+            }
+            if (IsHevcCodec(codec))
+            {
+                return 0.72;
+            }
+            if (codec.Equals("h264_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_amf", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1.12;
+            }
+            if (codec.Equals("mpeg4", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libxvid", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("mpeg2video", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("mpeg1video", StringComparison.OrdinalIgnoreCase))
+            {
+                return 1.45;
+            }
+            return 1.0;
+        }
+
+        private static int GetNeutralCrf(string codec)
+        {
+            if (string.IsNullOrEmpty(codec))
+            {
+                return 23;
+            }
+            if (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase))
+            {
+                return 32;
+            }
+            if (codec.Equals("libvpx-vp9", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("libvpx", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase))
+            {
+                return 30;
+            }
+            if (IsHevcCodec(codec))
+            {
+                return 26;
+            }
+            return 23;
+        }
+    }
+
+    public sealed class OutputSizeEstimate
+    {
+        public long EstimatedBytes { get; init; }
+        public bool IsApproximate { get; init; }
+        public double? CompressionRatio { get; init; }
+        public string FormattedSize { get; init; }
+        public string FormattedWithRatio { get; init; }
     }
 }

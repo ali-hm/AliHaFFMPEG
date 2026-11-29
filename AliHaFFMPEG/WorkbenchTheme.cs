@@ -64,6 +64,7 @@ namespace AliHaFFMPEG
                 return;
             }
             var dark = IsHighContrast ? 0 : 1;
+            ModernNativeMethods.ApplyPreferredAppDarkMode(dark == 1);
             try
             {
                 _ = DwmSetWindowAttribute(form.Handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
@@ -147,11 +148,16 @@ namespace AliHaFFMPEG
                         lv.BackColor = highContrast ? SystemColors.Window : InputBg;
                         lv.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         lv.BorderStyle = highContrast ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
+                        ModernNativeMethods.ApplyDarkScrollbars(lv, !highContrast);
+                        break;
+                    case ModernListBox mlb:
+                        mlb.ApplyThemeMode();
                         break;
                     case ListBox lb:
                         lb.BackColor = highContrast ? SystemColors.Window : SidebarBg;
                         lb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         lb.BorderStyle = BorderStyle.None;
+                        ModernNativeMethods.ApplyDarkScrollbars(lb, !highContrast);
                         break;
                     case ModernProgressBar mpb:
                         mpb.ApplyThemeMode();
@@ -169,6 +175,7 @@ namespace AliHaFFMPEG
                     case TabPage tp:
                         tp.BackColor = highContrast ? SystemColors.Control : CardBg;
                         tp.ForeColor = highContrast ? SystemColors.ControlText : TextPrimary;
+                        ModernNativeMethods.ApplyDarkScrollbars(tp, !highContrast);
                         break;
                     case ModernTabControl mtc:
                         mtc.BackColor = highContrast ? SystemColors.Control : CardBg;

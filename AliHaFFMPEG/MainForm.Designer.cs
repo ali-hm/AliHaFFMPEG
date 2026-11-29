@@ -53,7 +53,6 @@ namespace AliHaFFMPEG
             label25 = new System.Windows.Forms.Label();
             label26 = new System.Windows.Forms.Label();
             labelTargetQuality = new System.Windows.Forms.Label();
-            labelVideoOptions = new System.Windows.Forms.Label();
             lblSidebarTitle = new System.Windows.Forms.Label();
             lblPresetModified = new System.Windows.Forms.Label();
             lblInspectorTitle = new System.Windows.Forms.Label();
@@ -87,7 +86,7 @@ namespace AliHaFFMPEG
             cmbQualityMode = new ModernComboBox();
             cmbTargetQuality = new ModernComboBox();
             txtPresetFilter = new ModernTextBox();
-            lstBuiltInPresets = new System.Windows.Forms.ListBox();
+            lstBuiltInPresets = new ModernListBox();
             txtFilePath = new ModernTextBox();
             txtDestFolder = new ModernTextBox();
             txtVideoBitrate = new ModernTextBox();
@@ -123,6 +122,7 @@ namespace AliHaFFMPEG
             btnFlagStereo = new ModernButton();
             lstQueue = new ModernListView();
             colFile = new System.Windows.Forms.ColumnHeader();
+            colEstimatedSize = new System.Windows.Forms.ColumnHeader();
             colStatus = new System.Windows.Forms.ColumnHeader();
             chkPreventUpscale = new ModernCheckBox();
             chkTwoPass = new ModernCheckBox();
@@ -160,8 +160,9 @@ namespace AliHaFFMPEG
             tlpInspectorFooter = new System.Windows.Forms.TableLayoutPanel();
             tlpGeneralGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpVideoGrid = new System.Windows.Forms.TableLayoutPanel();
+            tlpVideoBitrate = new System.Windows.Forms.TableLayoutPanel();
+            tlpScaleOptions = new System.Windows.Forms.TableLayoutPanel();
             tlpProfileLevel = new System.Windows.Forms.TableLayoutPanel();
-            flpVideoOptions = new System.Windows.Forms.FlowLayoutPanel();
             tlpAudioGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpSubtitleGrid = new System.Windows.Forms.TableLayoutPanel();
             lblSubtitleHint = new System.Windows.Forms.Label();
@@ -193,8 +194,9 @@ namespace AliHaFFMPEG
             tlpInspectorFooter.SuspendLayout();
             tlpGeneralGrid.SuspendLayout();
             tlpVideoGrid.SuspendLayout();
+            tlpVideoBitrate.SuspendLayout();
+            tlpScaleOptions.SuspendLayout();
             tlpProfileLevel.SuspendLayout();
-            flpVideoOptions.SuspendLayout();
             tlpAudioGrid.SuspendLayout();
             tlpSubtitleGrid.SuspendLayout();
             tlpAdvanced.SuspendLayout();
@@ -490,7 +492,7 @@ namespace AliHaFFMPEG
             lstQueue.AccessibleName = "Conversion queue";
             lstQueue.AllowDrop = true;
             lstQueue.BorderStyle = System.Windows.Forms.BorderStyle.None;
-            lstQueue.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colFile, colStatus });
+            lstQueue.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colFile, colEstimatedSize, colStatus });
             lstQueue.Dock = System.Windows.Forms.DockStyle.Fill;
             lstQueue.FullRowSelect = true;
             lstQueue.MultiSelect = true;
@@ -502,12 +504,17 @@ namespace AliHaFFMPEG
             // colFile
             // 
             colFile.Text = "File";
-            colFile.Width = 650;
+            colFile.Width = 480;
+            // 
+            // colEstimatedSize
+            // 
+            colEstimatedSize.Text = "Est. / Output";
+            colEstimatedSize.Width = 170;
             // 
             // colStatus
             // 
             colStatus.Text = "Status";
-            colStatus.Width = 150;
+            colStatus.Width = 130;
             // 
             // lblQueueEmpty
             // 
@@ -568,7 +575,7 @@ namespace AliHaFFMPEG
             cmbVideoCodec.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbVideoCodec.FormattingEnabled = true;
             cmbVideoCodec.Items.AddRange(new object[] { "", "libx264", "libx265", "copy" });
-            cmbVideoCodec.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbVideoCodec.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
             cmbVideoCodec.Name = "cmbVideoCodec";
             cmbVideoCodec.TabIndex = 1;
             // 
@@ -588,7 +595,7 @@ namespace AliHaFFMPEG
             cmbQualityMode.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbQualityMode.FormattingEnabled = true;
             cmbQualityMode.Items.AddRange(new object[] { "CRF (quality)", "Video Bitrate", "Target Size (MB)", "Auto Optimal (VMAF/SSIM)" });
-            cmbQualityMode.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            cmbQualityMode.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
             cmbQualityMode.Name = "cmbQualityMode";
             cmbQualityMode.TabIndex = 3;
             // 
@@ -608,7 +615,7 @@ namespace AliHaFFMPEG
             cmbCrf.Dock = System.Windows.Forms.DockStyle.Fill;
             cmbCrf.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbCrf.FormattingEnabled = true;
-            cmbCrf.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbCrf.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
             cmbCrf.Name = "cmbCrf";
             cmbCrf.TabIndex = 5;
             // 
@@ -625,10 +632,26 @@ namespace AliHaFFMPEG
             // 
             txtVideoBitrate.AccessibleName = "Video bitrate";
             txtVideoBitrate.Dock = System.Windows.Forms.DockStyle.Fill;
-            txtVideoBitrate.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            txtVideoBitrate.Margin = new System.Windows.Forms.Padding(0, 0, 8, 0);
             txtVideoBitrate.Name = "txtVideoBitrate";
             txtVideoBitrate.PlaceholderText = "e.g. 3000k";
-            txtVideoBitrate.TabIndex = 7;
+            txtVideoBitrate.TabIndex = 0;
+            // 
+            // tlpVideoBitrate
+            // 
+            tlpVideoBitrate.AutoSize = true;
+            tlpVideoBitrate.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpVideoBitrate.ColumnCount = 2;
+            tlpVideoBitrate.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpVideoBitrate.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpVideoBitrate.Controls.Add(txtVideoBitrate, 0, 0);
+            tlpVideoBitrate.Controls.Add(chkTwoPass, 1, 0);
+            tlpVideoBitrate.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpVideoBitrate.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
+            tlpVideoBitrate.Name = "tlpVideoBitrate";
+            tlpVideoBitrate.RowCount = 1;
+            tlpVideoBitrate.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpVideoBitrate.TabIndex = 7;
             // 
             // label26
             // 
@@ -643,7 +666,7 @@ namespace AliHaFFMPEG
             // 
             txtTargetSizeMB.AccessibleName = "Target file size in megabytes";
             txtTargetSizeMB.Dock = System.Windows.Forms.DockStyle.Fill;
-            txtTargetSizeMB.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            txtTargetSizeMB.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
             txtTargetSizeMB.Name = "txtTargetSizeMB";
             txtTargetSizeMB.PlaceholderText = "e.g. 25";
             txtTargetSizeMB.TabIndex = 9;
@@ -664,7 +687,7 @@ namespace AliHaFFMPEG
             cmbPreset.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbPreset.FormattingEnabled = true;
             cmbPreset.Items.AddRange(new object[] { "", "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo" });
-            cmbPreset.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            cmbPreset.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
             cmbPreset.Name = "cmbPreset";
             cmbPreset.TabIndex = 11;
             // 
@@ -684,9 +707,25 @@ namespace AliHaFFMPEG
             cmbScale.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbScale.FormattingEnabled = true;
             cmbScale.Items.AddRange(new object[] { "", "480", "720", "1080", "1440", "2160" });
-            cmbScale.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbScale.Margin = new System.Windows.Forms.Padding(0, 0, 8, 0);
             cmbScale.Name = "cmbScale";
-            cmbScale.TabIndex = 13;
+            cmbScale.TabIndex = 0;
+            // 
+            // tlpScaleOptions
+            // 
+            tlpScaleOptions.AutoSize = true;
+            tlpScaleOptions.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpScaleOptions.ColumnCount = 2;
+            tlpScaleOptions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpScaleOptions.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpScaleOptions.Controls.Add(cmbScale, 0, 0);
+            tlpScaleOptions.Controls.Add(chkPreventUpscale, 1, 0);
+            tlpScaleOptions.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpScaleOptions.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
+            tlpScaleOptions.Name = "tlpScaleOptions";
+            tlpScaleOptions.RowCount = 1;
+            tlpScaleOptions.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpScaleOptions.TabIndex = 13;
             // 
             // label15
             // 
@@ -704,7 +743,7 @@ namespace AliHaFFMPEG
             cmbFps.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbFps.FormattingEnabled = true;
             cmbFps.Items.AddRange(new object[] { "", "23.976", "24", "25", "30", "50", "60" });
-            cmbFps.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            cmbFps.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
             cmbFps.Name = "cmbFps";
             cmbFps.TabIndex = 15;
             // 
@@ -724,7 +763,7 @@ namespace AliHaFFMPEG
             cmbPixFormat.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbPixFormat.FormattingEnabled = true;
             cmbPixFormat.Items.AddRange(new object[] { "", "yuv420p", "yuv420p10le" });
-            cmbPixFormat.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbPixFormat.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
             cmbPixFormat.Name = "cmbPixFormat";
             cmbPixFormat.TabIndex = 17;
             // 
@@ -784,7 +823,7 @@ namespace AliHaFFMPEG
             cmbTune.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbTune.FormattingEnabled = true;
             cmbTune.Items.AddRange(new object[] { "", "film", "animation", "grain", "stillimage", "fastdecode", "zerolatency" });
-            cmbTune.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbTune.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
             cmbTune.Name = "cmbTune";
             cmbTune.TabIndex = 21;
             // 
@@ -804,51 +843,33 @@ namespace AliHaFFMPEG
             cmbTargetQuality.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbTargetQuality.FormattingEnabled = true;
             cmbTargetQuality.Items.AddRange(new object[] { "Balanced (~93 VMAF)", "High (~95 VMAF)", "Compact (~90 VMAF)" });
-            cmbTargetQuality.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            cmbTargetQuality.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
             cmbTargetQuality.Name = "cmbTargetQuality";
             cmbTargetQuality.TabIndex = 23;
-            // 
-            // labelVideoOptions
-            // 
-            labelVideoOptions.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            labelVideoOptions.AutoSize = true;
-            labelVideoOptions.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
-            labelVideoOptions.Name = "labelVideoOptions";
-            labelVideoOptions.TabIndex = 24;
-            labelVideoOptions.Text = "Options";
             // 
             // chkPreventUpscale
             // 
             chkPreventUpscale.AccessibleName = "Never upscale smaller videos";
+            chkPreventUpscale.Anchor = System.Windows.Forms.AnchorStyles.Left;
             chkPreventUpscale.AutoSize = true;
             chkPreventUpscale.Checked = true;
             chkPreventUpscale.CheckState = System.Windows.Forms.CheckState.Checked;
-            chkPreventUpscale.Margin = new System.Windows.Forms.Padding(0, 2, 16, 0);
+            chkPreventUpscale.Margin = new System.Windows.Forms.Padding(0, 1, 0, 0);
             chkPreventUpscale.Name = "chkPreventUpscale";
-            chkPreventUpscale.TabIndex = 0;
+            chkPreventUpscale.TabIndex = 1;
             chkPreventUpscale.Text = "Never upscale";
             chkPreventUpscale.UseVisualStyleBackColor = true;
             // 
             // chkTwoPass
             // 
             chkTwoPass.AccessibleName = "Two-pass bitrate encoding";
+            chkTwoPass.Anchor = System.Windows.Forms.AnchorStyles.Left;
             chkTwoPass.AutoSize = true;
-            chkTwoPass.Margin = new System.Windows.Forms.Padding(0, 2, 0, 0);
+            chkTwoPass.Margin = new System.Windows.Forms.Padding(0, 1, 0, 0);
             chkTwoPass.Name = "chkTwoPass";
             chkTwoPass.TabIndex = 1;
-            chkTwoPass.Text = "2-Pass (bitrate)";
+            chkTwoPass.Text = "2-Pass";
             chkTwoPass.UseVisualStyleBackColor = true;
-            // 
-            // flpVideoOptions
-            // 
-            flpVideoOptions.AutoSize = true;
-            flpVideoOptions.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            flpVideoOptions.Controls.Add(chkPreventUpscale);
-            flpVideoOptions.Controls.Add(chkTwoPass);
-            flpVideoOptions.Dock = System.Windows.Forms.DockStyle.Fill;
-            flpVideoOptions.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
-            flpVideoOptions.Name = "flpVideoOptions";
-            flpVideoOptions.TabIndex = 25;
             // 
             // label8
             // 
@@ -1293,6 +1314,7 @@ namespace AliHaFFMPEG
             lstQueue.DragEnter += MainForm_DragEnter;
             lstQueue.DragDrop += MainForm_DragDrop;
             lstQueue.SizeChanged += lstQueue_SizeChanged;
+            lstQueue.ClientSizeChanged += lstQueue_SizeChanged;
             lstQueue.KeyDown += lstQueue_KeyDown;
             lblQueueEmpty.DragEnter += MainForm_DragEnter;
             lblQueueEmpty.DragDrop += MainForm_DragDrop;
@@ -1566,7 +1588,7 @@ namespace AliHaFFMPEG
             tlpProfileLevel.Controls.Add(label10, 1, 0);
             tlpProfileLevel.Controls.Add(cmbLevel, 2, 0);
             tlpProfileLevel.Dock = System.Windows.Forms.DockStyle.Fill;
-            tlpProfileLevel.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            tlpProfileLevel.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
             tlpProfileLevel.Name = "tlpProfileLevel";
             tlpProfileLevel.RowCount = 1;
             tlpProfileLevel.RowStyles.Add(new System.Windows.Forms.RowStyle());
@@ -1588,13 +1610,13 @@ namespace AliHaFFMPEG
             tlpVideoGrid.Controls.Add(label1, 0, 1);
             tlpVideoGrid.Controls.Add(cmbCrf, 1, 1);
             tlpVideoGrid.Controls.Add(label25, 2, 1);
-            tlpVideoGrid.Controls.Add(txtVideoBitrate, 3, 1);
+            tlpVideoGrid.Controls.Add(tlpVideoBitrate, 3, 1);
             tlpVideoGrid.Controls.Add(label26, 0, 2);
             tlpVideoGrid.Controls.Add(txtTargetSizeMB, 1, 2);
             tlpVideoGrid.Controls.Add(label5, 2, 2);
             tlpVideoGrid.Controls.Add(cmbPreset, 3, 2);
             tlpVideoGrid.Controls.Add(label14, 0, 3);
-            tlpVideoGrid.Controls.Add(cmbScale, 1, 3);
+            tlpVideoGrid.Controls.Add(tlpScaleOptions, 1, 3);
             tlpVideoGrid.Controls.Add(label15, 2, 3);
             tlpVideoGrid.Controls.Add(cmbFps, 3, 3);
             tlpVideoGrid.Controls.Add(label7, 0, 4);
@@ -1605,13 +1627,9 @@ namespace AliHaFFMPEG
             tlpVideoGrid.Controls.Add(cmbTune, 1, 5);
             tlpVideoGrid.Controls.Add(labelTargetQuality, 2, 5);
             tlpVideoGrid.Controls.Add(cmbTargetQuality, 3, 5);
-            tlpVideoGrid.Controls.Add(labelVideoOptions, 0, 6);
-            tlpVideoGrid.Controls.Add(flpVideoOptions, 1, 6);
-            tlpVideoGrid.SetColumnSpan(flpVideoOptions, 3);
             tlpVideoGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpVideoGrid.Name = "tlpVideoGrid";
-            tlpVideoGrid.RowCount = 7;
-            tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpVideoGrid.RowCount = 6;
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
@@ -1780,7 +1798,7 @@ namespace AliHaFFMPEG
             tabVideo.AutoScroll = true;
             tabVideo.Controls.Add(tlpVideoGrid);
             tabVideo.Name = "tabVideo";
-            tabVideo.Padding = new System.Windows.Forms.Padding(10, 6, 10, 6);
+            tabVideo.Padding = new System.Windows.Forms.Padding(10, 4, 10, 4);
             tabVideo.TabIndex = 1;
             tabVideo.Text = "Video";
             // 
@@ -1917,8 +1935,8 @@ namespace AliHaFFMPEG
             tlpRightMain.RowCount = 5;
             tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 30F));
-            tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 70F));
+            tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 26F));
+            tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 74F));
             tlpRightMain.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpRightMain.TabIndex = 1;
             // 
@@ -1975,8 +1993,10 @@ namespace AliHaFFMPEG
             tlpAudioGrid.PerformLayout();
             tlpProfileLevel.ResumeLayout(false);
             tlpProfileLevel.PerformLayout();
-            flpVideoOptions.ResumeLayout(false);
-            flpVideoOptions.PerformLayout();
+            tlpScaleOptions.ResumeLayout(false);
+            tlpScaleOptions.PerformLayout();
+            tlpVideoBitrate.ResumeLayout(false);
+            tlpVideoBitrate.PerformLayout();
             tlpVideoGrid.ResumeLayout(false);
             tlpVideoGrid.PerformLayout();
             tlpGeneralGrid.ResumeLayout(false);
@@ -2064,7 +2084,6 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Label label25;
         private System.Windows.Forms.Label label26;
         private System.Windows.Forms.Label labelTargetQuality;
-        private System.Windows.Forms.Label labelVideoOptions;
         private System.Windows.Forms.Label lblSidebarTitle;
         private System.Windows.Forms.Label lblPresetModified;
         private System.Windows.Forms.Label lblInspectorTitle;
@@ -2099,7 +2118,7 @@ namespace AliHaFFMPEG
         private ModernComboBox cmbQualityMode;
         private ModernComboBox cmbTargetQuality;
         private ModernTextBox txtPresetFilter;
-        private System.Windows.Forms.ListBox lstBuiltInPresets;
+        private ModernListBox lstBuiltInPresets;
         private ModernTextBox txtFilePath;
         private ModernTextBox txtDestFolder;
         private ModernTextBox txtVideoBitrate;
@@ -2135,6 +2154,7 @@ namespace AliHaFFMPEG
         private ModernButton btnFlagStereo;
         private ModernListView lstQueue;
         private System.Windows.Forms.ColumnHeader colFile;
+        private System.Windows.Forms.ColumnHeader colEstimatedSize;
         private System.Windows.Forms.ColumnHeader colStatus;
         private ModernCheckBox chkPreventUpscale;
         private ModernCheckBox chkTwoPass;
@@ -2172,8 +2192,9 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.TableLayoutPanel tlpInspectorFooter;
         private System.Windows.Forms.TableLayoutPanel tlpGeneralGrid;
         private System.Windows.Forms.TableLayoutPanel tlpVideoGrid;
+        private System.Windows.Forms.TableLayoutPanel tlpVideoBitrate;
+        private System.Windows.Forms.TableLayoutPanel tlpScaleOptions;
         private System.Windows.Forms.TableLayoutPanel tlpProfileLevel;
-        private System.Windows.Forms.FlowLayoutPanel flpVideoOptions;
         private System.Windows.Forms.TableLayoutPanel tlpAudioGrid;
         private System.Windows.Forms.TableLayoutPanel tlpSubtitleGrid;
         private System.Windows.Forms.TableLayoutPanel tlpAdvanced;

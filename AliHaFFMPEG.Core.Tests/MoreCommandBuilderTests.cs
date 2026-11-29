@@ -250,5 +250,132 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Contains("0.0005", list);
             Assert.Equal(".\\-dash.mkv", list[list.Count - 1]);
         }
+
+        [Fact]
+        public void EstimateOutputSize_HandlesTargetSizeBitrateAudioCopyAndCrf()
+        {
+            var source = new MediaInfo
+            {
+                DurationSeconds = 120,
+                Width = 1920,
+                Height = 1080,
+                Fps = 30,
+                HasVideoStream = true,
+                VideoCodec = "h264",
+                VideoBitrateKbps = 8000,
+                AudioCodec = "aac",
+                AudioBitrateKbps = 128,
+                AudioChannels = 2,
+                FileSizeBytes = 122_000_000
+            };
+
+            var targetEst = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                QualityMode = QualityMode.TargetSizeMb,
+                TargetSizeMb = 25,
+                AudioCodec = "aac",
+                AudioBitrate = "128k"
+            }, source);
+            Assert.NotNull(targetEst);
+            Assert.False(targetEst.IsApproximate);
+            Assert.InRange(targetEst.EstimatedBytes, 24_000_000, 27_000_000);
+            Assert.DoesNotContain("~", targetEst.FormattedSize, StringComparison.Ordinal);
+
+            var bitrateEst = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                QualityMode = QualityMode.Bitrate,
+                VideoBitrate = "2000k",
+                AudioCodec = "aac",
+                AudioBitrate = "128k"
+            }, source);
+            Assert.NotNull(bitrateEst);
+            Assert.False(bitrateEst.IsApproximate);
+            Assert.InRange(bitrateEst.EstimatedBytes, 31_000_000, 34_000_000);
+
+            var audioOnly = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                Format = "mp3",
+                AudioCodec = "libmp3lame",
+                AudioBitrate = "192k"
+            }, source);
+            Assert.NotNull(audioOnly);
+            Assert.False(audioOnly.IsApproximate);
+            Assert.InRange(audioOnly.EstimatedBytes, 2_800_000, 3_000_000);
+
+            var av1Est = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                VideoCodec = "libsvtav1",
+                QualityMode = QualityMode.Crf,
+                Crf = 32,
+                AudioCodec = "libopus",
+                AudioBitrate = "96k"
+            }, source);
+            var h264Est = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                VideoCodec = "libx264",
+                QualityMode = QualityMode.Crf,
+                Crf = 23,
+                AudioCodec = "aac",
+                AudioBitrate = "128k"
+            }, source);
+            Assert.NotNull(av1Est);
+            Assert.NotNull(h264Est);
+            Assert.True(av1Est.IsApproximate);
+            Assert.StartsWith("~", av1Est.FormattedSize, StringComparison.Ordinal);
+            Assert.True(av1Est.EstimatedBytes < h264Est.EstimatedBytes);
+
+            var trimmedAuto = CommandBuilder.EstimateOutputSize(new ConversionSettings
+            {
+                VideoCodec = "libx265",
+                QualityMode = QualityMode.AutoOptimal,
+                TargetQuality = QualityTargetLevel.Compact,
+                TrimStartSeconds = 10,
+                TrimEndSeconds = 40,
+                AudioBitrate = "96k"
+            }, source);
+            Assert.NotNull(trimmedAuto);
+            Assert.True(trimmedAuto.IsApproximate);
+            Assert.True(trimmedAuto.EstimatedBytes < h264Est.EstimatedBytes / 2);
+
+            Assert.Null(CommandBuilder.EstimateOutputSize(new ConversionSettings { VideoCodec = "libx264" }, new MediaInfo { HasVideoStream = true }));
+            Assert.Null(CommandBuilder.EstimateOutputSize(new ConversionSettings { Format = "mp3" }, new MediaInfo { DurationSeconds = 30, AudioBitrateKbps = 0, HasVideoStream = true }));
+        }
+
+        [Fact]
+        public void EstimateOutputSize_RespectsCommaDecimalLocales()
+        {
+            var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
+                var est = CommandBuilder.EstimateOutputSize(new ConversionSettings
+                {
+                    VideoCodec = "libx264",
+                    QualityMode = QualityMode.TargetSizeMb,
+                    TargetSizeMb = 25.5,
+                    AudioBitrate = "128k"
+                }, new MediaInfo
+                {
+                    DurationSeconds = 95,
+                    Height = 1080,
+                    HasVideoStream = true,
+                    VideoBitrateKbps = 4500,
+                    AudioBitrateKbps = 128,
+                    FileSizeBytes = 60_000_000
+                });
+                Assert.NotNull(est);
+                Assert.DoesNotContain(",", est.FormattedSize, StringComparison.Ordinal);
+                Assert.Contains(".", est.FormattedSize, StringComparison.Ordinal);
+                Assert.Contains(".", est.FormattedWithRatio, StringComparison.Ordinal);
+                Assert.Contains("x)", est.FormattedWithRatio, StringComparison.Ordinal);
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = prev;
+            }
+        }
     }
 }
