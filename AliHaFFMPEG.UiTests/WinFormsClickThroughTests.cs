@@ -81,12 +81,20 @@ namespace AliHaFFMPEG.UiTests
             WaitUntilNoDialogs(session);
             _output.WriteLine("PASS: btnOpenOutput (empty) -> opens 'Open Output' dialog and dismisses cleanly");
 
-            // Audit UIA3 names on default Video tab + sidebar + queue + toolbar
+            // Audit UIA3 names on default General tab + sidebar + queue + toolbar
+            var tabsElement = WaitById(win, "tabs").AsTab();
+            Assert.Contains("General", tabsElement.SelectedTabItem?.Name ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+            AssertInteractiveControlsNamed(win, "General");
+
+            // Audit UIA3 names on Video, Audio, and Subtitle tabs
+            SelectTab(win, "Video");
             AssertInteractiveControlsNamed(win, "Video");
 
-            // Audit UIA3 names on Audio & Trim tab
             SelectTab(win, "Audio");
-            AssertInteractiveControlsNamed(win, "Audio & Trim");
+            AssertInteractiveControlsNamed(win, "Audio");
+
+            SelectTab(win, "Subtitle");
+            AssertInteractiveControlsNamed(win, "Subtitle");
 
             // Audit UIA3 names on Advanced tab and verify quick-flag chips exist
             SelectTab(win, "Advanced");
@@ -96,8 +104,9 @@ namespace AliHaFFMPEG.UiTests
             }
             AssertInteractiveControlsNamed(win, "Advanced");
 
-            // Switch to Command & Log tab -> verify empty log state and Open Last Log modal
-            SelectTab(win, "Command");
+            // Switch to Command & Log tab -> verify literal UIA label, empty log state, and Open Last Log modal
+            SelectTab(win, "Command & Log");
+            Assert.Equal("Command & Log", tabsElement.SelectedTabItem?.Name);
             var txtLog = WaitById(win, "txtLog");
             Assert.Contains("No conversion log yet", ReadText(txtLog));
             _output.WriteLine("PASS: Command & Log -> txtLog shows initial empty-state message");
@@ -109,7 +118,7 @@ namespace AliHaFFMPEG.UiTests
             _output.WriteLine("PASS: btnOpenLastLog (before first run) -> opens 'Log' info dialog and dismisses cleanly");
 
             AssertInteractiveControlsNamed(win, "Command & Log");
-            _output.WriteLine("PASS: UIA3 accessibility check -> 0 unnamed interactive controls across all 4 tabs");
+            _output.WriteLine("PASS: UIA3 accessibility check -> 0 unnamed interactive controls across all 6 tabs");
         }
 
         [Fact]
@@ -222,7 +231,7 @@ namespace AliHaFFMPEG.UiTests
                 _output.WriteLine("PASS: cmbVideoCodec=ffv1 -> disabled quality controls and cleared missing-size warning");
             }
 
-            // Video settings -> Audio & Trim settings -> WebM warning + control updates
+            // Video settings -> General, Audio, and Subtitle settings -> WebM warning + control updates
             SelectComboItemExact(session, cmbVideoCodec, "libx264");
             SelectComboItemContaining(session, cmbQualityMode, "CRF");
             SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "fast");
@@ -233,7 +242,7 @@ namespace AliHaFFMPEG.UiTests
             SelectComboItemExact(session, WaitById(win, "cmbScale").AsComboBox(), "720");
             SelectComboItemExact(session, WaitById(win, "cmbFps").AsComboBox(), "30");
 
-            SelectTab(win, "Audio");
+            SelectTab(win, "General");
             var cmbOutputFormat = WaitById(win, "cmbOutputFormat").AsComboBox();
             if (TrySelectComboItemExact(session, cmbOutputFormat, "webm"))
             {
@@ -242,12 +251,16 @@ namespace AliHaFFMPEG.UiTests
                 _output.WriteLine("PASS: libx264 + webm -> lblWarnings displayed WebM compatibility warning");
             }
             SelectComboItemExact(session, cmbOutputFormat, "mkv");
-            SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
-            SelectComboItemExact(session, WaitById(win, "cmbAudioBitrate").AsComboBox(), "192k");
-            SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "drop");
             SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
             WaitById(win, "txtTrimStart").AsTextBox().Text = "1";
             WaitById(win, "txtTrimEnd").AsTextBox().Text = "5";
+
+            SelectTab(win, "Audio");
+            SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+            SelectComboItemExact(session, WaitById(win, "cmbAudioBitrate").AsComboBox(), "192k");
+
+            SelectTab(win, "Subtitle");
+            SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "drop");
 
             // Advanced tab quick-flag chips toggle txtExtraArgs and sync txtAdvancedCommandPreview
             SelectTab(win, "Advanced");
@@ -329,9 +342,11 @@ namespace AliHaFFMPEG.UiTests
             // Trigger a multi-line warning to verify wrapped lblWarnings containment at all window sizes.
             SelectTab(win, "Video");
             SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
-            SelectTab(win, "Audio");
+            SelectTab(win, "General");
             SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "webm");
+            SelectTab(win, "Audio");
             SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+            SelectTab(win, "Subtitle");
             SelectComboItemExact(session, WaitById(win, "cmbSubs").AsComboBox(), "mov_text");
             var lblWarnings = WaitById(win, "lblWarnings");
             WaitForCondition(() => !lblWarnings.IsOffscreen && ReadText(lblWarnings).Contains("WebM"),
@@ -497,7 +512,7 @@ namespace AliHaFFMPEG.UiTests
             _output.WriteLine("PASS: btnConvert on completed single-file queue -> opens 'Queue finished' instead of duplicating");
 
             // Overwrite mode ("Keep name only") prompts before overwriting existing file
-            SelectTab(win, "Audio");
+            SelectTab(win, "General");
             SelectComboItemContaining(session, WaitById(win, "cmbOutputName").AsComboBox(), "Keep name");
             InvokeButtonAsync(WaitById(win, "btnClearQueue"));
             WaitForCondition(() =>
@@ -663,7 +678,10 @@ namespace AliHaFFMPEG.UiTests
                     var txtDest = FindControlByName(form, "txtDestFolder");
                     var lstQueue = (System.Windows.Forms.ListView)FindControlByName(form, "lstQueue");
                     var tabs = (System.Windows.Forms.TabControl)FindControlByName(form, "tabs");
+                    var tabGeneral = FindControlByName(form, "tabGeneral");
                     var tabVideo = FindControlByName(form, "tabVideo");
+                    var tabAudio = FindControlByName(form, "tabAudio");
+                    var tabSubtitle = FindControlByName(form, "tabSubtitle");
                     var txtLog = FindControlByName(form, "txtLog");
                     var statusBar = FindControlByName(form, "pnlStatusBar");
                     var lblProgress = FindControlByName(form, "lblProgress");
@@ -671,7 +689,7 @@ namespace AliHaFFMPEG.UiTests
                     var cmbCodec = (System.Windows.Forms.ComboBox)FindControlByName(form, "cmbVideoCodec");
                     var cmbPreset = (System.Windows.Forms.ComboBox)FindControlByName(form, "cmbPreset");
 
-                    foreach (var target in new[] { sidebar, builtInList, topBar, txtFile, txtDest, lstQueue, tabs, tabVideo, txtLog, statusBar })
+                    foreach (var target in new[] { sidebar, builtInList, topBar, txtFile, txtDest, lstQueue, tabs, tabGeneral, tabVideo, tabAudio, tabSubtitle, txtLog, statusBar })
                     {
                         Assert.NotNull(target);
                         Assert.True(target.AllowDrop, $"AllowDrop should be true on {target.Name}");
@@ -685,7 +703,7 @@ namespace AliHaFFMPEG.UiTests
                     Assert.Equal(Path.GetFullPath(clip1), txtFile.Text);
 
                     // Drop folder recursively onto Command & Log RichTextBox (verifying RichTextBox accepts FileDrop)
-                    tabs.SelectedIndex = 3;
+                    tabs.SelectedIndex = 5;
                     PumpWinFormsEvents(10);
                     var enterLog = SimulateDragEnter(txtLog, new[] { mediaDir });
                     Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, enterLog.Effect);
@@ -719,7 +737,7 @@ namespace AliHaFFMPEG.UiTests
                     // Start active conversion and verify drops are blocked across workbench and txtDestFolder
                     ((System.Windows.Forms.Button)FindControlByName(form, "btnClearQueue")).PerformClick();
                     SimulateDragDrop(sidebar, new[] { longClip });
-                    tabs.SelectedIndex = 0;
+                    tabs.SelectedIndex = 1;
                     PumpWinFormsEvents(20);
                     var deadline = Environment.TickCount64 + 10000;
                     while (Environment.TickCount64 < deadline && cmbCodec.Items.IndexOf("libx264") < 0)
@@ -1226,7 +1244,7 @@ namespace AliHaFFMPEG.UiTests
             }
         }
 
-        private void AssertAllTabsLayout(Window win, string sizeLabel)
+        private static void AssertAllTabsLayout(Window win, string sizeLabel)
         {
             // Persistent outer workbench chrome: sidebar, top toolbar, I/O bar, queue card, inspector footer, status bar.
             AssertControlsContained(win, $"{sizeLabel} Sidebar",
@@ -1263,6 +1281,11 @@ namespace AliHaFFMPEG.UiTests
 
             var tabs = WaitById(win, "tabs");
 
+            SelectTab(win, "General");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} General",
+                "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd");
+
             SelectTab(win, "Video");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Video",
@@ -1271,9 +1294,13 @@ namespace AliHaFFMPEG.UiTests
 
             SelectTab(win, "Audio");
             Wait.UntilInputIsProcessed();
-            AssertControlsContained(tabs, $"{sizeLabel} Audio & Trim",
-                "cmbOutputFormat", "cmbOutputName", "cmbAudioCodec", "cmbAudioBitrate",
-                "cmbSubs", "txtTrimStart", "txtTrimEnd");
+            AssertControlsContained(tabs, $"{sizeLabel} Audio",
+                "cmbAudioCodec", "cmbAudioBitrate");
+
+            SelectTab(win, "Subtitle");
+            Wait.UntilInputIsProcessed();
+            AssertControlsContained(tabs, $"{sizeLabel} Subtitle",
+                "cmbSubs", "lblSubtitleHint");
 
             SelectTab(win, "Advanced");
             Wait.UntilInputIsProcessed();

@@ -21,11 +21,23 @@ namespace AliHaFFMPEG
         public static readonly Color ButtonHoverBg = Color.FromArgb(50, 55, 65);
         public static readonly Color BorderSubtle = Color.FromArgb(53, 57, 68);
         public static readonly Color BorderControl = Color.FromArgb(112, 120, 135);
+        public static readonly Color BorderControlHover = Color.FromArgb(138, 148, 166);
         public static readonly Color AccentPrimary = Color.FromArgb(0, 90, 158);
         public static readonly Color AccentHover = Color.FromArgb(0, 76, 135);
+        public static readonly Color AccentPressed = Color.FromArgb(0, 62, 110);
         public static readonly Color AccentBorder = Color.FromArgb(56, 152, 255);
         public static readonly Color AccentText = Color.FromArgb(124, 192, 255);
         public static readonly Color SelectedRowBg = Color.FromArgb(35, 73, 116);
+        public static readonly Color TabStripBg = Color.FromArgb(30, 32, 38);
+        public static readonly Color ListHeaderBg = Color.FromArgb(32, 34, 40);
+        public static readonly Color ListAltRowBg = Color.FromArgb(28, 31, 38);
+        public static readonly Color RowDivider = Color.FromArgb(38, 42, 51);
+        public static readonly Color DisabledInputBg = Color.FromArgb(30, 32, 38);
+        public static readonly Color DisabledText = Color.FromArgb(160, 170, 184);
+        public static readonly Color DisabledButtonBg = Color.FromArgb(33, 36, 43);
+        public static readonly Color DisabledButtonText = Color.FromArgb(158, 167, 181);
+        public static readonly Color DisabledPrimaryBg = Color.FromArgb(36, 52, 71);
+        public static readonly Color DisabledPrimaryText = Color.FromArgb(148, 163, 184);
         public static readonly Color TextPrimary = Color.FromArgb(243, 244, 246);
         public static readonly Color TextMuted = Color.FromArgb(180, 188, 200);
         public static readonly Color TextSecondary = Color.FromArgb(203, 213, 225);
@@ -74,29 +86,62 @@ namespace AliHaFFMPEG
             ApplyChildren(form, hc);
         }
 
+        public static Color GetQueueStatusColor(QueueStatus status, bool highContrast)
+        {
+            if (highContrast)
+            {
+                return SystemColors.WindowText;
+            }
+            return status switch
+            {
+                QueueStatus.Converting => StatusConverting,
+                QueueStatus.Done => StatusDone,
+                QueueStatus.Failed => StatusFailed,
+                QueueStatus.Canceled => StatusCanceled,
+                _ => StatusPending
+            };
+        }
+
         public static void ApplyChildren(Control parent, bool highContrast)
         {
             foreach (Control child in parent.Controls)
             {
                 switch (child)
                 {
+                    case ModernButton mbtn:
+                        mbtn.ApplyThemeMode();
+                        break;
                     case Button btn:
                         StyleSecondaryButton(btn, highContrast);
+                        break;
+                    case ModernTextBox mtb:
+                        mtb.ApplyThemeMode();
                         break;
                     case TextBox tb:
                         tb.BackColor = highContrast ? SystemColors.Window : InputBg;
                         tb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         tb.BorderStyle = highContrast ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
                         break;
+                    case ModernRichTextBox mrtb:
+                        mrtb.BackColor = highContrast ? SystemColors.Window : InputBg;
+                        mrtb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
+                        mrtb.ApplyThemeMode();
+                        break;
                     case RichTextBox rtb:
                         rtb.BackColor = highContrast ? SystemColors.Window : InputBg;
                         rtb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         rtb.BorderStyle = highContrast ? BorderStyle.Fixed3D : BorderStyle.FixedSingle;
                         break;
+                    case ModernComboBox mcb:
+                        mcb.ApplyThemeMode();
+                        break;
                     case ComboBox cb:
                         cb.BackColor = highContrast ? SystemColors.Window : InputBg;
                         cb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         cb.FlatStyle = highContrast ? FlatStyle.Standard : FlatStyle.Flat;
+                        break;
+                    case ModernListView mlv:
+                        mlv.ApplyThemeMode();
                         break;
                     case ListView lv:
                         lv.BackColor = highContrast ? SystemColors.Window : InputBg;
@@ -108,6 +153,13 @@ namespace AliHaFFMPEG
                         lb.ForeColor = highContrast ? SystemColors.WindowText : TextPrimary;
                         lb.BorderStyle = BorderStyle.None;
                         break;
+                    case ModernProgressBar mpb:
+                        mpb.ApplyThemeMode();
+                        break;
+                    case ModernCheckBox mchk:
+                        mchk.ForeColor = highContrast ? SystemColors.ControlText : TextSecondary;
+                        mchk.ApplyThemeMode();
+                        break;
                     case CheckBox chk:
                         chk.ForeColor = highContrast ? SystemColors.ControlText : TextSecondary;
                         break;
@@ -117,6 +169,11 @@ namespace AliHaFFMPEG
                     case TabPage tp:
                         tp.BackColor = highContrast ? SystemColors.Control : CardBg;
                         tp.ForeColor = highContrast ? SystemColors.ControlText : TextPrimary;
+                        break;
+                    case ModernTabControl mtc:
+                        mtc.BackColor = highContrast ? SystemColors.Control : CardBg;
+                        mtc.ForeColor = highContrast ? SystemColors.ControlText : TextPrimary;
+                        mtc.ApplyThemeMode();
                         break;
                     case TabControl tc:
                         tc.BackColor = highContrast ? SystemColors.Control : CardBg;
@@ -135,6 +192,11 @@ namespace AliHaFFMPEG
         {
             if (btn == null || btn.IsDisposed)
             {
+                return;
+            }
+            if (btn is ModernButton mbtn)
+            {
+                mbtn.Role = ModernButtonRole.Primary;
                 return;
             }
             if (highContrast)
@@ -161,6 +223,11 @@ namespace AliHaFFMPEG
             {
                 return;
             }
+            if (btn is ModernButton mbtn)
+            {
+                mbtn.Role = ModernButtonRole.Secondary;
+                return;
+            }
             if (highContrast)
             {
                 btn.FlatStyle = FlatStyle.Standard;
@@ -183,6 +250,12 @@ namespace AliHaFFMPEG
         {
             if (btn == null || btn.IsDisposed)
             {
+                return;
+            }
+            if (btn is ModernButton mbtn)
+            {
+                mbtn.Role = ModernButtonRole.Chip;
+                mbtn.IsActiveChip = active;
                 return;
             }
             if (highContrast)
@@ -226,6 +299,11 @@ namespace AliHaFFMPEG
             {
                 return;
             }
+            if (tabs is ModernTabControl mtc)
+            {
+                mtc.ApplyThemeMode();
+                return;
+            }
             tabs.DrawMode = highContrast ? TabDrawMode.Normal : TabDrawMode.OwnerDrawFixed;
             tabs.Invalidate();
         }
@@ -261,7 +339,7 @@ namespace AliHaFFMPEG
                 tabs.Font,
                 e.Bounds,
                 fg,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
 }

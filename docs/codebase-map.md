@@ -19,7 +19,8 @@ AliHaFFMPEG/
 │   └── tasks.json                  # dotnet build / clean tasks
 ├── AliHaFFMPEG/                    # WinForms Desktop UI (net10.0-windows)
 │   ├── Program.cs                  # STA entry, -Embedding COM host dispatch, SystemAware DPI, Dark/Classic color mode, global exception hooks
-│   ├── WorkbenchTheme.cs           # Dark Studio palette tokens, DWM dark titlebar, owner-draw tabs, High Contrast fallback
+│   ├── WorkbenchTheme.cs           # Dark Studio palette tokens, DWM dark titlebar, modern control theme dispatch, High Contrast fallback
+│   ├── ModernControls.cs           # Pure .NET 10 Dark Studio control subclasses (TabControl, Button, ComboBox, TextBox, RichTextBox, ListView, ProgressBar, CheckBox, CardPanel)
 │   ├── MainForm.cs / .Designer.cs / .resx
 │   ├── AboutForm.cs / .Designer.cs
 │   ├── PresetBrowserForm.cs / .Designer.cs
@@ -67,7 +68,7 @@ AliHaFFMPEG/
 │   ├── codebase-map.md             # This repository navigation and impact guide
 │   ├── full-independent-software-audit.md
 │   ├── audit/                      # Audit phase artifacts (state, coverage, findings, fixes, tests, verdict)
-│   └── screenshots/                # README UI screenshots (video-tab, audio-trim-tab, advanced-tab, command-and-log)
+│   └── screenshots/                # README UI screenshots (general-tab, video-tab, audio-tab, subtitle-tab, advanced-tab, command-and-log)
 ├── anti-slop/                      # Prior UI/code antislop audit ledger & report
 ├── AGENTS.md                       # Repository rules, antislop workflow, risk policy, completion criteria
 ├── DESIGN.md                       # WinForms visual system, dial, palette, WCAG AA ratios, accessibility
@@ -112,6 +113,8 @@ AliHaFFMPEG/
 | File | Primary Types | Responsibility | Key Collaborators |
 |---|---|---|---|
 | `Program.cs` | `Program` | Entry point, `HighDpiMode.SystemAware`, profile-scoped single-instance pipe/mutex coordination, global exception dialog hooks | `MainForm`, `SingleInstanceChannel` |
+| `WorkbenchTheme.cs` | `WorkbenchTheme` | Dark Studio palette tokens, DWM dark titlebar, control styling dispatch, High Contrast fallback | All forms, `ModernControls` |
+| `ModernControls.cs` | `ModernTabControl`, `ModernButton`, `ModernComboBox`, `ModernTextBox`, `ModernRichTextBox`, `ModernListView`, `ModernProgressBar`, `ModernCheckBox`, `ModernCardPanel` | Pure `.NET 10` custom-painted Dark Studio WinForms controls preserving native Win32/UIA3 contracts and High Contrast fallback | `WorkbenchTheme`, `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm` |
 | `MainForm.cs` / `.Designer.cs` | `MainForm`, `CRFItem`, `UiSettings` | Queue orchestration, whole-workbench drag-drop & `txtDestFolder` folder drop, CLI/IPC path intake, `Settings` bindings, `presets.json`/`settings.json`, conversion runner, High Contrast theming | All `Core` modules, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `AppIcon` |
 | `AboutForm.cs` / `.Designer.cs` | `AboutForm` | Version/ffmpeg readout, update check/download/install trigger, FFmpeg downloader, opt-in Explorer context menu toggle | `AppVersion`, `UpdateChecker`, `Downloader`, `FfmpegManager`, `AppUpdater`, `FfmpegLocator`, `ExplorerContextMenu` |
 | `PresetBrowserForm.cs` / `.Designer.cs` | `PresetBrowserForm` | Modal searchable/browsable list of all `18` built-in presets | `BuiltInPresets`, `MainForm`, `AppIcon` |
@@ -136,7 +139,7 @@ AliHaFFMPEG/
 | `CommandBuilder`, `CompatibilityChecker`, `FfmpegArgValidator`, catalogs, parsers | `MainForm.BuildParams`, `MainForm.ApplyCodecAndContainerLists`, `CompatibilityAndUpdateTests`, `MoreCommandBuilderTests` | `dotnet build AliHaFFMPEG.sln -c Release` + `dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build` |
 | `BuiltInPresets` or `ContainerCatalog` | `MainForm` preset dropdowns/descriptions, `PresetBrowserForm`, `WinFormsClickThroughTests` (expected preset counts/names), `README.md` | Build + `Core.Tests` + `UiTests` |
 | `Downloader`, `AppUpdater`, `UpdateChecker`, `FfmpegLocator`, `ProcessRunner` | `AboutForm`, `MainForm` startup/update/shutdown hooks, `NetworkAndInstallRegressionTests`, `AppUpdaterScriptTests`, `AGENTS.md` High-risk rules | Build + `Core.Tests` + independent diff review |
-| `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `*.Designer.cs` | `DESIGN.md` palette/dials, `TabIndex`, `AccessibleName` / `AccessibleDescription`, `HighContrast` colors, `WinFormsClickThroughTests` AutomationIds | Build + `Core.Tests` + `UiTests` (`FlaUI.UIA3`) + `contrast-check.py` |
+| `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `WorkbenchTheme`, `ModernControls`, `*.Designer.cs` | `DESIGN.md` palette/dials, `TabIndex`, `AccessibleName` / `AccessibleDescription`, `HighContrast` colors, `WinFormsClickThroughTests` AutomationIds | Build + `Core.Tests` + `UiTests` (`FlaUI.UIA3`) + `contrast-check.py` |
 | `AliHaFFMPEG.csproj` `<Version>` or `scripts/release.ps1` / `.github/workflows/release.yml` | `AppVersionTests`, `scripts/Get-ReleaseNotes.ps1`, `AliHaFFMPEG/publish commands.txt`, `README.md` | Build + `Core.Tests` + `./scripts/Get-ReleaseNotes.ps1` dry check |
 
 ### Call-Graph Hotspots (`codebase-memory-mcp`)

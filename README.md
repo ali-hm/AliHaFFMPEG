@@ -4,11 +4,11 @@ A dark-themed Windows GUI on top of **ffmpeg** for everyday media conversion: pi
 choose a preset from the live-filtered sidebar, fine-tune any video, audio, trim, or raw CLI
 parameter, and watch real progress with ETA.
 
-![Main workbench](docs/screenshots/video-tab.png)
+![Main workbench](docs/screenshots/general-tab.png)
 
 ## Features
 
-- **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, and a 4-tab parameter inspector (`Video`, `Audio & Trim`, `Advanced`, `Command & Log`)
+- **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, custom-styled modern controls, and a 6-tab parameter inspector (`General`, `Video`, `Audio`, `Subtitle`, `Advanced`, `Command & Log`)
 - **Searchable preset sidebar**: 18 built-in one-click presets with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
 - **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
 - **Windows Explorer context menu**: opt in from **About** (**Add Explorer menu**) to add `"Convert with AliHa FFMPEG"` for folders and supported media files (per-user `HKCU` on Windows 10, plus top-level Windows 11 menu via a lightweight sparse package built alongside `AliHaFFMPEG.exe`, silent when Developer Mode is on or one UAC prompt otherwise with automatic classic fallback), forwarding selections into the running window without shifting settings out of `%APPDATA%`
@@ -24,9 +24,13 @@ parameter, and watch real progress with ETA.
 
 ## Screenshots
 
-| Video | Audio & Trim |
+| General (Default) | Video |
 |---|---|
-| ![Video tab](docs/screenshots/video-tab.png) | ![Audio and Trim tab](docs/screenshots/audio-trim-tab.png) |
+| ![General tab](docs/screenshots/general-tab.png) | ![Video tab](docs/screenshots/video-tab.png) |
+
+| Audio | Subtitle |
+|---|---|
+| ![Audio tab](docs/screenshots/audio-tab.png) | ![Subtitle tab](docs/screenshots/subtitle-tab.png) |
 
 | Advanced | Command & Log |
 |---|---|

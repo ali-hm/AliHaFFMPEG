@@ -67,95 +67,100 @@ namespace AliHaFFMPEG
             lblPresetInfo = new System.Windows.Forms.Label();
             lblCodecInfo = new System.Windows.Forms.Label();
             lblWarnings = new System.Windows.Forms.Label();
-            cmbCrf = new System.Windows.Forms.ComboBox();
-            cmbVideoCodec = new System.Windows.Forms.ComboBox();
-            cmbAudioCodec = new System.Windows.Forms.ComboBox();
-            cmbProfile = new System.Windows.Forms.ComboBox();
-            cmbPreset = new System.Windows.Forms.ComboBox();
-            cmbTune = new System.Windows.Forms.ComboBox();
-            cmbPixFormat = new System.Windows.Forms.ComboBox();
-            cmbOutputFormat = new System.Windows.Forms.ComboBox();
-            cmbLevel = new System.Windows.Forms.ComboBox();
-            cmbSavedPresets = new System.Windows.Forms.ComboBox();
-            cmbScale = new System.Windows.Forms.ComboBox();
-            cmbFps = new System.Windows.Forms.ComboBox();
-            cmbAudioBitrate = new System.Windows.Forms.ComboBox();
-            cmbSubs = new System.Windows.Forms.ComboBox();
-            cmbOutputName = new System.Windows.Forms.ComboBox();
-            cmbQualityMode = new System.Windows.Forms.ComboBox();
-            txtPresetFilter = new System.Windows.Forms.TextBox();
+            cmbCrf = new ModernComboBox();
+            cmbVideoCodec = new ModernComboBox();
+            cmbAudioCodec = new ModernComboBox();
+            cmbProfile = new ModernComboBox();
+            cmbPreset = new ModernComboBox();
+            cmbTune = new ModernComboBox();
+            cmbPixFormat = new ModernComboBox();
+            cmbOutputFormat = new ModernComboBox();
+            cmbLevel = new ModernComboBox();
+            cmbSavedPresets = new ModernComboBox();
+            cmbScale = new ModernComboBox();
+            cmbFps = new ModernComboBox();
+            cmbAudioBitrate = new ModernComboBox();
+            cmbSubs = new ModernComboBox();
+            cmbOutputName = new ModernComboBox();
+            cmbQualityMode = new ModernComboBox();
+            txtPresetFilter = new ModernTextBox();
             lstBuiltInPresets = new System.Windows.Forms.ListBox();
-            txtFilePath = new System.Windows.Forms.TextBox();
-            txtDestFolder = new System.Windows.Forms.TextBox();
-            txtVideoBitrate = new System.Windows.Forms.TextBox();
-            txtTargetSizeMB = new System.Windows.Forms.TextBox();
-            txtTrimStart = new System.Windows.Forms.TextBox();
-            txtTrimEnd = new System.Windows.Forms.TextBox();
-            txtExtraArgs = new System.Windows.Forms.TextBox();
-            txtAdvancedCommandPreview = new System.Windows.Forms.RichTextBox();
-            txtCommandLine = new System.Windows.Forms.RichTextBox();
-            txtLog = new System.Windows.Forms.RichTextBox();
-            btnSelectFile = new System.Windows.Forms.Button();
-            btnQueueFile = new System.Windows.Forms.Button();
-            btnAddFiles = new System.Windows.Forms.Button();
-            btnSelectDestFolder = new System.Windows.Forms.Button();
-            btnConvert = new System.Windows.Forms.Button();
-            btnSavePreset = new System.Windows.Forms.Button();
-            btnDeletePreset = new System.Windows.Forms.Button();
-            btnBrowsePresets = new System.Windows.Forms.Button();
-            btnClearQueue = new System.Windows.Forms.Button();
-            btnRemoveSelected = new System.Windows.Forms.Button();
-            btnRetryFailed = new System.Windows.Forms.Button();
-            btnOpenOutput = new System.Windows.Forms.Button();
-            btnAbout = new System.Windows.Forms.Button();
-            btnCopyCommand = new System.Windows.Forms.Button();
-            btnOpenLastLog = new System.Windows.Forms.Button();
-            btnFlagFaststart = new System.Windows.Forms.Button();
-            btnFlagNoAudio = new System.Windows.Forms.Button();
-            btnFlagNoVideo = new System.Windows.Forms.Button();
-            btnFlagMapAll = new System.Windows.Forms.Button();
-            btnFlagDeinterlace = new System.Windows.Forms.Button();
-            lstQueue = new System.Windows.Forms.ListView();
+            txtFilePath = new ModernTextBox();
+            txtDestFolder = new ModernTextBox();
+            txtVideoBitrate = new ModernTextBox();
+            txtTargetSizeMB = new ModernTextBox();
+            txtTrimStart = new ModernTextBox();
+            txtTrimEnd = new ModernTextBox();
+            txtExtraArgs = new ModernTextBox();
+            txtAdvancedCommandPreview = new ModernRichTextBox();
+            txtCommandLine = new ModernRichTextBox();
+            txtLog = new ModernRichTextBox();
+            btnSelectFile = new ModernButton();
+            btnQueueFile = new ModernButton();
+            btnAddFiles = new ModernButton();
+            btnSelectDestFolder = new ModernButton();
+            btnConvert = new ModernButton();
+            btnSavePreset = new ModernButton();
+            btnDeletePreset = new ModernButton();
+            btnBrowsePresets = new ModernButton();
+            btnClearQueue = new ModernButton();
+            btnRemoveSelected = new ModernButton();
+            btnRetryFailed = new ModernButton();
+            btnOpenOutput = new ModernButton();
+            btnAbout = new ModernButton();
+            btnCopyCommand = new ModernButton();
+            btnOpenLastLog = new ModernButton();
+            btnFlagFaststart = new ModernButton();
+            btnFlagNoAudio = new ModernButton();
+            btnFlagNoVideo = new ModernButton();
+            btnFlagMapAll = new ModernButton();
+            btnFlagDeinterlace = new ModernButton();
+            lstQueue = new ModernListView();
             colFile = new System.Windows.Forms.ColumnHeader();
             colStatus = new System.Windows.Forms.ColumnHeader();
-            chkShutdown = new System.Windows.Forms.CheckBox();
-            chkNotify = new System.Windows.Forms.CheckBox();
-            progressBar1 = new System.Windows.Forms.ProgressBar();
-            tabs = new System.Windows.Forms.TabControl();
+            chkShutdown = new ModernCheckBox();
+            chkNotify = new ModernCheckBox();
+            progressBar1 = new ModernProgressBar();
+            tabs = new ModernTabControl();
+            tabGeneral = new System.Windows.Forms.TabPage();
             tabVideo = new System.Windows.Forms.TabPage();
-            tabAudioTrim = new System.Windows.Forms.TabPage();
+            tabAudio = new System.Windows.Forms.TabPage();
+            tabSubtitle = new System.Windows.Forms.TabPage();
             tabAdvanced = new System.Windows.Forms.TabPage();
             tabCommand = new System.Windows.Forms.TabPage();
             ofd = new System.Windows.Forms.OpenFileDialog();
             oFolderDialog = new System.Windows.Forms.FolderBrowserDialog();
             tlpWorkbench = new System.Windows.Forms.TableLayoutPanel();
-            pnlSidebar = new System.Windows.Forms.Panel();
+            pnlSidebar = new ModernCardPanel();
             tlpSidebar = new System.Windows.Forms.TableLayoutPanel();
             tlpSavedRow = new System.Windows.Forms.TableLayoutPanel();
             tlpBuiltInHeader = new System.Windows.Forms.TableLayoutPanel();
             tlpRightMain = new System.Windows.Forms.TableLayoutPanel();
             pnlTopBar = new System.Windows.Forms.Panel();
             tlpToolbar = new System.Windows.Forms.TableLayoutPanel();
-            pnlIoBar = new System.Windows.Forms.Panel();
+            pnlIoBar = new ModernCardPanel();
             tlpIoBar = new System.Windows.Forms.TableLayoutPanel();
-            pnlQueueCard = new System.Windows.Forms.Panel();
+            pnlQueueCard = new ModernCardPanel();
             tlpQueueCard = new System.Windows.Forms.TableLayoutPanel();
             tlpQueueHeader = new System.Windows.Forms.TableLayoutPanel();
             pnlQueueHost = new System.Windows.Forms.Panel();
             pnlMediaFooter = new System.Windows.Forms.Panel();
-            pnlInspectorCard = new System.Windows.Forms.Panel();
+            pnlInspectorCard = new ModernCardPanel();
             tlpInspectorCard = new System.Windows.Forms.TableLayoutPanel();
             tlpInspectorHeader = new System.Windows.Forms.TableLayoutPanel();
             pnlInspectorFooter = new System.Windows.Forms.Panel();
             tlpInspectorFooter = new System.Windows.Forms.TableLayoutPanel();
+            tlpGeneralGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpVideoGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpProfileLevel = new System.Windows.Forms.TableLayoutPanel();
             tlpAudioGrid = new System.Windows.Forms.TableLayoutPanel();
+            tlpSubtitleGrid = new System.Windows.Forms.TableLayoutPanel();
+            lblSubtitleHint = new System.Windows.Forms.Label();
             tlpAdvanced = new System.Windows.Forms.TableLayoutPanel();
             flpQuickFlags = new System.Windows.Forms.FlowLayoutPanel();
             tlpCommand = new System.Windows.Forms.TableLayoutPanel();
             flpCommandActions = new System.Windows.Forms.FlowLayoutPanel();
-            pnlStatusBar = new System.Windows.Forms.Panel();
+            pnlStatusBar = new ModernCardPanel();
             tlpStatusBar = new System.Windows.Forms.TableLayoutPanel();
             tlpWorkbench.SuspendLayout();
             pnlSidebar.SuspendLayout();
@@ -177,9 +182,11 @@ namespace AliHaFFMPEG
             tlpInspectorHeader.SuspendLayout();
             pnlInspectorFooter.SuspendLayout();
             tlpInspectorFooter.SuspendLayout();
+            tlpGeneralGrid.SuspendLayout();
             tlpVideoGrid.SuspendLayout();
             tlpProfileLevel.SuspendLayout();
             tlpAudioGrid.SuspendLayout();
+            tlpSubtitleGrid.SuspendLayout();
             tlpAdvanced.SuspendLayout();
             flpQuickFlags.SuspendLayout();
             tlpCommand.SuspendLayout();
@@ -187,8 +194,10 @@ namespace AliHaFFMPEG
             pnlStatusBar.SuspendLayout();
             tlpStatusBar.SuspendLayout();
             tabs.SuspendLayout();
+            tabGeneral.SuspendLayout();
             tabVideo.SuspendLayout();
-            tabAudioTrim.SuspendLayout();
+            tabAudio.SuspendLayout();
+            tabSubtitle.SuspendLayout();
             tabAdvanced.SuspendLayout();
             tabCommand.SuspendLayout();
             SuspendLayout();
@@ -815,7 +824,7 @@ namespace AliHaFFMPEG
             label3.AutoSize = true;
             label3.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
             label3.Name = "label3";
-            label3.TabIndex = 4;
+            label3.TabIndex = 0;
             label3.Text = "Audio Codec";
             // 
             // cmbAudioCodec
@@ -827,7 +836,7 @@ namespace AliHaFFMPEG
             cmbAudioCodec.Items.AddRange(new object[] { "", "aac", "ac3", "mp3", "copy" });
             cmbAudioCodec.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
             cmbAudioCodec.Name = "cmbAudioCodec";
-            cmbAudioCodec.TabIndex = 5;
+            cmbAudioCodec.TabIndex = 1;
             // 
             // label16
             // 
@@ -835,7 +844,7 @@ namespace AliHaFFMPEG
             label16.AutoSize = true;
             label16.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
             label16.Name = "label16";
-            label16.TabIndex = 6;
+            label16.TabIndex = 2;
             label16.Text = "Audio Bitrate";
             // 
             // cmbAudioBitrate
@@ -847,7 +856,7 @@ namespace AliHaFFMPEG
             cmbAudioBitrate.Items.AddRange(new object[] { "", "64k", "96k", "128k", "160k", "192k", "256k", "320k" });
             cmbAudioBitrate.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
             cmbAudioBitrate.Name = "cmbAudioBitrate";
-            cmbAudioBitrate.TabIndex = 7;
+            cmbAudioBitrate.TabIndex = 3;
             // 
             // label17
             // 
@@ -855,7 +864,7 @@ namespace AliHaFFMPEG
             label17.AutoSize = true;
             label17.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
             label17.Name = "label17";
-            label17.TabIndex = 8;
+            label17.TabIndex = 0;
             label17.Text = "Subtitles";
             // 
             // cmbSubs
@@ -865,9 +874,18 @@ namespace AliHaFFMPEG
             cmbSubs.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbSubs.FormattingEnabled = true;
             cmbSubs.Items.AddRange(new object[] { "", "copy", "mov_text", "drop" });
-            cmbSubs.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbSubs.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
             cmbSubs.Name = "cmbSubs";
-            cmbSubs.TabIndex = 9;
+            cmbSubs.TabIndex = 1;
+            // 
+            // lblSubtitleHint
+            // 
+            lblSubtitleHint.AutoSize = true;
+            lblSubtitleHint.Font = new System.Drawing.Font("Segoe UI", 8.5F);
+            lblSubtitleHint.Margin = new System.Windows.Forms.Padding(0, 8, 0, 0);
+            lblSubtitleHint.Name = "lblSubtitleHint";
+            lblSubtitleHint.TabIndex = 2;
+            lblSubtitleHint.Text = "MKV keeps text and bitmap subtitles with copy. MP4 supports mov_text for text subtitles, or drop to omit subtitle streams.";
             // 
             // label18
             // 
@@ -875,7 +893,7 @@ namespace AliHaFFMPEG
             label18.AutoSize = true;
             label18.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
             label18.Name = "label18";
-            label18.TabIndex = 10;
+            label18.TabIndex = 4;
             label18.Text = "Trim Start";
             // 
             // txtTrimStart
@@ -885,7 +903,7 @@ namespace AliHaFFMPEG
             txtTrimStart.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
             txtTrimStart.Name = "txtTrimStart";
             txtTrimStart.PlaceholderText = "e.g. 0:15 or 15";
-            txtTrimStart.TabIndex = 11;
+            txtTrimStart.TabIndex = 5;
             // 
             // label19
             // 
@@ -893,7 +911,7 @@ namespace AliHaFFMPEG
             label19.AutoSize = true;
             label19.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
             label19.Name = "label19";
-            label19.TabIndex = 12;
+            label19.TabIndex = 6;
             label19.Text = "Trim End";
             // 
             // txtTrimEnd
@@ -903,7 +921,7 @@ namespace AliHaFFMPEG
             txtTrimEnd.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
             txtTrimEnd.Name = "txtTrimEnd";
             txtTrimEnd.PlaceholderText = "e.g. 1:30 or 90";
-            txtTrimEnd.TabIndex = 13;
+            txtTrimEnd.TabIndex = 7;
             // 
             // label21
             // 
@@ -1264,7 +1282,6 @@ namespace AliHaFFMPEG
             // 
             // pnlSidebar
             // 
-            pnlSidebar.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             pnlSidebar.Controls.Add(tlpSidebar);
             pnlSidebar.Dock = System.Windows.Forms.DockStyle.Fill;
             pnlSidebar.Margin = new System.Windows.Forms.Padding(0, 0, 8, 0);
@@ -1337,12 +1354,11 @@ namespace AliHaFFMPEG
             // 
             pnlIoBar.AutoSize = true;
             pnlIoBar.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            pnlIoBar.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             pnlIoBar.Controls.Add(tlpIoBar);
             pnlIoBar.Dock = System.Windows.Forms.DockStyle.Fill;
             pnlIoBar.Margin = new System.Windows.Forms.Padding(0, 0, 0, 8);
             pnlIoBar.Name = "pnlIoBar";
-            pnlIoBar.Padding = new System.Windows.Forms.Padding(8, 5, 8, 5);
+            pnlIoBar.Padding = new System.Windows.Forms.Padding(8, 6, 8, 6);
             pnlIoBar.TabIndex = 1;
             // 
             // tlpQueueHeader
@@ -1400,11 +1416,11 @@ namespace AliHaFFMPEG
             // pnlQueueCard
             // 
             pnlQueueCard.AllowDrop = true;
-            pnlQueueCard.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             pnlQueueCard.Controls.Add(tlpQueueCard);
             pnlQueueCard.Dock = System.Windows.Forms.DockStyle.Fill;
             pnlQueueCard.Margin = new System.Windows.Forms.Padding(0, 0, 0, 8);
             pnlQueueCard.Name = "pnlQueueCard";
+            pnlQueueCard.Padding = new System.Windows.Forms.Padding(1);
             pnlQueueCard.TabIndex = 2;
             // 
             // tlpInspectorHeader
@@ -1484,6 +1500,30 @@ namespace AliHaFFMPEG
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.TabIndex = 0;
             // 
+            // tlpGeneralGrid
+            // 
+            tlpGeneralGrid.AutoSize = true;
+            tlpGeneralGrid.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpGeneralGrid.ColumnCount = 4;
+            tlpGeneralGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpGeneralGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            tlpGeneralGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpGeneralGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            tlpGeneralGrid.Controls.Add(label8, 0, 0);
+            tlpGeneralGrid.Controls.Add(cmbOutputFormat, 1, 0);
+            tlpGeneralGrid.Controls.Add(label20, 2, 0);
+            tlpGeneralGrid.Controls.Add(cmbOutputName, 3, 0);
+            tlpGeneralGrid.Controls.Add(label18, 0, 1);
+            tlpGeneralGrid.Controls.Add(txtTrimStart, 1, 1);
+            tlpGeneralGrid.Controls.Add(label19, 2, 1);
+            tlpGeneralGrid.Controls.Add(txtTrimEnd, 3, 1);
+            tlpGeneralGrid.Dock = System.Windows.Forms.DockStyle.Top;
+            tlpGeneralGrid.Name = "tlpGeneralGrid";
+            tlpGeneralGrid.RowCount = 2;
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGeneralGrid.TabIndex = 0;
+            // 
             // tlpAudioGrid
             // 
             tlpAudioGrid.AutoSize = true;
@@ -1493,28 +1533,33 @@ namespace AliHaFFMPEG
             tlpAudioGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
             tlpAudioGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpAudioGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-            tlpAudioGrid.Controls.Add(label8, 0, 0);
-            tlpAudioGrid.Controls.Add(cmbOutputFormat, 1, 0);
-            tlpAudioGrid.Controls.Add(label20, 2, 0);
-            tlpAudioGrid.Controls.Add(cmbOutputName, 3, 0);
-            tlpAudioGrid.Controls.Add(label3, 0, 1);
-            tlpAudioGrid.Controls.Add(cmbAudioCodec, 1, 1);
-            tlpAudioGrid.Controls.Add(label16, 2, 1);
-            tlpAudioGrid.Controls.Add(cmbAudioBitrate, 3, 1);
-            tlpAudioGrid.Controls.Add(label17, 0, 2);
-            tlpAudioGrid.Controls.Add(cmbSubs, 1, 2);
-            tlpAudioGrid.Controls.Add(label18, 0, 3);
-            tlpAudioGrid.Controls.Add(txtTrimStart, 1, 3);
-            tlpAudioGrid.Controls.Add(label19, 2, 3);
-            tlpAudioGrid.Controls.Add(txtTrimEnd, 3, 3);
+            tlpAudioGrid.Controls.Add(label3, 0, 0);
+            tlpAudioGrid.Controls.Add(cmbAudioCodec, 1, 0);
+            tlpAudioGrid.Controls.Add(label16, 2, 0);
+            tlpAudioGrid.Controls.Add(cmbAudioBitrate, 3, 0);
             tlpAudioGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpAudioGrid.Name = "tlpAudioGrid";
-            tlpAudioGrid.RowCount = 4;
-            tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
-            tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpAudioGrid.RowCount = 1;
             tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpAudioGrid.TabIndex = 0;
+            // 
+            // tlpSubtitleGrid
+            // 
+            tlpSubtitleGrid.AutoSize = true;
+            tlpSubtitleGrid.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpSubtitleGrid.ColumnCount = 2;
+            tlpSubtitleGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpSubtitleGrid.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpSubtitleGrid.Controls.Add(label17, 0, 0);
+            tlpSubtitleGrid.Controls.Add(cmbSubs, 1, 0);
+            tlpSubtitleGrid.Controls.Add(lblSubtitleHint, 0, 1);
+            tlpSubtitleGrid.SetColumnSpan(lblSubtitleHint, 2);
+            tlpSubtitleGrid.Dock = System.Windows.Forms.DockStyle.Top;
+            tlpSubtitleGrid.Name = "tlpSubtitleGrid";
+            tlpSubtitleGrid.RowCount = 2;
+            tlpSubtitleGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSubtitleGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpSubtitleGrid.TabIndex = 0;
             // 
             // flpQuickFlags
             // 
@@ -1585,16 +1630,27 @@ namespace AliHaFFMPEG
             // 
             // tabs
             // 
+            tabs.Controls.Add(tabGeneral);
             tabs.Controls.Add(tabVideo);
-            tabs.Controls.Add(tabAudioTrim);
+            tabs.Controls.Add(tabAudio);
+            tabs.Controls.Add(tabSubtitle);
             tabs.Controls.Add(tabAdvanced);
             tabs.Controls.Add(tabCommand);
             tabs.Dock = System.Windows.Forms.DockStyle.Fill;
             tabs.Margin = new System.Windows.Forms.Padding(0);
             tabs.Name = "tabs";
-            tabs.Padding = new System.Drawing.Point(14, 5);
+            tabs.Padding = new System.Drawing.Point(16, 5);
             tabs.SelectedIndex = 0;
             tabs.TabIndex = 1;
+            // 
+            // tabGeneral
+            // 
+            tabGeneral.AutoScroll = true;
+            tabGeneral.Controls.Add(tlpGeneralGrid);
+            tabGeneral.Name = "tabGeneral";
+            tabGeneral.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
+            tabGeneral.TabIndex = 0;
+            tabGeneral.Text = "General";
             // 
             // tabVideo
             // 
@@ -1602,17 +1658,26 @@ namespace AliHaFFMPEG
             tabVideo.Controls.Add(tlpVideoGrid);
             tabVideo.Name = "tabVideo";
             tabVideo.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
-            tabVideo.TabIndex = 0;
+            tabVideo.TabIndex = 1;
             tabVideo.Text = "Video";
             // 
-            // tabAudioTrim
+            // tabAudio
             // 
-            tabAudioTrim.AutoScroll = true;
-            tabAudioTrim.Controls.Add(tlpAudioGrid);
-            tabAudioTrim.Name = "tabAudioTrim";
-            tabAudioTrim.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
-            tabAudioTrim.TabIndex = 1;
-            tabAudioTrim.Text = "Audio && Trim";
+            tabAudio.AutoScroll = true;
+            tabAudio.Controls.Add(tlpAudioGrid);
+            tabAudio.Name = "tabAudio";
+            tabAudio.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
+            tabAudio.TabIndex = 2;
+            tabAudio.Text = "Audio";
+            // 
+            // tabSubtitle
+            // 
+            tabSubtitle.AutoScroll = true;
+            tabSubtitle.Controls.Add(tlpSubtitleGrid);
+            tabSubtitle.Name = "tabSubtitle";
+            tabSubtitle.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
+            tabSubtitle.TabIndex = 3;
+            tabSubtitle.Text = "Subtitle";
             // 
             // tabAdvanced
             // 
@@ -1620,7 +1685,7 @@ namespace AliHaFFMPEG
             tabAdvanced.Controls.Add(tlpAdvanced);
             tabAdvanced.Name = "tabAdvanced";
             tabAdvanced.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
-            tabAdvanced.TabIndex = 2;
+            tabAdvanced.TabIndex = 4;
             tabAdvanced.Text = "Advanced";
             // 
             // tabCommand
@@ -1628,8 +1693,8 @@ namespace AliHaFFMPEG
             tabCommand.Controls.Add(tlpCommand);
             tabCommand.Name = "tabCommand";
             tabCommand.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
-            tabCommand.TabIndex = 3;
-            tabCommand.Text = "Command && Log";
+            tabCommand.TabIndex = 5;
+            tabCommand.Text = "Command & Log";
             // 
             // tlpInspectorFooter
             // 
@@ -1676,11 +1741,11 @@ namespace AliHaFFMPEG
             // 
             // pnlInspectorCard
             // 
-            pnlInspectorCard.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             pnlInspectorCard.Controls.Add(tlpInspectorCard);
             pnlInspectorCard.Dock = System.Windows.Forms.DockStyle.Fill;
             pnlInspectorCard.Margin = new System.Windows.Forms.Padding(0, 0, 0, 8);
             pnlInspectorCard.Name = "pnlInspectorCard";
+            pnlInspectorCard.Padding = new System.Windows.Forms.Padding(1);
             pnlInspectorCard.TabIndex = 3;
             // 
             // tlpStatusBar
@@ -1707,12 +1772,11 @@ namespace AliHaFFMPEG
             // 
             pnlStatusBar.AutoSize = true;
             pnlStatusBar.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            pnlStatusBar.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             pnlStatusBar.Controls.Add(tlpStatusBar);
             pnlStatusBar.Dock = System.Windows.Forms.DockStyle.Fill;
             pnlStatusBar.Margin = new System.Windows.Forms.Padding(0);
             pnlStatusBar.Name = "pnlStatusBar";
-            pnlStatusBar.Padding = new System.Windows.Forms.Padding(8, 5, 8, 5);
+            pnlStatusBar.Padding = new System.Windows.Forms.Padding(8, 6, 8, 6);
             pnlStatusBar.TabIndex = 4;
             // 
             // tlpRightMain
@@ -1782,12 +1846,16 @@ namespace AliHaFFMPEG
             flpQuickFlags.PerformLayout();
             tlpAdvanced.ResumeLayout(false);
             tlpAdvanced.PerformLayout();
+            tlpSubtitleGrid.ResumeLayout(false);
+            tlpSubtitleGrid.PerformLayout();
             tlpAudioGrid.ResumeLayout(false);
             tlpAudioGrid.PerformLayout();
             tlpProfileLevel.ResumeLayout(false);
             tlpProfileLevel.PerformLayout();
             tlpVideoGrid.ResumeLayout(false);
             tlpVideoGrid.PerformLayout();
+            tlpGeneralGrid.ResumeLayout(false);
+            tlpGeneralGrid.PerformLayout();
             tlpInspectorFooter.ResumeLayout(false);
             tlpInspectorFooter.PerformLayout();
             pnlInspectorFooter.ResumeLayout(false);
@@ -1826,10 +1894,14 @@ namespace AliHaFFMPEG
             pnlSidebar.ResumeLayout(false);
             pnlSidebar.PerformLayout();
             tlpWorkbench.ResumeLayout(false);
+            tabGeneral.ResumeLayout(false);
+            tabGeneral.PerformLayout();
             tabVideo.ResumeLayout(false);
             tabVideo.PerformLayout();
-            tabAudioTrim.ResumeLayout(false);
-            tabAudioTrim.PerformLayout();
+            tabAudio.ResumeLayout(false);
+            tabAudio.PerformLayout();
+            tabSubtitle.ResumeLayout(false);
+            tabSubtitle.PerformLayout();
             tabAdvanced.ResumeLayout(false);
             tabAdvanced.PerformLayout();
             tabCommand.ResumeLayout(false);
@@ -1881,95 +1953,100 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Label lblPresetInfo;
         private System.Windows.Forms.Label lblCodecInfo;
         private System.Windows.Forms.Label lblWarnings;
-        private System.Windows.Forms.ComboBox cmbCrf;
-        private System.Windows.Forms.ComboBox cmbVideoCodec;
-        private System.Windows.Forms.ComboBox cmbAudioCodec;
-        private System.Windows.Forms.ComboBox cmbProfile;
-        private System.Windows.Forms.ComboBox cmbPreset;
-        private System.Windows.Forms.ComboBox cmbTune;
-        private System.Windows.Forms.ComboBox cmbPixFormat;
-        private System.Windows.Forms.ComboBox cmbOutputFormat;
-        private System.Windows.Forms.ComboBox cmbLevel;
-        private System.Windows.Forms.ComboBox cmbSavedPresets;
-        private System.Windows.Forms.ComboBox cmbScale;
-        private System.Windows.Forms.ComboBox cmbFps;
-        private System.Windows.Forms.ComboBox cmbAudioBitrate;
-        private System.Windows.Forms.ComboBox cmbSubs;
-        private System.Windows.Forms.ComboBox cmbOutputName;
-        private System.Windows.Forms.ComboBox cmbQualityMode;
-        private System.Windows.Forms.TextBox txtPresetFilter;
+        private System.Windows.Forms.Label lblSubtitleHint;
+        private ModernComboBox cmbCrf;
+        private ModernComboBox cmbVideoCodec;
+        private ModernComboBox cmbAudioCodec;
+        private ModernComboBox cmbProfile;
+        private ModernComboBox cmbPreset;
+        private ModernComboBox cmbTune;
+        private ModernComboBox cmbPixFormat;
+        private ModernComboBox cmbOutputFormat;
+        private ModernComboBox cmbLevel;
+        private ModernComboBox cmbSavedPresets;
+        private ModernComboBox cmbScale;
+        private ModernComboBox cmbFps;
+        private ModernComboBox cmbAudioBitrate;
+        private ModernComboBox cmbSubs;
+        private ModernComboBox cmbOutputName;
+        private ModernComboBox cmbQualityMode;
+        private ModernTextBox txtPresetFilter;
         private System.Windows.Forms.ListBox lstBuiltInPresets;
-        private System.Windows.Forms.TextBox txtFilePath;
-        private System.Windows.Forms.TextBox txtDestFolder;
-        private System.Windows.Forms.TextBox txtVideoBitrate;
-        private System.Windows.Forms.TextBox txtTargetSizeMB;
-        private System.Windows.Forms.TextBox txtTrimStart;
-        private System.Windows.Forms.TextBox txtTrimEnd;
-        private System.Windows.Forms.TextBox txtExtraArgs;
-        private System.Windows.Forms.RichTextBox txtAdvancedCommandPreview;
-        private System.Windows.Forms.RichTextBox txtCommandLine;
-        private System.Windows.Forms.RichTextBox txtLog;
-        private System.Windows.Forms.Button btnSelectFile;
-        private System.Windows.Forms.Button btnQueueFile;
-        private System.Windows.Forms.Button btnAddFiles;
-        private System.Windows.Forms.Button btnSelectDestFolder;
-        private System.Windows.Forms.Button btnConvert;
-        private System.Windows.Forms.Button btnSavePreset;
-        private System.Windows.Forms.Button btnDeletePreset;
-        private System.Windows.Forms.Button btnBrowsePresets;
-        private System.Windows.Forms.Button btnClearQueue;
-        private System.Windows.Forms.Button btnRemoveSelected;
-        private System.Windows.Forms.Button btnRetryFailed;
-        private System.Windows.Forms.Button btnOpenOutput;
-        private System.Windows.Forms.Button btnAbout;
-        private System.Windows.Forms.Button btnCopyCommand;
-        private System.Windows.Forms.Button btnOpenLastLog;
-        private System.Windows.Forms.Button btnFlagFaststart;
-        private System.Windows.Forms.Button btnFlagNoAudio;
-        private System.Windows.Forms.Button btnFlagNoVideo;
-        private System.Windows.Forms.Button btnFlagMapAll;
-        private System.Windows.Forms.Button btnFlagDeinterlace;
-        private System.Windows.Forms.ListView lstQueue;
+        private ModernTextBox txtFilePath;
+        private ModernTextBox txtDestFolder;
+        private ModernTextBox txtVideoBitrate;
+        private ModernTextBox txtTargetSizeMB;
+        private ModernTextBox txtTrimStart;
+        private ModernTextBox txtTrimEnd;
+        private ModernTextBox txtExtraArgs;
+        private ModernRichTextBox txtAdvancedCommandPreview;
+        private ModernRichTextBox txtCommandLine;
+        private ModernRichTextBox txtLog;
+        private ModernButton btnSelectFile;
+        private ModernButton btnQueueFile;
+        private ModernButton btnAddFiles;
+        private ModernButton btnSelectDestFolder;
+        private ModernButton btnConvert;
+        private ModernButton btnSavePreset;
+        private ModernButton btnDeletePreset;
+        private ModernButton btnBrowsePresets;
+        private ModernButton btnClearQueue;
+        private ModernButton btnRemoveSelected;
+        private ModernButton btnRetryFailed;
+        private ModernButton btnOpenOutput;
+        private ModernButton btnAbout;
+        private ModernButton btnCopyCommand;
+        private ModernButton btnOpenLastLog;
+        private ModernButton btnFlagFaststart;
+        private ModernButton btnFlagNoAudio;
+        private ModernButton btnFlagNoVideo;
+        private ModernButton btnFlagMapAll;
+        private ModernButton btnFlagDeinterlace;
+        private ModernListView lstQueue;
         private System.Windows.Forms.ColumnHeader colFile;
         private System.Windows.Forms.ColumnHeader colStatus;
-        private System.Windows.Forms.CheckBox chkShutdown;
-        private System.Windows.Forms.CheckBox chkNotify;
-        private System.Windows.Forms.ProgressBar progressBar1;
-        private System.Windows.Forms.TabControl tabs;
+        private ModernCheckBox chkShutdown;
+        private ModernCheckBox chkNotify;
+        private ModernProgressBar progressBar1;
+        private ModernTabControl tabs;
+        private System.Windows.Forms.TabPage tabGeneral;
         private System.Windows.Forms.TabPage tabVideo;
-        private System.Windows.Forms.TabPage tabAudioTrim;
+        private System.Windows.Forms.TabPage tabAudio;
+        private System.Windows.Forms.TabPage tabSubtitle;
         private System.Windows.Forms.TabPage tabAdvanced;
         private System.Windows.Forms.TabPage tabCommand;
         private System.Windows.Forms.OpenFileDialog ofd;
         private System.Windows.Forms.FolderBrowserDialog oFolderDialog;
         private System.Windows.Forms.TableLayoutPanel tlpWorkbench;
-        private System.Windows.Forms.Panel pnlSidebar;
+        private ModernCardPanel pnlSidebar;
         private System.Windows.Forms.TableLayoutPanel tlpSidebar;
         private System.Windows.Forms.TableLayoutPanel tlpSavedRow;
         private System.Windows.Forms.TableLayoutPanel tlpBuiltInHeader;
         private System.Windows.Forms.TableLayoutPanel tlpRightMain;
         private System.Windows.Forms.Panel pnlTopBar;
         private System.Windows.Forms.TableLayoutPanel tlpToolbar;
-        private System.Windows.Forms.Panel pnlIoBar;
+        private ModernCardPanel pnlIoBar;
         private System.Windows.Forms.TableLayoutPanel tlpIoBar;
-        private System.Windows.Forms.Panel pnlQueueCard;
+        private ModernCardPanel pnlQueueCard;
         private System.Windows.Forms.TableLayoutPanel tlpQueueCard;
         private System.Windows.Forms.TableLayoutPanel tlpQueueHeader;
         private System.Windows.Forms.Panel pnlQueueHost;
         private System.Windows.Forms.Panel pnlMediaFooter;
-        private System.Windows.Forms.Panel pnlInspectorCard;
+        private ModernCardPanel pnlInspectorCard;
         private System.Windows.Forms.TableLayoutPanel tlpInspectorCard;
         private System.Windows.Forms.TableLayoutPanel tlpInspectorHeader;
         private System.Windows.Forms.Panel pnlInspectorFooter;
         private System.Windows.Forms.TableLayoutPanel tlpInspectorFooter;
+        private System.Windows.Forms.TableLayoutPanel tlpGeneralGrid;
         private System.Windows.Forms.TableLayoutPanel tlpVideoGrid;
         private System.Windows.Forms.TableLayoutPanel tlpProfileLevel;
         private System.Windows.Forms.TableLayoutPanel tlpAudioGrid;
+        private System.Windows.Forms.TableLayoutPanel tlpSubtitleGrid;
         private System.Windows.Forms.TableLayoutPanel tlpAdvanced;
         private System.Windows.Forms.FlowLayoutPanel flpQuickFlags;
         private System.Windows.Forms.TableLayoutPanel tlpCommand;
         private System.Windows.Forms.FlowLayoutPanel flpCommandActions;
-        private System.Windows.Forms.Panel pnlStatusBar;
+        private ModernCardPanel pnlStatusBar;
         private System.Windows.Forms.TableLayoutPanel tlpStatusBar;
     }
 }

@@ -8,9 +8,9 @@ Design Read: Dark Studio split-pane desktop media conversion workbench for Windo
 - **Dial:** `ENERGY 1 / RHYTHM 1 / MOTION 1` (quiet dark chrome, disciplined split-pane hierarchy, zero decorative animation).
 - **Focal point per region:**
   - **Left Preset Sidebar (`264px`):** Custom saved presets dropdown (`Save` / `Del`), live search box (`txtPresetFilter`), all 18 built-in presets with concise technical subtitles and `Browse All...`, `Modified` dirty badge, and detected GPU summary.
-  - **Main Workbench (`tlpMain`):** Top action bar with primary `#005A9E` `Convert` CTA, compact `File` and `Output` bar (`Browse...`, `Queue File`, `Open Output`), live media/queue card (`lblMediaInfo`, `lblQueueCount`), and bottom 4-tab Parameter Inspector.
-  - **Inspector Tabs:** `Video` (codec, quality mode, CRF/bitrate/size, preset, scale, FPS, pixel format, profile, level, tune), `Audio & Trim` (container, audio codec/bitrate, subtitles, trim start/end, output naming), `Advanced` (raw `ExtraArgs`, 5 quick-toggle flag chips, live command preview), and `Command & Log` (`Copy`, `Open Last Log`, live CLI preview, rolling log).
-  - **Dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`):** Coherent Dark Studio surfaces with OS `HighContrast` fallback (`AboutForm` also hosts the opt-in Windows Explorer context menu toggle supporting classic `HKCU` verbs and the Windows 11 sparse-package top-level command).
+  - **Main Workbench (`tlpMain`):** Top action bar with primary `#005A9E` `Convert` CTA, compact `File` and `Output` bar (`Browse...`, `Queue File`, `Open Output`), live media/queue card (`lblMediaInfo`, `lblQueueCount`), and bottom 6-tab Parameter Inspector.
+  - **Inspector Tabs:** `General` (default startup tab: `Output Format`, `Output Name`, `Trim Start`, `Trim End`), `Video` (codec, quality mode, CRF/bitrate/size, preset, scale, FPS, pixel format, profile, level, tune), `Audio` (`Audio Codec`, `Audio Bitrate`), `Subtitle` (`Subtitles` + concise container compatibility guidance), `Advanced` (raw `ExtraArgs`, 5 quick-toggle flag chips, live command preview), and `Command & Log` (`Copy`, `Open Last Log`, live CLI preview, rolling log).
+  - **Controls & Dialogs (`ModernControls.cs`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`):** Pure `.NET 10` custom-painted WinForms controls (`ModernTabControl`, `ModernButton`, `ModernComboBox`, `ModernTextBox`, `ModernRichTextBox`, `ModernListView`, `ModernProgressBar`, `ModernCheckBox`, `ModernCardPanel`) delivering cohesive Dark Studio chrome, rounded borders, focus rings, dark `SysHeader32` headers, and dark disabled inputs while preserving native Win32/UIA3 contracts and OS `HighContrast` fallback (`AboutForm` also hosts the opt-in Windows Explorer context menu toggle supporting classic `HKCU` verbs and the Windows 11 sparse-package top-level command).
 - **Identity motif:** Matte slate surfaces (`#1C1E22` / `#22252B` / `#23262D`) paired with one restrained steel-blue accent (`#005A9E` CTA, `#7CC0FF` active text, `#3898FF` active tab indicator/focus border) and monospace (`Consolas`) reserved for CLI previews and live `ffmpeg` logs.
 
 ## Color Palette
@@ -23,6 +23,12 @@ Implemented in `AliHaFFMPEG/WorkbenchTheme.cs` with automatic `SystemColors.*` a
 | Sidebar surface (`SidebarBg`) | `#22252B` | Left preset rail | Base | Grounds preset browser and GPU hint away from main canvas |
 | Inspector / card surface (`CardBg`) | `#23262D` | Tabs / headers | Base | Active tab page and inspector card surface |
 | Input / queue surface (`InputBg`) | `#181A1F` | Inputs / queue | Base | Recessed input controls, dropdowns, and queue list |
+| Tab strip surface (`TabStripBg`) | `#1E2026` | Tab header strip | 8.50:1 (`#B4BCC8`) | Inactive inspector tabs and unused tab strip background |
+| List header surface (`ListHeaderBg`) | `#202228` | Column headers | 10.71:1 (`#CBD5E1`) | `ModernListView` header cells and trailing `SysHeader32` strip |
+| List alternating row (`ListAltRowBg`) | `#1C1F26` | Queue / preset rows | 14.54:1 (`#F3F4F6`) | Subtle alternating dark row contrast in `ModernListView` |
+| Disabled input surface & text (`DisabledInputBg` / `DisabledText`) | `#1E2026` / `#A0AAB8` | Disabled inputs | 6.93:1 | Dark disabled `TextBox`, `ComboBox`, and `CheckBox` state |
+| Disabled secondary/chip (`DisabledButtonBg` / `DisabledButtonText`) | `#21242B` / `#9EA7B5` | Disabled buttons | 6.40:1 | Readable disabled secondary and quick-flag chip buttons |
+| Disabled primary CTA (`DisabledPrimaryBg` / `DisabledPrimaryText`) | `#243447` / `#94A3B8` | Disabled CTA | 4.94:1 | Disabled primary buttons (`Install Update`, etc.) |
 | Log / footer surfaces (`LogBg` / `FooterBg`) | `#15171B` / `#181A1E` | Logs / statusbar | Base | Low-glare rolling output log and persistent bottom status bar |
 | Primary ink (`TextPrimary`) | `#F3F4F6` | `#1C1E22` / `#23262D` / `#181A1F` | 15.17:1 / 13.76:1 / 15.82:1 | Labels, inputs, active values, and secondary buttons |
 | Secondary ink (`TextSecondary`) | `#CBD5E1` | `#181A1E` / `#1F2228` / `#181A1F` | 11.73:1 / 10.73:1 / 11.72:1 | Checkboxes, inactive chips, and inspector summary banner |
@@ -51,6 +57,6 @@ Status is never communicated by color alone: every queue row, badge, toggle chip
 - **Layout:** Responsive `Dock` and `TableLayoutPanel` two-column workbench (`ClientSize = 1160x680`, `MinimumSize = 1040x680`) keeping queue, paths, presets, and parameters visible together while adapting cleanly across default, resized, and maximized windows.
 - **UI States (R-27):** Every data surface renders explicit empty, loading, and error states (queue empty prompt, preset search empty match state, media info default/probing text, log idle/running text, compatibility warning banner).
 - **Keyboard & Screen Readers (R-32, R-39):**
-  - `TabIndex` follows visual order across sidebar, toolbar, I/O strip, queue, all 4 inspector tabs, and statusbar, with each `Label` immediately preceding its paired control.
+  - `TabIndex` follows visual order across sidebar, toolbar, I/O strip, queue, all 6 inspector tabs, and statusbar, with each `Label` immediately preceding its paired control.
   - Every input, list, progress bar, toggle chip, and short-label button (`...`, `Del`) defines `AccessibleName`; dynamic status readouts (`lblMediaInfo`) use `AccessibleDescription` so UIA exposes live `Text`.
   - Every modal dialog sets `AcceptButton` and `CancelButton` so `Enter` and `Escape` work natively.

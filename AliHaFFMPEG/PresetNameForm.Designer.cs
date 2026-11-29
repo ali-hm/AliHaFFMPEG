@@ -32,10 +32,10 @@ namespace AliHaFFMPEG
         /// </summary>
         private void InitializeComponent()
         {
-            this.txtPresetName = new System.Windows.Forms.TextBox();
+            this.txtPresetName = new ModernTextBox();
             this.label9 = new System.Windows.Forms.Label();
-            this.btnOK = new System.Windows.Forms.Button();
-            this.btnCancel = new System.Windows.Forms.Button();
+            this.btnOK = new ModernButton();
+            this.btnCancel = new ModernButton();
             this.SuspendLayout();
             // 
             // txtPresetName
@@ -97,10 +97,10 @@ namespace AliHaFFMPEG
             this.PerformLayout();
         }
 
-        private System.Windows.Forms.Button btnCancel;
-        private System.Windows.Forms.Button btnOK;
+        private ModernButton btnCancel;
+        private ModernButton btnOK;
         private System.Windows.Forms.Label label9;
-        private System.Windows.Forms.TextBox txtPresetName;
+        private ModernTextBox txtPresetName;
 
         #endregion
     }

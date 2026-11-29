@@ -22,18 +22,19 @@ namespace AliHaFFMPEG
 
         private void InitializeComponent()
         {
-            lvPresets = new System.Windows.Forms.ListView();
+            lvPresets = new ModernListView();
             colName = new System.Windows.Forms.ColumnHeader();
             colDetails = new System.Windows.Forms.ColumnHeader();
             lblHint = new System.Windows.Forms.Label();
-            btnApply = new System.Windows.Forms.Button();
-            btnCancel = new System.Windows.Forms.Button();
+            btnApply = new ModernButton();
+            btnCancel = new ModernButton();
             SuspendLayout();
             // 
             // lvPresets
             // 
             lvPresets.AccessibleName = "Built-in presets";
             lvPresets.Columns.AddRange(new System.Windows.Forms.ColumnHeader[] { colName, colDetails });
+            lvPresets.DarkBorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             lvPresets.FullRowSelect = true;
             lvPresets.Location = new System.Drawing.Point(12, 12);
             lvPresets.MultiSelect = false;
@@ -62,7 +63,7 @@ namespace AliHaFFMPEG
             lblHint.Location = new System.Drawing.Point(12, 420);
             lblHint.Name = "lblHint";
             lblHint.TabIndex = 1;
-            lblHint.Text = "Double-click a preset (or select it and press Apply) to load it into the Settings tab.";
+            lblHint.Text = "Double-click a preset (or select it and press Apply) to load it into the workbench.";
             // 
             // btnApply
             // 
@@ -107,11 +108,11 @@ namespace AliHaFFMPEG
 
         #endregion
 
-        private System.Windows.Forms.ListView lvPresets;
+        private ModernListView lvPresets;
         private System.Windows.Forms.ColumnHeader colName;
         private System.Windows.Forms.ColumnHeader colDetails;
         private System.Windows.Forms.Label lblHint;
-        private System.Windows.Forms.Button btnApply;
-        private System.Windows.Forms.Button btnCancel;
+        private ModernButton btnApply;
+        private ModernButton btnCancel;
     }
 }

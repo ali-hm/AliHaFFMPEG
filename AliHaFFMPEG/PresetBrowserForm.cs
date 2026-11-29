@@ -36,6 +36,10 @@ namespace AliHaFFMPEG
             WorkbenchTheme.ApplyForm(this);
             WorkbenchTheme.StylePrimaryButton(btnApply, highContrast);
             lblHint.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
+            foreach (ListViewItem item in lvPresets.Items)
+            {
+                item.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
+            }
         }
 
         protected override void OnLoad(EventArgs e)

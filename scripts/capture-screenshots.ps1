@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    Captures README screenshots of the running AliHa FFMPEG Dark Studio workbench (4 inspector tabs).
+    Captures README screenshots of the running AliHa FFMPEG Dark Studio workbench (6 inspector tabs).
 .DESCRIPTION
     Launches the Release build (or Debug if Release is absent) with an isolated temp
     ALIHA_DATA_DIR and ALIHA_SKIP_UPDATE_CHECK=1, selects each inspector tab cleanly
-    (Video, Audio & Trim, Advanced, Command & Log), saves PNGs to docs/screenshots/*.png,
+    (General, Video, Audio, Subtitle, Advanced, Command & Log), saves PNGs to docs/screenshots/*.png,
     and closes the temporary instance.
     Usage: powershell -File ./scripts/capture-screenshots.ps1 (or pwsh ./scripts/capture-screenshots.ps1)
 #>
@@ -142,7 +142,7 @@ try {
         [Win32]::PostMessage($tabHwnd, [Win32]::WM_KEYUP, [IntPtr][Win32]::VK_RIGHT, [IntPtr]0) | Out-Null
     }
 
-    $tabNames = @("video-tab", "audio-trim-tab", "advanced-tab", "command-and-log")
+    $tabNames = @("general-tab", "video-tab", "audio-tab", "subtitle-tab", "advanced-tab", "command-and-log")
     Select-FirstTab
     Save-WindowShot $tabNames[0]
     for ($i = 1; $i -lt $tabNames.Count; $i++) {

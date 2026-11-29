@@ -115,11 +115,11 @@ namespace AliHaFFMPEG
                     UpdateMediaInfoAsync(txtFilePath.Text);
                 }
             };
-            tabs.DrawItem += (_, e) => WorkbenchTheme.DrawInspectorTabItem(tabs, e);
             Resize += (_, _) => UpdateWrappedLabelWidths();
             pnlSidebar.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
             pnlInspectorFooter.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
             pnlMediaFooter.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
+            tabSubtitle.SizeChanged += (_, _) => UpdateWrappedLabelWidths();
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             ApplyThemeColors();
         }
@@ -160,7 +160,7 @@ namespace AliHaFFMPEG
 
             lstQueue.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.InputBg;
             lstQueue.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
-            lstQueue.BorderStyle = highContrast ? BorderStyle.Fixed3D : BorderStyle.None;
+            lstQueue.ApplyThemeMode();
 
             txtCommandLine.BackColor = highContrast ? SystemColors.Window : WorkbenchTheme.LogBg;
             txtCommandLine.ForeColor = highContrast ? SystemColors.WindowText : WorkbenchTheme.TextPrimary;
@@ -181,6 +181,7 @@ namespace AliHaFFMPEG
             lblPresetInfo.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.AccentText;
             lblHwHint.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
             lblCodecInfo.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblSubtitleHint.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
             lblWarnings.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.StatusFailed;
             lblProgress.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
 
@@ -1445,8 +1446,10 @@ namespace AliHaFFMPEG
         private void SetConvertingUiState(bool isConverting)
         {
             pnlSidebar.Enabled = !isConverting;
+            tlpGeneralGrid.Enabled = !isConverting;
             tlpVideoGrid.Enabled = !isConverting;
             tlpAudioGrid.Enabled = !isConverting;
+            tlpSubtitleGrid.Enabled = !isConverting;
             txtExtraArgs.Enabled = !isConverting;
             flpQuickFlags.Enabled = !isConverting;
             txtFilePath.Enabled = !isConverting;
@@ -1767,6 +1770,12 @@ namespace AliHaFFMPEG
                 {
                     lblWarnings.MaximumSize = new Size(footW, 0);
                 }
+            }
+
+            if (tabSubtitle != null && lblSubtitleHint != null && !lblSubtitleHint.IsDisposed)
+            {
+                var subW = Math.Max(ScalePx(200), tabSubtitle.ClientSize.Width - tabSubtitle.Padding.Horizontal - ScalePx(8));
+                lblSubtitleHint.MaximumSize = new Size(subW, 0);
             }
 
             CenterQueueEmptyLabel();

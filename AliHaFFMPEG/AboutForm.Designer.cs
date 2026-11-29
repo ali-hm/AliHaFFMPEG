@@ -28,13 +28,13 @@
             lblStatus = new System.Windows.Forms.Label();
             lnkReleases = new System.Windows.Forms.LinkLabel();
             lnkGithub = new System.Windows.Forms.LinkLabel();
-            btnCheckUpdate = new System.Windows.Forms.Button();
-            btnInstallUpdate = new System.Windows.Forms.Button();
-            btnDownloadFfmpeg = new System.Windows.Forms.Button();
-            btnOpenDataFolder = new System.Windows.Forms.Button();
-            btnExplorerMenu = new System.Windows.Forms.Button();
-            progressBar1 = new System.Windows.Forms.ProgressBar();
-            btnClose = new System.Windows.Forms.Button();
+            btnCheckUpdate = new ModernButton();
+            btnInstallUpdate = new ModernButton();
+            btnDownloadFfmpeg = new ModernButton();
+            btnOpenDataFolder = new ModernButton();
+            btnExplorerMenu = new ModernButton();
+            progressBar1 = new ModernProgressBar();
+            btnClose = new ModernButton();
             SuspendLayout();
             // 
             // lblTitle
@@ -232,12 +232,12 @@
         private System.Windows.Forms.Label lblStatus;
         private System.Windows.Forms.LinkLabel lnkReleases;
         private System.Windows.Forms.LinkLabel lnkGithub;
-        private System.Windows.Forms.Button btnCheckUpdate;
-        private System.Windows.Forms.Button btnInstallUpdate;
-        private System.Windows.Forms.Button btnDownloadFfmpeg;
-        private System.Windows.Forms.Button btnOpenDataFolder;
-        private System.Windows.Forms.Button btnExplorerMenu;
-        private System.Windows.Forms.ProgressBar progressBar1;
-        private System.Windows.Forms.Button btnClose;
+        private ModernButton btnCheckUpdate;
+        private ModernButton btnInstallUpdate;
+        private ModernButton btnDownloadFfmpeg;
+        private ModernButton btnOpenDataFolder;
+        private ModernButton btnExplorerMenu;
+        private ModernProgressBar progressBar1;
+        private ModernButton btnClose;
     }
 }
