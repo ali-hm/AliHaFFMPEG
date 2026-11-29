@@ -383,28 +383,37 @@ namespace AliHaFFMPEG.UiTests
 
             var hwnd = win.Properties.NativeWindowHandle.ValueOrDefault;
             Assert.NotEqual(IntPtr.Zero, hwnd);
-            foreach (var shrinkWidth in new[] { 1150, 1120, 1080, 1040 })
+            var screen = System.Windows.Forms.Screen.FromHandle(hwnd);
+            var maxTrackW = screen.Bounds.Width + 16;
+            var maxTrackH = screen.Bounds.Height + 16;
+            foreach (var shrinkWidth in new[] { 1150, 1120, 1080, 1040 }.Where(w => w <= maxTrackW))
             {
                 SetWindowPos(hwnd, IntPtr.Zero, 0, 0, shrinkWidth, 680, SwpNomove | SwpNozorder | SwpNoactivate);
                 WaitForCondition(() => Math.Abs(win.BoundingRectangle.Width - shrinkWidth) <= 20,
-                    TimeSpan.FromSeconds(3), $"Main window did not resize to {shrinkWidth}x680.");
+                    TimeSpan.FromSeconds(3), () => $"Main window did not resize to {shrinkWidth}x680 (Actual={win.BoundingRectangle}, Screen={screen.Bounds}).");
                 Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(100));
                 AssertQueueHasNoHorizontalScrollBar(win, $"Shrink({shrinkWidth}x680)");
             }
+            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1040, 680, SwpNomove | SwpNozorder | SwpNoactivate);
             WaitForCondition(() => win.BoundingRectangle.Width >= 1020 && win.BoundingRectangle.Height >= 660,
-                TimeSpan.FromSeconds(3), "Main window did not resize to 1040x680.");
+                TimeSpan.FromSeconds(3), () => $"Main window did not resize to 1040x680 (Actual={win.BoundingRectangle}, Screen={screen.Bounds}).");
             Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
             AssertAllTabsLayout(win, "Minimum(1040x680)");
 
-            SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1240, 710, SwpNomove | SwpNozorder | SwpNoactivate);
-            WaitForCondition(() => win.BoundingRectangle.Width >= 1220 && win.BoundingRectangle.Height >= 690,
-                TimeSpan.FromSeconds(3), "Main window did not resize to 1240x710.");
-            Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
-            AssertAllTabsLayout(win, "Resized(1240x710)");
+            if (maxTrackW >= 1240 && maxTrackH >= 710)
+            {
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1240, 710, SwpNomove | SwpNozorder | SwpNoactivate);
+                WaitForCondition(() => win.BoundingRectangle.Width >= 1220 && win.BoundingRectangle.Height >= 690,
+                    TimeSpan.FromSeconds(3), () => $"Main window did not resize to 1240x710 (Actual={win.BoundingRectangle}).");
+                Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
+                AssertAllTabsLayout(win, "Resized(1240x710)");
+            }
 
             win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
-            WaitForCondition(() => win.BoundingRectangle.Width > 1250 && win.BoundingRectangle.Height >= 710,
-                TimeSpan.FromSeconds(3), "Main window did not maximize.");
+            var minMaxW = Math.Min(1250, screen.WorkingArea.Width);
+            var minMaxH = Math.Min(710, screen.WorkingArea.Height);
+            WaitForCondition(() => win.BoundingRectangle.Width >= minMaxW && win.BoundingRectangle.Height >= minMaxH,
+                TimeSpan.FromSeconds(3), () => $"Main window did not maximize (Actual={win.BoundingRectangle}, WorkingArea={screen.WorkingArea}).");
             Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
             AssertAllTabsLayout(win, "Maximized");
 

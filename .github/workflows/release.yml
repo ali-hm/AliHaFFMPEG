@@ -48,7 +48,9 @@ jobs:
           $skip = "false"
           if ($env:EVENT_NAME -ne "workflow_dispatch") {
             $json = gh release view $tag --json assets 2>$null
-            if ($LASTEXITCODE -eq 0 -and $json) {
+            $rc = $LASTEXITCODE
+            $global:LASTEXITCODE = 0
+            if ($rc -eq 0 -and $json) {
               $data = $json | ConvertFrom-Json
               if ($data.assets | Where-Object { $_.name -eq "AliHaFFMPEG-win-x64.zip" }) {
                 Write-Host "Release $tag already has AliHaFFMPEG-win-x64.zip (published locally) - skipping duplicate build."
@@ -150,13 +152,18 @@ jobs:
           # Idempotent: release.ps1 -Mode Remote creates the release (without
           # assets) right after pushing the tag, so it may already exist here.
           gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
+          $rc = $LASTEXITCODE
+          $global:LASTEXITCODE = 0
+          if ($rc -eq 0) {
             gh release upload $tag release/AliHaFFMPEG-win-x64.zip release/SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $tag --notes-file RELEASE_NOTES.md --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
             Write-Host "Release existed - assets updated, notes refreshed."
           } else {
             gh release create $tag release/AliHaFFMPEG-win-x64.zip release/SHA256SUMS.txt `
               --title "AliHa FFMPEG $tag" `
               --notes-file RELEASE_NOTES.md `
               --latest
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
           }
