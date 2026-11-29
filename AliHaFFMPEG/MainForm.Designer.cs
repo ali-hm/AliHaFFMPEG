@@ -61,6 +61,8 @@ namespace AliHaFFMPEG
             labelAdvPreview = new System.Windows.Forms.Label();
             labelQueue = new System.Windows.Forms.Label();
             lblQueueCount = new System.Windows.Forms.Label();
+            btnSmartAnalyze = new ModernButton();
+            btnClearOverrides = new ModernButton();
             lblQueueEmpty = new System.Windows.Forms.Label();
             lblProgress = new System.Windows.Forms.Label();
             lblMediaInfo = new System.Windows.Forms.Label();
@@ -482,10 +484,33 @@ namespace AliHaFFMPEG
             lblQueueCount.Anchor = System.Windows.Forms.AnchorStyles.Right;
             lblQueueCount.AutoSize = true;
             lblQueueCount.Font = new System.Drawing.Font("Segoe UI", 8.5F);
-            lblQueueCount.Margin = new System.Windows.Forms.Padding(8, 0, 0, 0);
+            lblQueueCount.Margin = new System.Windows.Forms.Padding(8, 0, 10, 0);
             lblQueueCount.Name = "lblQueueCount";
             lblQueueCount.TabIndex = 1;
             lblQueueCount.Text = "0 items";
+            // 
+            // btnSmartAnalyze
+            // 
+            btnSmartAnalyze.AccessibleName = "Smart analyze queue settings";
+            btnSmartAnalyze.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnSmartAnalyze.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            btnSmartAnalyze.Name = "btnSmartAnalyze";
+            btnSmartAnalyze.Size = new System.Drawing.Size(112, 24);
+            btnSmartAnalyze.TabIndex = 2;
+            btnSmartAnalyze.Text = "Smart &Analyze";
+            btnSmartAnalyze.UseVisualStyleBackColor = true;
+            // 
+            // btnClearOverrides
+            // 
+            btnClearOverrides.AccessibleName = "Clear per-file custom settings";
+            btnClearOverrides.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnClearOverrides.Enabled = false;
+            btnClearOverrides.Margin = new System.Windows.Forms.Padding(0);
+            btnClearOverrides.Name = "btnClearOverrides";
+            btnClearOverrides.Size = new System.Drawing.Size(102, 24);
+            btnClearOverrides.TabIndex = 3;
+            btnClearOverrides.Text = "Clear C&ustom";
+            btnClearOverrides.UseVisualStyleBackColor = true;
             // 
             // lstQueue
             // 
@@ -1356,6 +1381,8 @@ namespace AliHaFFMPEG
             btnFlagStereo.Click += (_, _) => ToggleQuickFlag("-ac 2");
             btnCopyCommand.Click += btnCopyCommand_Click;
             btnOpenLastLog.Click += btnOpenLastLog_Click;
+            btnSmartAnalyze.Click += btnSmartAnalyze_Click;
+            btnClearOverrides.Click += btnClearOverrides_Click;
             // 
             // tlpSavedRow
             // 
@@ -1501,11 +1528,15 @@ namespace AliHaFFMPEG
             // 
             tlpQueueHeader.AutoSize = true;
             tlpQueueHeader.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            tlpQueueHeader.ColumnCount = 2;
+            tlpQueueHeader.ColumnCount = 4;
             tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpQueueHeader.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpQueueHeader.Controls.Add(labelQueue, 0, 0);
             tlpQueueHeader.Controls.Add(lblQueueCount, 1, 0);
+            tlpQueueHeader.Controls.Add(btnSmartAnalyze, 2, 0);
+            tlpQueueHeader.Controls.Add(btnClearOverrides, 3, 0);
             tlpQueueHeader.Dock = System.Windows.Forms.DockStyle.Fill;
             tlpQueueHeader.Margin = new System.Windows.Forms.Padding(8, 6, 8, 4);
             tlpQueueHeader.Name = "tlpQueueHeader";
@@ -2092,6 +2123,8 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Label labelAdvPreview;
         private System.Windows.Forms.Label labelQueue;
         private System.Windows.Forms.Label lblQueueCount;
+        private ModernButton btnSmartAnalyze;
+        private ModernButton btnClearOverrides;
         private System.Windows.Forms.Label lblQueueEmpty;
         private System.Windows.Forms.Label lblProgress;
         private System.Windows.Forms.Label lblMediaInfo;

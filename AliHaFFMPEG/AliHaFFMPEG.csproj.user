@@ -10,5 +10,8 @@
     <Compile Update="PresetBrowserForm.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Update="SmartAnalysisForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
   </ItemGroup>
 </Project>

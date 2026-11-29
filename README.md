@@ -10,7 +10,7 @@ parameter, and watch real progress with ETA.
 
 - **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, custom-styled modern controls, and a 6-tab parameter inspector (`General`, `Video`, `Audio`, `Subtitle`, `Advanced`, `Command & Log`)
 - **Searchable preset sidebar**: 21 built-in one-click presets (including AV1 10-bit + Opus, HEVC 1080p, and Auto Optimal) with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
-- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); live `Est. / Output` size estimates and compression ratios (`~4.8 MB (-52%, 2.1x)` before encoding, exact measured output after completion), per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
+- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); live `Est. / Output` size estimates and compression ratios (`~4.8 MB (-52%, 2.1x)` before encoding, exact measured output after completion), **Smart Analyze** sample comparison (`Quick`, `Balanced`, `Thorough` depths, 3-file representative sampling for >5 files, per-file overrides or shared apply, **Clear Custom**), per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
 - **Windows Explorer context menu**: opt in from **About** (**Add Explorer menu**) to add `"Convert with AliHa FFMPEG"` for folders and supported media files (per-user `HKCU` on Windows 10, plus top-level Windows 11 menu via a lightweight sparse package built alongside `AliHaFFMPEG.exe`, silent when Developer Mode is on or one UAC prompt otherwise with automatic classic fallback), forwarding selections into the running window without shifting settings out of `%APPDATA%`
 - **Live media info & savings summary**: source resolution, codecs, frame rate, HDR/bit-depth detection, file size, duration, and bitrate via ffprobe, plus pre-encode size projections and post-conversion size, savings percentage, and compression ratio
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
@@ -35,6 +35,10 @@ parameter, and watch real progress with ETA.
 | Advanced | Command & Log |
 |---|---|
 | ![Advanced tab](docs/screenshots/advanced-tab.png) | ![Command and Log tab](docs/screenshots/command-and-log.png) |
+
+### Smart Batch Analysis
+
+![Smart Batch Analysis](docs/screenshots/smart-analysis.png)
 
 > Screenshots were captured from a Release build on a 100% display-scaled
 > Windows 11 machine. Your layout may differ slightly with display scaling.

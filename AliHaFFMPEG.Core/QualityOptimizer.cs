@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -9,6 +10,95 @@ using System.Threading.Tasks;
 
 namespace AliHaFFMPEG.Core
 {
+    public enum AnalysisDepth
+    {
+        Quick,
+        Balanced,
+        Thorough
+    }
+
+    public enum SmartBatchMode
+    {
+        AnalyzeAll,
+        SampleRepresentative
+    }
+
+    public enum CandidateOptionRole
+    {
+        Standard,
+        BalancedRecommendation,
+        SmallestGoodSize,
+        HighQuality,
+        FastestGpu
+    }
+
+    public sealed class SmartAnalysisInput
+    {
+        public int ItemId { get; set; }
+        public string InputPath { get; set; }
+        public MediaInfo SourceInfo { get; set; }
+        public long? InputSizeBytes { get; set; }
+    }
+
+    public sealed class SmartAnalysisCandidate
+    {
+        public string Id { get; set; }
+        public string ArchetypeKey { get; set; }
+        public CandidateOptionRole Role { get; set; }
+        public string RoleLabel { get; set; }
+        public string ShortTag { get; set; }
+        public string Summary { get; set; }
+        public ConversionSettings Settings { get; set; }
+        public string MetricName { get; set; }
+        public double QualityScore { get; set; }
+        public bool MetBalancedThreshold { get; set; }
+        public double? SampleVideoBitrateKbps { get; set; }
+        public long EstimatedOutputBytes { get; set; }
+        public double? SavingsPercent { get; set; }
+        public double? CompressionRatio { get; set; }
+        public double SpeedRatio { get; set; }
+        public double? EstimatedEncodeSeconds { get; set; }
+    }
+
+    public sealed class SmartFileAnalysisResult
+    {
+        public int ItemId { get; set; }
+        public string InputPath { get; set; }
+        public string FileName { get; set; }
+        public MediaInfo SourceInfo { get; set; }
+        public bool Skipped { get; set; }
+        public string SkipReason { get; set; }
+        public bool IsAlreadyCompact { get; set; }
+        public string AlreadyCompactNote { get; set; }
+        public string MetricName { get; set; }
+        public IReadOnlyList<SmartAnalysisCandidate> Options { get; set; } = Array.Empty<SmartAnalysisCandidate>();
+        public int SelectedCandidateIndex { get; set; } = -1;
+    }
+
+    public sealed class SmartBatchAnalysisResult
+    {
+        public AnalysisDepth Depth { get; set; }
+        public SmartBatchMode Mode { get; set; }
+        public string MetricName { get; set; }
+        public int TotalTargetFiles { get; set; }
+        public IReadOnlyList<int> SampledIndices { get; set; } = Array.Empty<int>();
+        public IReadOnlyList<SmartFileAnalysisResult> FileResults { get; set; } = Array.Empty<SmartFileAnalysisResult>();
+        public IReadOnlyList<SmartAnalysisCandidate> SharedOptions { get; set; } = Array.Empty<SmartAnalysisCandidate>();
+        public int RecommendedSharedIndex { get; set; } = -1;
+        public int SkippedCount { get; set; }
+    }
+
+    public sealed class SmartAnalysisProgress
+    {
+        public int CurrentFileIndex { get; set; }
+        public int TotalFiles { get; set; }
+        public string CurrentFileName { get; set; }
+        public int CurrentCandidateIndex { get; set; }
+        public int TotalCandidates { get; set; }
+        public string StageLabel { get; set; }
+        public int PercentComplete { get; set; }
+    }
+
     public sealed class OptimalProbeTrial
     {
         public int Crf { get; set; }
@@ -438,6 +528,1153 @@ namespace AliHaFFMPEG.Core
             return useVmaf
                 ? value.ToString("0.0", CultureInfo.InvariantCulture)
                 : value.ToString("0.000", CultureInfo.InvariantCulture);
+        }
+
+        internal sealed class PlannedCandidate
+        {
+            public string Id { get; set; }
+            public string ArchetypeKey { get; set; }
+            public string ShortTag { get; set; }
+            public string Summary { get; set; }
+            public ConversionSettings Settings { get; set; }
+            public double PlannedAudioKbps { get; set; }
+        }
+
+        public static IReadOnlyList<int> SelectRepresentativeIndices(
+            IReadOnlyList<MediaInfo> items,
+            int maxSamples = 3)
+        {
+            if (items == null || items.Count == 0 || maxSamples <= 0)
+            {
+                return Array.Empty<int>();
+            }
+
+            var eligible = new List<(int Index, double Duration, long Size)>();
+            for (var i = 0; i < items.Count; i++)
+            {
+                var info = items[i];
+                if (info != null && info.HasVideoStream && !info.IsStillImage)
+                {
+                    eligible.Add((i, info.DurationSeconds ?? 0.0, info.FileSizeBytes ?? 0L));
+                }
+            }
+
+            if (eligible.Count <= maxSamples)
+            {
+                return eligible.Select(x => x.Index).OrderBy(x => x).ToArray();
+            }
+
+            var sorted = eligible
+                .OrderBy(x => x.Duration)
+                .ThenBy(x => x.Size)
+                .ThenBy(x => x.Index)
+                .ToList();
+
+            var chosen = new HashSet<int>();
+            if (maxSamples == 1)
+            {
+                chosen.Add(sorted[sorted.Count / 2].Index);
+            }
+            else if (maxSamples == 2)
+            {
+                chosen.Add(sorted[0].Index);
+                chosen.Add(sorted[sorted.Count - 1].Index);
+            }
+            else
+            {
+                for (var k = 0; k < maxSamples; k++)
+                {
+                    var pos = (int)Math.Round(k * (sorted.Count - 1) / (double)(maxSamples - 1), MidpointRounding.AwayFromZero);
+                    chosen.Add(sorted[Math.Clamp(pos, 0, sorted.Count - 1)].Index);
+                }
+            }
+
+            return chosen.OrderBy(x => x).ToArray();
+        }
+
+        public static IReadOnlyList<SmartAnalysisCandidate> PruneDominatedCandidates(
+            IReadOnlyList<SmartAnalysisCandidate> rawCandidates,
+            bool useVmaf,
+            long? sourceFileSizeBytes)
+        {
+            if (rawCandidates == null || rawCandidates.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            var valid = rawCandidates
+                .Where(c => c != null &&
+                            c.EstimatedOutputBytes > 0 &&
+                            double.IsFinite(c.QualityScore) &&
+                            (!c.EstimatedEncodeSeconds.HasValue || (double.IsFinite(c.EstimatedEncodeSeconds.Value) && c.EstimatedEncodeSeconds.Value > 0)))
+                .Select(CloneCandidate)
+                .ToList();
+
+            if (valid.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            var scoreEps = useVmaf ? 0.05 : 0.0005;
+            var timeEps = 0.05;
+            var frontier = new List<SmartAnalysisCandidate>(valid.Count);
+
+            for (var i = 0; i < valid.Count; i++)
+            {
+                var cand = valid[i];
+                var dominated = false;
+                var candTime = cand.EstimatedEncodeSeconds ?? double.MaxValue;
+
+                for (var j = 0; j < valid.Count; j++)
+                {
+                    if (i == j)
+                    {
+                        continue;
+                    }
+
+                    var other = valid[j];
+                    var otherTime = other.EstimatedEncodeSeconds ?? double.MaxValue;
+                    var notLarger = other.EstimatedOutputBytes <= cand.EstimatedOutputBytes;
+                    var notWorseQuality = other.QualityScore >= cand.QualityScore - scoreEps;
+                    var notSlower = otherTime <= candTime + timeEps;
+
+                    if (!notLarger || !notWorseQuality || !notSlower)
+                    {
+                        continue;
+                    }
+
+                    var strictlySmaller = other.EstimatedOutputBytes < cand.EstimatedOutputBytes;
+                    var strictlyBetterQuality = other.QualityScore > cand.QualityScore + scoreEps;
+                    var strictlyFaster = otherTime < candTime - timeEps;
+
+                    if (strictlySmaller || strictlyBetterQuality || strictlyFaster || j < i)
+                    {
+                        dominated = true;
+                        break;
+                    }
+                }
+
+                if (!dominated)
+                {
+                    frontier.Add(cand);
+                }
+            }
+
+            if (frontier.Count == 0)
+            {
+                frontier.Add(valid.OrderBy(c => c.EstimatedOutputBytes).First());
+            }
+
+            var compactThreshold = GetTargetThreshold(QualityTargetLevel.Compact, useVmaf);
+            var balancedThreshold = GetTargetThreshold(QualityTargetLevel.Balanced, useVmaf);
+            var highThreshold = useVmaf ? 96.0 : 0.985;
+
+            foreach (var item in frontier)
+            {
+                item.MetricName = useVmaf ? "VMAF" : "SSIM";
+                item.MetBalancedThreshold = item.QualityScore >= balancedThreshold;
+                item.Role = CandidateOptionRole.Standard;
+                item.RoleLabel = "Option";
+                if (sourceFileSizeBytes.HasValue && sourceFileSizeBytes.Value > 0)
+                {
+                    item.SavingsPercent = ((sourceFileSizeBytes.Value - item.EstimatedOutputBytes) / (double)sourceFileSizeBytes.Value) * 100.0;
+                    item.CompressionRatio = sourceFileSizeBytes.Value / (double)item.EstimatedOutputBytes;
+                }
+            }
+
+            var assigned = new HashSet<SmartAnalysisCandidate>();
+
+            var balancedWinner = frontier
+                .Where(c => c.QualityScore >= balancedThreshold)
+                .OrderBy(c => c.EstimatedOutputBytes)
+                .ThenBy(c => c.EstimatedEncodeSeconds ?? double.MaxValue)
+                .ThenByDescending(c => c.QualityScore)
+                .FirstOrDefault()
+                ?? frontier
+                    .Where(c => c.QualityScore >= compactThreshold)
+                    .OrderByDescending(c => c.QualityScore)
+                    .ThenBy(c => c.EstimatedOutputBytes)
+                    .FirstOrDefault()
+                ?? frontier
+                    .OrderByDescending(c => c.QualityScore)
+                    .ThenBy(c => c.EstimatedOutputBytes)
+                    .First();
+
+            balancedWinner.Role = CandidateOptionRole.BalancedRecommendation;
+            balancedWinner.RoleLabel = "Balanced (Recommended)";
+            assigned.Add(balancedWinner);
+
+            var smallestWinner = frontier
+                .Where(c => !assigned.Contains(c) &&
+                            c.QualityScore >= compactThreshold &&
+                            c.EstimatedOutputBytes < balancedWinner.EstimatedOutputBytes)
+                .OrderBy(c => c.EstimatedOutputBytes)
+                .ThenByDescending(c => c.QualityScore)
+                .FirstOrDefault();
+            if (smallestWinner != null)
+            {
+                smallestWinner.Role = CandidateOptionRole.SmallestGoodSize;
+                smallestWinner.RoleLabel = "Smallest Good Size";
+                assigned.Add(smallestWinner);
+            }
+
+            var highWinner = frontier
+                .Where(c => !assigned.Contains(c) && c.QualityScore >= highThreshold)
+                .OrderBy(c => c.EstimatedOutputBytes)
+                .ThenByDescending(c => c.QualityScore)
+                .FirstOrDefault()
+                ?? frontier
+                    .Where(c => !assigned.Contains(c) && c.QualityScore > balancedWinner.QualityScore + scoreEps)
+                    .OrderByDescending(c => c.QualityScore)
+                    .ThenBy(c => c.EstimatedOutputBytes)
+                    .FirstOrDefault();
+            if (highWinner != null)
+            {
+                highWinner.Role = CandidateOptionRole.HighQuality;
+                highWinner.RoleLabel = "High Quality";
+                assigned.Add(highWinner);
+            }
+
+            var fastestGpu = frontier
+                .Where(c => !assigned.Contains(c) &&
+                            c.QualityScore >= compactThreshold &&
+                            CommandBuilder.IsHardwareEncoder(c.Settings?.VideoCodec) &&
+                            c.EstimatedEncodeSeconds.HasValue &&
+                            (!balancedWinner.EstimatedEncodeSeconds.HasValue ||
+                             c.EstimatedEncodeSeconds.Value < balancedWinner.EstimatedEncodeSeconds.Value))
+                .OrderBy(c => c.EstimatedEncodeSeconds.Value)
+                .ThenBy(c => c.EstimatedOutputBytes)
+                .FirstOrDefault();
+            if (fastestGpu != null)
+            {
+                fastestGpu.Role = CandidateOptionRole.FastestGpu;
+                fastestGpu.RoleLabel = "Fastest (GPU)";
+                assigned.Add(fastestGpu);
+            }
+
+            return frontier
+                .OrderBy(c => RoleSortOrder(c.Role))
+                .ThenBy(c => c.EstimatedOutputBytes)
+                .ThenByDescending(c => c.QualityScore)
+                .ToArray();
+        }
+
+        public static IReadOnlyList<SmartAnalysisCandidate> BuildSharedConsensusOptions(
+            IReadOnlyList<SmartFileAnalysisResult> fileResults,
+            bool useVmaf)
+        {
+            if (fileResults == null || fileResults.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            var validFiles = fileResults
+                .Where(r => r != null && !r.Skipped && r.Options != null && r.Options.Count > 0)
+                .ToList();
+            if (validFiles.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            var grouped = new Dictionary<string, List<(SmartFileAnalysisResult File, SmartAnalysisCandidate Option)>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in validFiles)
+            {
+                var seenKeysForFile = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var opt in file.Options)
+                {
+                    if (opt == null || string.IsNullOrEmpty(opt.ArchetypeKey) || !seenKeysForFile.Add(opt.ArchetypeKey))
+                    {
+                        continue;
+                    }
+                    if (!grouped.TryGetValue(opt.ArchetypeKey, out var list))
+                    {
+                        list = new List<(SmartFileAnalysisResult, SmartAnalysisCandidate)>();
+                        grouped[opt.ArchetypeKey] = list;
+                    }
+                    list.Add((file, opt));
+                }
+            }
+
+            if (grouped.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            var maxCoverage = grouped.Values.Max(v => v.Count);
+            var minRequiredCoverage = maxCoverage == validFiles.Count
+                ? validFiles.Count
+                : Math.Max(1, Math.Min(maxCoverage, (int)Math.Ceiling(validFiles.Count * 0.6)));
+
+            var aggregated = new List<SmartAnalysisCandidate>();
+            long? referenceTotalSourceBytes = null;
+
+            foreach (var entry in grouped.Values.Where(g => g.Count >= minRequiredCoverage))
+            {
+                var first = entry[0].Option;
+                var totalBytes = entry.Sum(x => x.Option.EstimatedOutputBytes);
+                var avgScore = entry.Average(x => x.Option.QualityScore);
+                var timed = entry.Where(x => x.Option.EstimatedEncodeSeconds.HasValue).ToList();
+                var totalTime = timed.Count > 0 ? timed.Sum(x => x.Option.EstimatedEncodeSeconds.Value) : (double?)null;
+                var avgSpeed = entry.Average(x => x.Option.SpeedRatio);
+                var totalSource = entry.Where(x => x.File.SourceInfo?.FileSizeBytes > 0)
+                    .Sum(x => x.File.SourceInfo.FileSizeBytes.Value);
+
+                if (entry.Count == validFiles.Count && totalSource > 0)
+                {
+                    referenceTotalSourceBytes = totalSource;
+                }
+
+                // Scale outputs proportionally when a subset of files contributed so cross-archetype sizes remain comparable.
+                var scaleFactor = entry.Count < validFiles.Count && entry.Count > 0
+                    ? validFiles.Count / (double)entry.Count
+                    : 1.0;
+
+                var normalizedBytes = Math.Max(1024L, (long)Math.Round(totalBytes * scaleFactor));
+                var normalizedTime = totalTime.HasValue ? totalTime.Value * scaleFactor : (double?)null;
+                var normalizedSource = totalSource > 0 ? (long)Math.Round(totalSource * scaleFactor) : (long?)null;
+
+                var candidate = new SmartAnalysisCandidate
+                {
+                    Id = first.Id,
+                    ArchetypeKey = first.ArchetypeKey,
+                    ShortTag = first.ShortTag,
+                    Summary = first.Summary,
+                    Settings = first.Settings?.Clone(),
+                    MetricName = useVmaf ? "VMAF" : "SSIM",
+                    QualityScore = avgScore,
+                    EstimatedOutputBytes = normalizedBytes,
+                    SpeedRatio = avgSpeed,
+                    EstimatedEncodeSeconds = normalizedTime,
+                    SavingsPercent = normalizedSource.HasValue && normalizedSource.Value > 0
+                        ? ((normalizedSource.Value - normalizedBytes) / (double)normalizedSource.Value) * 100.0
+                        : entry.Where(x => x.Option.SavingsPercent.HasValue).Select(x => x.Option.SavingsPercent.Value).DefaultIfEmpty().Average(),
+                    CompressionRatio = normalizedSource.HasValue && normalizedSource.Value > 0
+                        ? normalizedSource.Value / (double)normalizedBytes
+                        : entry.Where(x => x.Option.CompressionRatio.HasValue).Select(x => x.Option.CompressionRatio.Value).DefaultIfEmpty().Average()
+                };
+                aggregated.Add(candidate);
+            }
+
+            if (aggregated.Count == 0)
+            {
+                return Array.Empty<SmartAnalysisCandidate>();
+            }
+
+            return PruneDominatedCandidates(aggregated, useVmaf, referenceTotalSourceBytes);
+        }
+
+        public static async Task<SmartBatchAnalysisResult> AnalyzeBatchOptionsAsync(
+            string ffmpegPath,
+            string ffprobePath,
+            IReadOnlyList<SmartAnalysisInput> inputs,
+            ConversionSettings baseSettings,
+            AnalysisDepth depth,
+            SmartBatchMode mode,
+            IReadOnlyCollection<string> availableEncoders,
+            IReadOnlyCollection<string> workingHardwareEncoders,
+            bool useVmaf,
+            IProgress<SmartAnalysisProgress> progress = null,
+            IProgress<string> logProgress = null,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                throw new ArgumentException("ffmpeg path is required.", nameof(ffmpegPath));
+            }
+            if (inputs == null)
+            {
+                throw new ArgumentNullException(nameof(inputs));
+            }
+            if (baseSettings == null)
+            {
+                throw new ArgumentNullException(nameof(baseSettings));
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            var metricName = useVmaf ? "VMAF" : "SSIM";
+            var encoderSet = availableEncoders != null && availableEncoders.Count > 0
+                ? new HashSet<string>(availableEncoders, StringComparer.OrdinalIgnoreCase)
+                : await EncoderCatalog.DetectAvailableAsync(ffmpegPath, ct).ConfigureAwait(false);
+            var hwList = workingHardwareEncoders != null
+                ? workingHardwareEncoders.Where(e => !string.IsNullOrEmpty(e)).ToList()
+                : new List<string>();
+
+            var results = new SmartFileAnalysisResult[inputs.Count];
+            var probedInfos = new MediaInfo[inputs.Count];
+
+            for (var i = 0; i < inputs.Count; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var item = inputs[i];
+                var fileName = item?.InputPath != null ? Path.GetFileName(item.InputPath) : $"Item {i + 1}";
+
+                if (item == null || string.IsNullOrEmpty(item.InputPath) || !File.Exists(item.InputPath))
+                {
+                    results[i] = CreateSkippedResult(item, fileName, metricName, "Input file was not found.");
+                    continue;
+                }
+
+                var info = item.SourceInfo;
+                if (info == null && !string.IsNullOrEmpty(ffprobePath))
+                {
+                    info = await MediaInfoReader.GetMediaInfoAsync(ffprobePath, item.InputPath, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                }
+
+                if (info == null)
+                {
+                    results[i] = CreateSkippedResult(item, fileName, metricName, "Media info unavailable.");
+                    continue;
+                }
+
+                if (!info.FileSizeBytes.HasValue)
+                {
+                    info.FileSizeBytes = item.InputSizeBytes ?? TryGetFileSize(item.InputPath);
+                }
+
+                if (!info.HasVideoStream)
+                {
+                    results[i] = CreateSkippedResult(item, fileName, metricName, "Audio-only file skipped.", info);
+                    continue;
+                }
+
+                if (info.IsStillImage)
+                {
+                    results[i] = CreateSkippedResult(item, fileName, metricName, "Still image skipped.", info);
+                    continue;
+                }
+
+                probedInfos[i] = info;
+            }
+
+            var sampledIndices = mode == SmartBatchMode.SampleRepresentative
+                ? SelectRepresentativeIndices(probedInfos, maxSamples: 3)
+                : Enumerable.Range(0, inputs.Count).Where(idx => probedInfos[idx] != null).ToArray();
+
+            var sampledLookup = new HashSet<int>(sampledIndices);
+            var tempDir = Path.Combine(Path.GetTempPath(), "aliha_smart_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var totalSampled = sampledIndices.Count;
+                for (var sIdx = 0; sIdx < totalSampled; sIdx++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var itemIdx = sampledIndices[sIdx];
+                    var item = inputs[itemIdx];
+                    var info = probedInfos[itemIdx];
+                    var fileName = Path.GetFileName(item.InputPath);
+
+                    progress?.Report(new SmartAnalysisProgress
+                    {
+                        CurrentFileIndex = sIdx + 1,
+                        TotalFiles = totalSampled,
+                        CurrentFileName = fileName,
+                        CurrentCandidateIndex = 0,
+                        TotalCandidates = 1,
+                        StageLabel = "Extracting lossless sample slices...",
+                        PercentComplete = ComputePercent(sIdx, totalSampled, 0, 1)
+                    });
+
+                    var fileResult = await AnalyzeSingleFileAsync(
+                        ffmpegPath,
+                        tempDir,
+                        sIdx,
+                        totalSampled,
+                        item,
+                        info,
+                        baseSettings,
+                        depth,
+                        encoderSet,
+                        hwList,
+                        useVmaf,
+                        progress,
+                        logProgress,
+                        ct).ConfigureAwait(false);
+                    results[itemIdx] = fileResult;
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            for (var i = 0; i < inputs.Count; i++)
+            {
+                if (results[i] != null)
+                {
+                    continue;
+                }
+                var item = inputs[i];
+                var fileName = item?.InputPath != null ? Path.GetFileName(item.InputPath) : $"Item {i + 1}";
+                results[i] = CreateSkippedResult(
+                    item,
+                    fileName,
+                    metricName,
+                    mode == SmartBatchMode.SampleRepresentative && !sampledLookup.Contains(i)
+                        ? "Not sampled (uses shared setting)."
+                        : "Skipped.",
+                    probedInfos[i]);
+            }
+
+            var analyzedForConsensus = sampledIndices
+                .Select(idx => results[idx])
+                .Where(r => r != null && !r.Skipped && r.Options.Count > 0)
+                .ToList();
+            var sharedOptions = BuildSharedConsensusOptions(analyzedForConsensus, useVmaf);
+
+            return new SmartBatchAnalysisResult
+            {
+                Depth = depth,
+                Mode = mode,
+                MetricName = metricName,
+                TotalTargetFiles = inputs.Count,
+                SampledIndices = sampledIndices,
+                FileResults = results,
+                SharedOptions = sharedOptions,
+                RecommendedSharedIndex = sharedOptions.Count > 0 ? 0 : -1,
+                SkippedCount = results.Count(r => r != null && r.Skipped && probedInfos[Array.IndexOf(results, r)] == null)
+            };
+        }
+
+        private static async Task<SmartFileAnalysisResult> AnalyzeSingleFileAsync(
+            string ffmpegPath,
+            string tempDir,
+            int sampledFileIdx,
+            int totalSampledFiles,
+            SmartAnalysisInput input,
+            MediaInfo info,
+            ConversionSettings baseSettings,
+            AnalysisDepth depth,
+            HashSet<string> availableEncoders,
+            List<string> workingHwEncoders,
+            bool useVmaf,
+            IProgress<SmartAnalysisProgress> progress,
+            IProgress<string> logProgress,
+            CancellationToken ct)
+        {
+            var metricName = useVmaf ? "VMAF" : "SSIM";
+            var fileName = Path.GetFileName(input.InputPath);
+            var effectiveStart = baseSettings.TrimStartSeconds ?? 0.0;
+            var effectiveDuration = CommandBuilder.GetEffectiveDurationSeconds(baseSettings, info.DurationSeconds)
+                                    ?? info.DurationSeconds
+                                    ?? DefaultSliceDurationSeconds;
+            var offsets = ComputeSampleOffsets(effectiveStart, effectiveDuration);
+
+            var refSlices = new List<(string Path, double Duration)>(offsets.Count);
+            for (var s = 0; s < offsets.Count; s++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var refPath = Path.Combine(tempDir, $"ref_{sampledFileIdx}_{s}.mkv");
+                var (startSec, durSec) = offsets[s];
+                var extractArgs = new List<string>
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-ss", TimeParser.FormatSeconds(startSec),
+                    "-i", input.InputPath,
+                    "-t", TimeParser.FormatSeconds(durSec),
+                    "-map", "0:V:0",
+                    "-c:v", "ffv1",
+                    "-an", "-sn",
+                    refPath
+                };
+                var extractRes = await ProcessRunner.CaptureAsync(ffmpegPath, extractArgs, 60000, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (extractRes == null || extractRes.ExitCode != 0 || !File.Exists(refPath) || new FileInfo(refPath).Length == 0)
+                {
+                    return CreateSkippedResult(input, fileName, metricName, "Sample extraction failed.", info);
+                }
+                refSlices.Add((refPath, durSec));
+            }
+
+            var plans = BuildCandidatePlans(baseSettings, info, depth, availableEncoders, workingHwEncoders);
+            if (plans.Count == 0)
+            {
+                return CreateSkippedResult(input, fileName, metricName, "No compatible encoders available.", info);
+            }
+
+            var totalSliceSeconds = refSlices.Sum(r => r.Duration);
+            var rawCandidates = new List<SmartAnalysisCandidate>(plans.Count);
+
+            for (var pIdx = 0; pIdx < plans.Count; pIdx++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var plan = plans[pIdx];
+                progress?.Report(new SmartAnalysisProgress
+                {
+                    CurrentFileIndex = sampledFileIdx + 1,
+                    TotalFiles = totalSampledFiles,
+                    CurrentFileName = fileName,
+                    CurrentCandidateIndex = pIdx + 1,
+                    TotalCandidates = plans.Count,
+                    StageLabel = $"Probing {plan.Summary}...",
+                    PercentComplete = ComputePercent(sampledFileIdx, totalSampledFiles, pIdx, plans.Count)
+                });
+
+                var probeSettings = plan.Settings.Clone();
+                probeSettings.TrimStartSeconds = null;
+                probeSettings.TrimEndSeconds = null;
+                probeSettings.Subtitles = "drop";
+                probeSettings.Format = "mkv";
+                probeSettings.ExtraArgs = BuildProbeExtraArgs(plan.Settings.ExtraArgs);
+
+                double scoreSum = 0;
+                long totalEncodedBytes = 0;
+                var scoredCount = 0;
+                var encodeStopwatch = Stopwatch.StartNew();
+
+                for (var s = 0; s < refSlices.Count; s++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var encPath = Path.Combine(tempDir, $"enc_{sampledFileIdx}_{pIdx}_{s}.mkv");
+                    var encArgs = new List<string> { "-y", "-hide_banner", "-loglevel", "error" };
+                    encArgs.AddRange(CommandBuilder.BuildArguments(probeSettings, refSlices[s].Path, encPath));
+                    var encRes = await ProcessRunner.CaptureAsync(ffmpegPath, encArgs, 120000, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (encRes == null || encRes.ExitCode != 0 || !File.Exists(encPath))
+                    {
+                        try { File.Delete(encPath); } catch { }
+                        continue;
+                    }
+
+                    totalEncodedBytes += new FileInfo(encPath).Length;
+                    encodeStopwatch.Stop();
+
+                    var metricArgs = BuildMetricCompareArgs(encPath, refSlices[s].Path, useVmaf);
+                    var metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, metricArgs, 60000, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    try { File.Delete(encPath); } catch { }
+
+                    if (metricRes != null && metricRes.ExitCode == 0)
+                    {
+                        var combined = (metricRes.Stderr ?? string.Empty) + "\n" + (metricRes.Stdout ?? string.Empty);
+                        var score = useVmaf ? ParseVmafScore(combined) : ParseSsimScore(combined);
+                        if (score.HasValue)
+                        {
+                            scoreSum += score.Value;
+                            scoredCount++;
+                        }
+                    }
+
+                    if (s < refSlices.Count - 1)
+                    {
+                        encodeStopwatch.Start();
+                    }
+                }
+
+                if (encodeStopwatch.IsRunning)
+                {
+                    encodeStopwatch.Stop();
+                }
+
+                if (scoredCount != refSlices.Count || totalEncodedBytes <= 0 || totalSliceSeconds <= 0)
+                {
+                    continue;
+                }
+
+                var encodeElapsedSeconds = Math.Max(0.05, encodeStopwatch.Elapsed.TotalSeconds);
+                var speedRatio = totalSliceSeconds / encodeElapsedSeconds;
+                var estimatedEncodeSeconds = effectiveDuration / speedRatio;
+                var sampleVideoKbps = (totalEncodedBytes * 8.0 / totalSliceSeconds) / 1000.0;
+                var totalBits = (sampleVideoKbps + plan.PlannedAudioKbps) * 1000.0 * effectiveDuration * 1.015;
+                if (!double.IsFinite(totalBits) || totalBits <= 0)
+                {
+                    continue;
+                }
+
+                var estimatedBytes = Math.Max(1024L, (long)Math.Round(totalBits / 8.0));
+                var avgScore = scoreSum / scoredCount;
+
+                rawCandidates.Add(new SmartAnalysisCandidate
+                {
+                    Id = plan.Id,
+                    ArchetypeKey = plan.ArchetypeKey,
+                    ShortTag = plan.ShortTag,
+                    Summary = plan.Summary,
+                    Settings = plan.Settings,
+                    MetricName = metricName,
+                    QualityScore = avgScore,
+                    SampleVideoBitrateKbps = sampleVideoKbps,
+                    EstimatedOutputBytes = estimatedBytes,
+                    SpeedRatio = speedRatio,
+                    EstimatedEncodeSeconds = estimatedEncodeSeconds
+                });
+
+                logProgress?.Report(string.Create(CultureInfo.InvariantCulture,
+                    $"[Smart Analyze] {fileName}: {plan.Summary} -> {MediaInfoReader.FormatFileSize(estimatedBytes)}, {metricName} {FormatScore(avgScore, useVmaf)}, ~{TimeParser.FormatDuration(estimatedEncodeSeconds)}"));
+            }
+
+            if (rawCandidates.Count == 0)
+            {
+                return CreateSkippedResult(input, fileName, metricName, "All encoder probes failed.", info);
+            }
+
+            var sourceBytes = input.InputSizeBytes ?? info.FileSizeBytes;
+            var pruned = PruneDominatedCandidates(rawCandidates, useVmaf, sourceBytes);
+            var alreadyCompact = EvaluateAlreadyCompact(pruned, sourceBytes, useVmaf);
+
+            return new SmartFileAnalysisResult
+            {
+                ItemId = input.ItemId,
+                InputPath = input.InputPath,
+                FileName = fileName,
+                SourceInfo = info,
+                Skipped = false,
+                IsAlreadyCompact = alreadyCompact,
+                AlreadyCompactNote = alreadyCompact
+                    ? "Already compact: best option saves under 10% (or expands file). Keeping original is recommended."
+                    : null,
+                MetricName = metricName,
+                Options = pruned,
+                SelectedCandidateIndex = pruned.Count > 0 ? 0 : -1
+            };
+        }
+
+        internal static bool EvaluateAlreadyCompact(
+            IReadOnlyList<SmartAnalysisCandidate> prunedOptions,
+            long? sourceBytes,
+            bool useVmaf)
+        {
+            if (prunedOptions == null || prunedOptions.Count == 0 || !sourceBytes.HasValue || sourceBytes.Value <= 0)
+            {
+                return false;
+            }
+
+            var compactThreshold = GetTargetThreshold(QualityTargetLevel.Compact, useVmaf);
+            var bestQualifying = prunedOptions
+                .Where(c => c.QualityScore >= compactThreshold)
+                .OrderBy(c => c.EstimatedOutputBytes)
+                .FirstOrDefault() ?? prunedOptions[0];
+
+            var savings = bestQualifying.SavingsPercent ??
+                          (((sourceBytes.Value - bestQualifying.EstimatedOutputBytes) / (double)sourceBytes.Value) * 100.0);
+            return savings < 10.0;
+        }
+
+        internal static List<PlannedCandidate> BuildCandidatePlans(
+            ConversionSettings baseSettings,
+            MediaInfo info,
+            AnalysisDepth depth,
+            HashSet<string> availableEncoders,
+            List<string> workingHwEncoders)
+        {
+            var plans = new List<PlannedCandidate>();
+            var dedup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            void AddPlan(
+                string codec,
+                string shortCodec,
+                string preferredContainer,
+                int crf,
+                string tierTag,
+                string preset,
+                string pixFormat = null,
+                string scaleHeight = null,
+                bool addDenoise = false)
+            {
+                if (string.IsNullOrEmpty(codec) || !availableEncoders.Contains(codec))
+                {
+                    return;
+                }
+
+                var container = ResolveContainerChoice(baseSettings, info, preferredContainer, out var subs);
+                if (string.IsNullOrEmpty(container))
+                {
+                    return;
+                }
+
+                var (audioCodec, audioBitrate, audioKbps) = ResolveAudioChoice(baseSettings, info, container, availableEncoders);
+                var effectivePix = string.IsNullOrEmpty(pixFormat) ? baseSettings.PixFormat : pixFormat;
+                if (CommandBuilder.IsHardwareEncoder(codec))
+                {
+                    effectivePix = CommandBuilder.NormalizePixelFormat(codec, effectivePix);
+                }
+
+                var extra = NormalizeCandidateExtraArgs(baseSettings.ExtraArgs, container, addDenoise);
+                var settings = baseSettings.Clone();
+                settings.VideoCodec = codec;
+                settings.QualityMode = QualityMode.Crf;
+                settings.Crf = crf;
+                settings.VideoBitrate = null;
+                settings.TargetSizeMb = null;
+                settings.TwoPass = false;
+                settings.EncoderPreset = CommandBuilder.SupportsEncoderPreset(codec) ? preset : null;
+                settings.Profile = string.Equals(codec, "libx264", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(pixFormat)
+                    ? baseSettings.Profile
+                    : null;
+                settings.Level = string.IsNullOrEmpty(settings.Profile) ? null : baseSettings.Level;
+                settings.Tune = CommandBuilder.SupportsTune(codec, baseSettings.Tune) ? baseSettings.Tune : null;
+                settings.PixFormat = effectivePix;
+                settings.ScaleHeight = !string.IsNullOrEmpty(scaleHeight) ? scaleHeight : baseSettings.ScaleHeight;
+                settings.PreventUpscale = !string.IsNullOrEmpty(scaleHeight) || baseSettings.PreventUpscale;
+                settings.AudioCodec = audioCodec;
+                settings.AudioBitrate = audioBitrate;
+                settings.Format = container;
+                settings.Subtitles = subs;
+                settings.ExtraArgs = extra;
+
+                var dedupKey = $"{codec}|{container}|{crf}|{settings.ScaleHeight ?? ""}|{effectivePix ?? ""}|{(addDenoise ? "denoise" : "")}";
+                if (!dedup.Add(dedupKey))
+                {
+                    return;
+                }
+
+                var mods = new List<string>();
+                if (!string.IsNullOrEmpty(scaleHeight)) mods.Add(scaleHeight + "p");
+                if (!string.IsNullOrEmpty(pixFormat) && pixFormat.Contains("10", StringComparison.Ordinal)) mods.Add("10-bit");
+                if (addDenoise) mods.Add("denoise");
+                var modSuffix = mods.Count > 0 ? " [" + string.Join(", ", mods) + "]" : string.Empty;
+                var qualLabel = CommandBuilder.IsHardwareEncoder(codec) ? "CQ " + crf.ToString(CultureInfo.InvariantCulture) : "CRF " + crf.ToString(CultureInfo.InvariantCulture);
+                var audioSummary = string.IsNullOrEmpty(audioCodec)
+                    ? "no audio"
+                    : string.Equals(audioCodec, "copy", StringComparison.OrdinalIgnoreCase)
+                        ? "audio copy"
+                        : audioCodec + (string.IsNullOrEmpty(audioBitrate) ? string.Empty : " " + audioBitrate);
+
+                var archetype = $"{codec}|{container}|{tierTag}|{settings.ScaleHeight ?? ""}|{pixFormat ?? ""}|{(addDenoise ? "dn" : "")}|{audioCodec ?? ""}";
+                plans.Add(new PlannedCandidate
+                {
+                    Id = dedupKey,
+                    ArchetypeKey = archetype,
+                    ShortTag = $"{shortCodec} {container.ToUpperInvariant()}",
+                    Summary = $"{codec} {qualLabel}, {container.ToUpperInvariant()}, {audioSummary}{modSuffix}",
+                    Settings = settings,
+                    PlannedAudioKbps = audioKbps
+                });
+            }
+
+            var topGpu = PickPreferredHardwareEncoder(workingHwEncoders, preferHighEfficiency: true);
+
+            if (depth == AnalysisDepth.Quick)
+            {
+                AddPlan("libx265", "x265", "mp4", 24, "balanced", "fast");
+                AddPlan("libx265", "x265", "mp4", 28, "compact", "fast");
+                AddPlan("libsvtav1", "SVT-AV1", "mkv", 32, "balanced", "fast");
+                AddPlan("libsvtav1", "SVT-AV1", "mkv", 38, "compact", "fast");
+                if (!availableEncoders.Contains("libx265") && !availableEncoders.Contains("libsvtav1"))
+                {
+                    AddPlan("libx264", "x264", "mp4", 21, "balanced", "fast");
+                    AddPlan("libx264", "x264", "mp4", 25, "compact", "fast");
+                }
+                if (!string.IsNullOrEmpty(topGpu))
+                {
+                    var isAv1 = topGpu.StartsWith("av1_", StringComparison.OrdinalIgnoreCase);
+                    AddPlan(topGpu, ShortGpuLabel(topGpu), "mp4", isAv1 ? 30 : 25, "gpu-balanced", "medium");
+                    AddPlan(topGpu, ShortGpuLabel(topGpu), "mp4", isAv1 ? 35 : 29, "gpu-compact", "medium");
+                }
+                return plans;
+            }
+
+            var swPreset = depth == AnalysisDepth.Thorough ? "slow" : "medium";
+            AddPlan("libx264", "x264", "mp4", 19, "h264-high", "medium");
+            AddPlan("libx264", "x264", "mp4", 22, "h264-bal", "medium");
+            AddPlan("libx264", "x264", "mp4", 26, "h264-cmp", "medium");
+
+            AddPlan("libx265", "x265", "mp4", 21, "x265-high", swPreset);
+            AddPlan("libx265", "x265", "mp4", 25, "x265-bal", swPreset);
+            AddPlan("libx265", "x265", "mp4", 29, "x265-cmp", "medium");
+
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 28, "av1-high", swPreset);
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-bal", swPreset);
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 38, "av1-cmp", "medium");
+
+            AddPlan("libvpx-vp9", "VP9", "webm", 29, "vp9-bal", "faster");
+            AddPlan("libvpx-vp9", "VP9", "webm", 35, "vp9-cmp", "faster");
+
+            if (!string.IsNullOrEmpty(topGpu))
+            {
+                var isAv1 = topGpu.StartsWith("av1_", StringComparison.OrdinalIgnoreCase);
+                AddPlan(topGpu, ShortGpuLabel(topGpu), "mp4", isAv1 ? 28 : 23, "gpu-high", "medium");
+                AddPlan(topGpu, ShortGpuLabel(topGpu), "mp4", isAv1 ? 33 : 27, "gpu-bal", "medium");
+                AddPlan(topGpu, ShortGpuLabel(topGpu), "mp4", isAv1 ? 38 : 31, "gpu-cmp", "medium");
+            }
+
+            if (depth == AnalysisDepth.Thorough)
+            {
+                var baseScaleTooHighOrEmpty = string.IsNullOrEmpty(baseSettings.ScaleHeight) ||
+                    (int.TryParse(baseSettings.ScaleHeight.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseH) && baseH > 1080);
+                if (info?.Height > 1080 && baseScaleTooHighOrEmpty)
+                {
+                    AddPlan("libx265", "x265", "mp4", 25, "x265-1080p", "medium", scaleHeight: "1080");
+                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-1080p", "medium", scaleHeight: "1080");
+                }
+
+                AddPlan("libx265", "x265", "mp4", 25, "x265-10bit", "medium", pixFormat: "yuv420p10le");
+                AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-10bit", "medium", pixFormat: "yuv420p10le");
+
+                if (!HasAnyVideoFilter(baseSettings.ExtraArgs))
+                {
+                    AddPlan("libx265", "x265", "mp4", 26, "x265-denoise", "medium", addDenoise: true);
+                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 34, "av1-denoise", "medium", addDenoise: true);
+                }
+            }
+
+            return plans;
+        }
+
+        private static string ResolveContainerChoice(
+            ConversionSettings baseSettings,
+            MediaInfo info,
+            string preferredContainer,
+            out string subtitles)
+        {
+            if (string.Equals(baseSettings.Subtitles, "drop", StringComparison.OrdinalIgnoreCase))
+            {
+                subtitles = "drop";
+                return preferredContainer;
+            }
+
+            if (info != null && info.SubtitleCount > 0)
+            {
+                if (string.Equals(preferredContainer, "webm", StringComparison.OrdinalIgnoreCase))
+                {
+                    // WebM rejects non-WebVTT subtitles; skip WebM unless user explicitly chose drop.
+                    subtitles = null;
+                    return null;
+                }
+                subtitles = "copy";
+                return "mkv";
+            }
+
+            subtitles = baseSettings.Subtitles;
+            return preferredContainer;
+        }
+
+        private static (string Codec, string Bitrate, double PlannedKbps) ResolveAudioChoice(
+            ConversionSettings baseSettings,
+            MediaInfo info,
+            string container,
+            HashSet<string> availableEncoders)
+        {
+            List<string> extraTokens = null;
+            if (!string.IsNullOrWhiteSpace(baseSettings.ExtraArgs))
+            {
+                try { extraTokens = FfmpegArgValidator.TokenizeExtraArgs(baseSettings.ExtraArgs); }
+                catch { extraTokens = null; }
+            }
+
+            if (extraTokens != null && extraTokens.Any(t => string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase)))
+            {
+                return (null, null, 0.0);
+            }
+
+            var hasAudio = info == null || !string.IsNullOrEmpty(info.AudioCodec) || (info.AudioBitrateKbps.HasValue && info.AudioBitrateKbps.Value > 0);
+            if (!hasAudio)
+            {
+                return (null, null, 0.0);
+            }
+
+            var preferOpus = string.Equals(container, "webm", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(container, "mkv", StringComparison.OrdinalIgnoreCase);
+
+            if (preferOpus)
+            {
+                if (string.Equals(info?.AudioCodec, "opus", StringComparison.OrdinalIgnoreCase) &&
+                    (!info.AudioBitrateKbps.HasValue || info.AudioBitrateKbps.Value <= 112.0))
+                {
+                    return ("copy", null, info.AudioBitrateKbps ?? 96.0);
+                }
+                if (availableEncoders.Contains("libopus"))
+                {
+                    return ("libopus", "96k", 96.0);
+                }
+                if (availableEncoders.Contains("opus"))
+                {
+                    return ("opus", "96k", 96.0);
+                }
+                if (string.Equals(container, "webm", StringComparison.OrdinalIgnoreCase))
+                {
+                    return availableEncoders.Contains("libvorbis")
+                        ? ("libvorbis", "128k", 128.0)
+                        : ("copy", null, info?.AudioBitrateKbps ?? 128.0);
+                }
+            }
+
+            if (string.Equals(info?.AudioCodec, "aac", StringComparison.OrdinalIgnoreCase) &&
+                (!info.AudioBitrateKbps.HasValue || info.AudioBitrateKbps.Value <= 136.0))
+            {
+                return ("copy", null, info.AudioBitrateKbps ?? 128.0);
+            }
+
+            if (availableEncoders.Contains("aac"))
+            {
+                return ("aac", "128k", 128.0);
+            }
+
+            return ("copy", null, info?.AudioBitrateKbps ?? 128.0);
+        }
+
+        private static string NormalizeCandidateExtraArgs(string rawExtraArgs, string container, bool addDenoise)
+        {
+            var tokens = new List<string>();
+            if (!string.IsNullOrWhiteSpace(rawExtraArgs))
+            {
+                try { tokens = FfmpegArgValidator.TokenizeExtraArgs(rawExtraArgs); }
+                catch { tokens = new List<string>(); }
+            }
+
+            var isMp4Family = string.Equals(container, "mp4", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(container, "mov", StringComparison.OrdinalIgnoreCase);
+
+            var kept = new List<string>(tokens.Count + 4);
+            var hasMovflags = false;
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                var tok = tokens[i];
+                if (IsFlagWithValue(tok, "-movflags"))
+                {
+                    if (isMp4Family)
+                    {
+                        hasMovflags = true;
+                        kept.Add(tok);
+                        if (!tok.Contains('=', StringComparison.Ordinal) && i + 1 < tokens.Count)
+                        {
+                            kept.Add(tokens[++i]);
+                        }
+                    }
+                    else if (!tok.Contains('=', StringComparison.Ordinal) && i + 1 < tokens.Count)
+                    {
+                        i++;
+                    }
+                    continue;
+                }
+                kept.Add(tok);
+            }
+
+            if (isMp4Family && !hasMovflags)
+            {
+                kept.Add("-movflags");
+                kept.Add("+faststart");
+            }
+
+            var joined = kept.Count == 0 ? null : CommandBuilder.FormatCommandLine(kept);
+            if (addDenoise)
+            {
+                joined = FfmpegArgValidator.ToggleExtraArg(joined, "-vf hqdn3d=1.5:1.5:6:6");
+            }
+            return joined;
+        }
+
+        private static bool HasAnyVideoFilter(string rawExtraArgs)
+        {
+            if (string.IsNullOrWhiteSpace(rawExtraArgs))
+            {
+                return false;
+            }
+            try
+            {
+                return FfmpegArgValidator.TokenizeExtraArgs(rawExtraArgs).Any(t =>
+                    IsFlagWithValue(t, "-vf") ||
+                    IsFlagWithValue(t, "-filter:v") ||
+                    IsFlagWithValue(t, "-filter_complex"));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string PickPreferredHardwareEncoder(IReadOnlyCollection<string> workingHwEncoders, bool preferHighEfficiency)
+        {
+            if (workingHwEncoders == null || workingHwEncoders.Count == 0)
+            {
+                return null;
+            }
+
+            var order = preferHighEfficiency
+                ? new[] { "av1_nvenc", "hevc_nvenc", "av1_qsv", "hevc_qsv", "av1_amf", "hevc_amf", "h264_nvenc", "h264_qsv", "h264_amf" }
+                : new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf" };
+
+            return order.FirstOrDefault(preferred =>
+                workingHwEncoders.Contains(preferred, StringComparer.OrdinalIgnoreCase));
+        }
+
+        private static string ShortGpuLabel(string codec)
+        {
+            if (string.IsNullOrEmpty(codec)) return "GPU";
+            if (codec.StartsWith("av1_", StringComparison.OrdinalIgnoreCase)) return "AV1 GPU";
+            if (codec.StartsWith("hevc_", StringComparison.OrdinalIgnoreCase)) return "HEVC GPU";
+            return "H264 GPU";
+        }
+
+        private static SmartFileAnalysisResult CreateSkippedResult(
+            SmartAnalysisInput input,
+            string fileName,
+            string metricName,
+            string reason,
+            MediaInfo info = null)
+        {
+            return new SmartFileAnalysisResult
+            {
+                ItemId = input?.ItemId ?? -1,
+                InputPath = input?.InputPath,
+                FileName = fileName,
+                SourceInfo = info ?? input?.SourceInfo,
+                Skipped = true,
+                SkipReason = reason,
+                MetricName = metricName,
+                Options = Array.Empty<SmartAnalysisCandidate>(),
+                SelectedCandidateIndex = -1
+            };
+        }
+
+        private static SmartAnalysisCandidate CloneCandidate(SmartAnalysisCandidate source)
+        {
+            return new SmartAnalysisCandidate
+            {
+                Id = source.Id,
+                ArchetypeKey = source.ArchetypeKey,
+                Role = source.Role,
+                RoleLabel = source.RoleLabel,
+                ShortTag = source.ShortTag,
+                Summary = source.Summary,
+                Settings = source.Settings?.Clone(),
+                MetricName = source.MetricName,
+                QualityScore = source.QualityScore,
+                MetBalancedThreshold = source.MetBalancedThreshold,
+                SampleVideoBitrateKbps = source.SampleVideoBitrateKbps,
+                EstimatedOutputBytes = source.EstimatedOutputBytes,
+                SavingsPercent = source.SavingsPercent,
+                CompressionRatio = source.CompressionRatio,
+                SpeedRatio = source.SpeedRatio,
+                EstimatedEncodeSeconds = source.EstimatedEncodeSeconds
+            };
+        }
+
+        private static int RoleSortOrder(CandidateOptionRole role)
+        {
+            return role switch
+            {
+                CandidateOptionRole.BalancedRecommendation => 0,
+                CandidateOptionRole.SmallestGoodSize => 1,
+                CandidateOptionRole.HighQuality => 2,
+                CandidateOptionRole.FastestGpu => 3,
+                _ => 4
+            };
+        }
+
+        private static int ComputePercent(int fileIndex, int totalFiles, int candIndex, int totalCands)
+        {
+            if (totalFiles <= 0)
+            {
+                return 0;
+            }
+            var safeCands = Math.Max(1, totalCands);
+            var fraction = (fileIndex + (candIndex / (double)safeCands)) / totalFiles;
+            return Math.Clamp((int)Math.Round(fraction * 100.0), 0, 100);
+        }
+
+        private static long? TryGetFileSize(string path)
+        {
+            try
+            {
+                return File.Exists(path) ? new FileInfo(path).Length : (long?)null;
+            }
+            catch
+            {
+                return null;
+            }
         }
     }
 }

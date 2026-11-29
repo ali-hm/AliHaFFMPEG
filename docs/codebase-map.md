@@ -25,18 +25,19 @@ AliHaFFMPEG/
 │   ├── AboutForm.cs / .Designer.cs
 │   ├── PresetBrowserForm.cs / .Designer.cs
 │   ├── PresetNameForm.cs / .Designer.cs / .resx
+│   ├── SmartAnalysisForm.cs / .Designer.cs # Pre-convert sample analyzer modal dialog
 │   ├── AppIcon.cs                  # Embedded icon loader ("AliHaFFMPEG.app.ico")
 │   ├── ConversionItem.cs           # QueueItem DTO + QueueStatus enum
 │   ├── Assets/
 │   │   └── StoreLogo.png           # 150x150 Windows 11 sparse-package shell icon asset
 │   ├── app.ico                     # Embedded application icon
-│   ├── AliHaFFMPEG.csproj          # Version source of truth (<Version>3.0.0</Version>) + sidecar build target
+│   ├── AliHaFFMPEG.csproj          # Version source of truth (<Version>3.1.0</Version>) + sidecar build target
 │   ├── AliHaFFMPEG.csproj.user     # Legacy tracked IDE user hints
 │   └── publish commands.txt        # Local single-file publish & release usage notes
 ├── AliHaFFMPEG.Core/               # UI-free Core Library (net10.0)
 │   ├── AliHaFFMPEG.Core.csproj     # AllowUnsafeBlocks + InternalsVisibleTo (AliHaFFMPEG, AliHaFFMPEG.Core.Tests)
 │   ├── CommandBuilder.cs           # FFmpeg argv generation, 2-pass bitrate math, output size estimation, non-upscale & codec tuning
-│   ├── QualityOptimizer.cs         # Sample-slice VMAF/SSIM binary CRF search & temp cleanup
+│   ├── QualityOptimizer.cs           # Sample-slice VMAF/SSIM binary CRF search, multi-setting batch analyzer & temp cleanup
 │   ├── CompatibilityChecker.cs     # Codec/container/subtitle warnings & pre-encode optimization tips
 │   ├── BuiltInPresets.cs           # 21 built-in presets + human-readable summaries
 │   ├── ContainerCatalog.cs         # 17 output containers, 48 input extensions, safe media traversal & folder-drop check
@@ -56,8 +57,8 @@ AliHaFFMPEG/
 │   ├── UpdateChecker.cs            # GitHub release API parsing, slug validation, SHA256SUMS lookup
 │   ├── Downloader.cs               # Shared HTTPS client, redirect checks, FfmpegManager zip install + rollback
 │   └── AppUpdater.cs               # AppVersion, SHA256 verification, atomic writes, batch self-updater
-├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 324 tests)
-├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 9 tests)
+├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 331 tests)
+├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 10 tests)
 ├── scripts/
 │   ├── Build-SparsePackage.ps1     # Build-time generator for AppxManifest.xml & AliHaFFMPEG.msix sidecars
 │   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
@@ -69,7 +70,7 @@ AliHaFFMPEG/
 │   ├── codebase-map.md             # This repository navigation and impact guide
 │   ├── full-independent-software-audit.md
 │   ├── audit/                      # Audit phase artifacts (state, coverage, findings, fixes, tests, verdict)
-│   └── screenshots/                # README UI screenshots (general-tab, video-tab, audio-tab, subtitle-tab, advanced-tab, command-and-log)
+│   └── screenshots/                # README UI screenshots (general-tab, video-tab, audio-tab, subtitle-tab, advanced-tab, command-and-log, smart-analysis)
 ├── anti-slop/                      # Prior UI/code antislop audit ledger & report
 ├── AGENTS.md                       # Repository rules, antislop workflow, risk policy, completion criteria
 ├── DESIGN.md                       # WinForms visual system, dial, palette, WCAG AA ratios, accessibility
@@ -120,15 +121,15 @@ AliHaFFMPEG/
 | `AboutForm.cs` / `.Designer.cs` | `AboutForm` | Version/ffmpeg readout, update check/download/install trigger, FFmpeg downloader, opt-in Explorer context menu toggle | `AppVersion`, `UpdateChecker`, `Downloader`, `FfmpegManager`, `AppUpdater`, `FfmpegLocator`, `ExplorerContextMenu` |
 | `PresetBrowserForm.cs` / `.Designer.cs` | `PresetBrowserForm` | Modal searchable/browsable list of all `21` built-in presets | `BuiltInPresets`, `MainForm`, `AppIcon` |
 | `PresetNameForm.cs` / `.Designer.cs` | `PresetNameForm` | Modal dialog validating non-blank custom preset names | `MainForm`, `AppIcon` |
-| `ConversionItem.cs` | `QueueStatus`, `QueueItem` | Per-file queue status (`Pending`/`Converting`/`Done`/`Failed`/`Canceled`), media metadata, `InputSizeBytes`/`OutputSizeBytes`/`ProbeAttempted`, error text | `MainForm` |
+| `ConversionItem.cs` | `QueueStatus`, `QueueItem` | Per-file queue status (`Pending`/`Converting`/`Done`/`Failed`/`Canceled`), media metadata, `OverrideSettings`/`OverrideLabel`/`OverrideSummaryTooltip`, `InputSizeBytes`/`OutputSizeBytes`/`ProbeAttempted`, error text | `MainForm`, `SmartAnalysisForm` |
 | `AppIcon.cs` | `AppIcon` | Loads embedded `AliHaFFMPEG.app.ico` (with loose-file fallback) onto all forms | All forms |
 
 ### Tests & Automation
 
 | Project / Area | Files | Scope |
 |---|---|---|
-| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `324` headless unit/integration tests covering Core logic, perceptual search (`QualityOptimizer`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
-| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `9` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
+| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `331` headless unit/integration tests covering Core logic, perceptual search & multi-setting smart batch analysis (`QualityOptimizer`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
+| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `10` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` (including `SmartAnalysisForm`) with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
 | CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---

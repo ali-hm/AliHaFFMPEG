@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using AliHaFFMPEG.Core;
@@ -9,6 +12,49 @@ namespace AliHaFFMPEG.Core.Tests
 {
     public class QualityOptimizerTests
     {
+        [Fact]
+        public void ConversionSettingsClone_CopiesAllFieldsIndependently()
+        {
+            var original = new ConversionSettings
+            {
+                VideoCodec = "libx265",
+                Crf = 24,
+                QualityMode = QualityMode.Crf,
+                TargetQuality = QualityTargetLevel.Compact,
+                VideoBitrate = "2500k",
+                TargetSizeMb = 42.5,
+                TwoPass = true,
+                AudioCodec = "libopus",
+                AudioBitrate = "96k",
+                Profile = "high",
+                Level = "4.1",
+                EncoderPreset = "slow",
+                Tune = "film",
+                PixFormat = "yuv420p10le",
+                ScaleHeight = "1080",
+                PreventUpscale = true,
+                Fps = "30",
+                Subtitles = "copy",
+                Format = "mkv",
+                TrimStartSeconds = 1.5,
+                TrimEndSeconds = 12.0,
+                ExtraArgs = "-movflags +faststart"
+            };
+
+            var copy = original.Clone();
+            Assert.NotSame(original, copy);
+            Assert.Equal(original.VideoCodec, copy.VideoCodec);
+            Assert.Equal(original.Crf, copy.Crf);
+            Assert.Equal(original.Format, copy.Format);
+            Assert.Equal(original.ExtraArgs, copy.ExtraArgs);
+            Assert.Equal(original.PreventUpscale, copy.PreventUpscale);
+
+            copy.Format = "mp4";
+            copy.Crf = 28;
+            Assert.Equal("mkv", original.Format);
+            Assert.Equal(24, original.Crf);
+        }
+
         [Fact]
         public void ComputeSampleOffsets_HandlesLongShortAndTrimmedDurations()
         {
@@ -52,17 +98,16 @@ namespace AliHaFFMPEG.Core.Tests
             const string vmafOut = "[Parsed_libvmaf_3 @ 000001] VMAF score: 94.382110\n";
             const string ssimOut = "[Parsed_ssim_3 @ 000001] SSIM Y:0.991 U:0.992 V:0.990 All:0.981234 (17.2)\n";
 
-            var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
+            var prev = Thread.CurrentThread.CurrentCulture;
             try
             {
-                System.Threading.Thread.CurrentThread.CurrentCulture =
-                    System.Globalization.CultureInfo.GetCultureInfo("sv-SE");
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
                 Assert.Equal(94.382110, QualityOptimizer.ParseVmafScore(vmafOut).Value, 5);
                 Assert.Equal(0.981234, QualityOptimizer.ParseSsimScore(ssimOut).Value, 6);
             }
             finally
             {
-                System.Threading.Thread.CurrentThread.CurrentCulture = prev;
+                Thread.CurrentThread.CurrentCulture = prev;
             }
 
             Assert.Null(QualityOptimizer.ParseVmafScore("no score here"));
@@ -102,6 +147,329 @@ namespace AliHaFFMPEG.Core.Tests
 
             var after = Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*").Length;
             Assert.Equal(before, after);
+        }
+
+        [Fact]
+        public void PruneDominatedCandidates_RemovesDominatedAndAssignsParetoRoles()
+        {
+            var raw = new[]
+            {
+                new SmartAnalysisCandidate
+                {
+                    Id = "dom",
+                    ArchetypeKey = "x264|mp4|26",
+                    Settings = new ConversionSettings { VideoCodec = "libx264", Format = "mp4" },
+                    EstimatedOutputBytes = 40_000_000,
+                    QualityScore = 91.0,
+                    EstimatedEncodeSeconds = 30.0
+                },
+                new SmartAnalysisCandidate
+                {
+                    Id = "balanced",
+                    ArchetypeKey = "svtav1|mkv|32",
+                    Settings = new ConversionSettings { VideoCodec = "libsvtav1", Format = "mkv" },
+                    EstimatedOutputBytes = 25_000_000,
+                    QualityScore = 94.0,
+                    EstimatedEncodeSeconds = 20.0
+                },
+                new SmartAnalysisCandidate
+                {
+                    Id = "compact",
+                    ArchetypeKey = "svtav1|mkv|38",
+                    Settings = new ConversionSettings { VideoCodec = "libsvtav1", Format = "mkv" },
+                    EstimatedOutputBytes = 16_000_000,
+                    QualityScore = 90.5,
+                    EstimatedEncodeSeconds = 18.0
+                },
+                new SmartAnalysisCandidate
+                {
+                    Id = "hq",
+                    ArchetypeKey = "x265|mp4|20",
+                    Settings = new ConversionSettings { VideoCodec = "libx265", Format = "mp4" },
+                    EstimatedOutputBytes = 35_000_000,
+                    QualityScore = 97.2,
+                    EstimatedEncodeSeconds = 28.0
+                },
+                new SmartAnalysisCandidate
+                {
+                    Id = "gpu",
+                    ArchetypeKey = "hevc_nvenc|mp4|25",
+                    Settings = new ConversionSettings { VideoCodec = "hevc_nvenc", Format = "mp4" },
+                    EstimatedOutputBytes = 32_000_000,
+                    QualityScore = 92.2,
+                    EstimatedEncodeSeconds = 5.0
+                }
+            };
+
+            var pruned = QualityOptimizer.PruneDominatedCandidates(raw, useVmaf: true, sourceFileSizeBytes: 100_000_000);
+            Assert.DoesNotContain(pruned, c => c.Id == "dom");
+            Assert.Equal(4, pruned.Count);
+            Assert.Equal(CandidateOptionRole.BalancedRecommendation, pruned[0].Role);
+            Assert.Equal("balanced", pruned[0].Id);
+            Assert.Equal(75.0, pruned[0].SavingsPercent.Value, 2);
+            Assert.Equal(4.0, pruned[0].CompressionRatio.Value, 2);
+            Assert.Contains(pruned, c => c.Id == "compact" && c.Role == CandidateOptionRole.SmallestGoodSize);
+            Assert.Contains(pruned, c => c.Id == "hq" && c.Role == CandidateOptionRole.HighQuality);
+            Assert.Contains(pruned, c => c.Id == "gpu" && c.Role == CandidateOptionRole.FastestGpu);
+
+            Assert.True(QualityOptimizer.EvaluateAlreadyCompact(
+                new[] { new SmartAnalysisCandidate { EstimatedOutputBytes = 95_000_000, QualityScore = 92.0, SavingsPercent = 5.0 } },
+                100_000_000, useVmaf: true));
+            Assert.False(QualityOptimizer.EvaluateAlreadyCompact(
+                new[] { new SmartAnalysisCandidate { EstimatedOutputBytes = 80_000_000, QualityScore = 92.0, SavingsPercent = 20.0 } },
+                100_000_000, useVmaf: true));
+        }
+
+        [Fact]
+        public void BuildSharedConsensusOptions_AggregatesCommonArchetypesAcrossFiles()
+        {
+            var file1 = new SmartFileAnalysisResult
+            {
+                ItemId = 0,
+                FileName = "clip1.mp4",
+                SourceInfo = new MediaInfo { FileSizeBytes = 100_000_000, HasVideoStream = true },
+                Options = new[]
+                {
+                    new SmartAnalysisCandidate
+                    {
+                        Id = "a1",
+                        ArchetypeKey = "libsvtav1|mkv|av1-bal",
+                        ShortTag = "SVT-AV1 MKV",
+                        Summary = "libsvtav1 CRF 33, MKV, libopus 96k",
+                        Settings = new ConversionSettings { VideoCodec = "libsvtav1", Format = "mkv", Crf = 33 },
+                        EstimatedOutputBytes = 25_000_000,
+                        QualityScore = 94.2,
+                        SpeedRatio = 2.0,
+                        EstimatedEncodeSeconds = 20.0
+                    },
+                    new SmartAnalysisCandidate
+                    {
+                        Id = "b1",
+                        ArchetypeKey = "libx265|mp4|x265-cmp",
+                        ShortTag = "x265 MP4",
+                        Summary = "libx265 CRF 29, MP4, aac 128k",
+                        Settings = new ConversionSettings { VideoCodec = "libx265", Format = "mp4", Crf = 29 },
+                        EstimatedOutputBytes = 22_000_000,
+                        QualityScore = 91.0,
+                        SpeedRatio = 3.0,
+                        EstimatedEncodeSeconds = 12.0
+                    }
+                }
+            };
+
+            var file2 = new SmartFileAnalysisResult
+            {
+                ItemId = 1,
+                FileName = "clip2.mp4",
+                SourceInfo = new MediaInfo { FileSizeBytes = 80_000_000, HasVideoStream = true },
+                Options = new[]
+                {
+                    new SmartAnalysisCandidate
+                    {
+                        Id = "a2",
+                        ArchetypeKey = "libsvtav1|mkv|av1-bal",
+                        ShortTag = "SVT-AV1 MKV",
+                        Summary = "libsvtav1 CRF 33, MKV, libopus 96k",
+                        Settings = new ConversionSettings { VideoCodec = "libsvtav1", Format = "mkv", Crf = 33 },
+                        EstimatedOutputBytes = 20_000_000,
+                        QualityScore = 94.6,
+                        SpeedRatio = 2.2,
+                        EstimatedEncodeSeconds = 16.0
+                    }
+                }
+            };
+
+            var shared = QualityOptimizer.BuildSharedConsensusOptions(new[] { file1, file2 }, useVmaf: true);
+            Assert.Single(shared);
+            Assert.Equal("libsvtav1|mkv|av1-bal", shared[0].ArchetypeKey);
+            Assert.Equal(45_000_000, shared[0].EstimatedOutputBytes);
+            Assert.Equal(36.0, shared[0].EstimatedEncodeSeconds.Value, 2);
+            Assert.Equal(CandidateOptionRole.BalancedRecommendation, shared[0].Role);
+        }
+
+        [Fact]
+        public void SelectRepresentativeIndices_SelectsShortestMedianLongestVideosOnly()
+        {
+            var items = new[]
+            {
+                new MediaInfo { HasVideoStream = false, DurationSeconds = 10, FileSizeBytes = 1000 }, // skip audio
+                new MediaInfo { HasVideoStream = true, DurationSeconds = 120, FileSizeBytes = 50000 },
+                new MediaInfo { HasVideoStream = true, IsStillImage = true, DurationSeconds = 5 },   // skip still
+                new MediaInfo { HasVideoStream = true, DurationSeconds = 10, FileSizeBytes = 5000 },
+                new MediaInfo { HasVideoStream = true, DurationSeconds = 40, FileSizeBytes = 20000 },
+                new MediaInfo { HasVideoStream = true, DurationSeconds = 20, FileSizeBytes = 9000 },
+                new MediaInfo { HasVideoStream = true, DurationSeconds = 60, FileSizeBytes = 30000 }
+            };
+
+            // Eligible durations: idx 3 (10s), idx 5 (20s), idx 4 (40s), idx 6 (60s), idx 1 (120s) -> [3, 4, 1] sorted asc = [1, 3, 4]
+            var picked = QualityOptimizer.SelectRepresentativeIndices(items, maxSamples: 3);
+            Assert.Equal(new[] { 1, 3, 4 }, picked);
+        }
+
+        [Fact]
+        public void BuildCandidatePlans_HonorsSubtitlesDepthAndHardwareEncoders()
+        {
+            var encoders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "libx264", "libx265", "libsvtav1", "libvpx-vp9", "hevc_nvenc", "aac", "libopus"
+            };
+            var hw = new List<string> { "hevc_nvenc" };
+            var baseSettings = new ConversionSettings { Format = "mp4", Subtitles = "copy", PreventUpscale = true };
+
+            var withSubs = QualityOptimizer.BuildCandidatePlans(
+                baseSettings,
+                new MediaInfo { Height = 2160, SubtitleCount = 2, AudioCodec = "aac", AudioBitrateKbps = 192, HasVideoStream = true },
+                AnalysisDepth.Thorough,
+                encoders,
+                hw);
+
+            Assert.All(withSubs, p => Assert.Equal("mkv", p.Settings.Format));
+            Assert.All(withSubs, p => Assert.Equal("copy", p.Settings.Subtitles));
+            Assert.DoesNotContain(withSubs, p => p.Settings.VideoCodec == "libvpx-vp9");
+            Assert.Contains(withSubs, p => p.Settings.VideoCodec == "hevc_nvenc");
+            Assert.Contains(withSubs, p => p.Settings.ScaleHeight == "1080");
+            Assert.Contains(withSubs, p => p.Settings.PixFormat == "yuv420p10le");
+            Assert.Contains(withSubs, p => (p.Settings.ExtraArgs ?? "").Contains("hqdn3d", StringComparison.OrdinalIgnoreCase));
+
+            var quickNoSubs = QualityOptimizer.BuildCandidatePlans(
+                new ConversionSettings { Format = "mp4", Subtitles = "drop" },
+                new MediaInfo { Height = 1080, SubtitleCount = 0, AudioCodec = "aac", AudioBitrateKbps = 96, HasVideoStream = true },
+                AnalysisDepth.Quick,
+                encoders,
+                hw);
+
+            Assert.Contains(quickNoSubs, p => p.Settings.Format == "mp4" && p.Settings.AudioCodec == "copy" && (p.Settings.ExtraArgs ?? "").Contains("+faststart", StringComparison.Ordinal));
+            Assert.Contains(quickNoSubs, p => p.Settings.Format == "mkv" && p.Settings.VideoCodec == "libsvtav1");
+        }
+
+        [Fact]
+        public async Task AnalyzeBatchOptionsAsync_SkipsNonVideo_AndCleansUpOnCancel()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "aliha_qopt_unit_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            var beforeSmartDirs = Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length;
+            try
+            {
+                var audioPath = Path.Combine(tempDir, "audio.mp3");
+                var stillPath = Path.Combine(tempDir, "poster.png");
+                File.WriteAllBytes(audioPath, new byte[] { 1, 2, 3 });
+                File.WriteAllBytes(stillPath, new byte[] { 1, 2, 3 });
+
+                var inputs = new[]
+                {
+                    new SmartAnalysisInput { ItemId = 0, InputPath = Path.Combine(tempDir, "missing.mp4") },
+                    new SmartAnalysisInput { ItemId = 1, InputPath = audioPath, SourceInfo = new MediaInfo { HasVideoStream = false, DurationSeconds = 10 } },
+                    new SmartAnalysisInput { ItemId = 2, InputPath = stillPath, SourceInfo = new MediaInfo { HasVideoStream = true, IsStillImage = true } }
+                };
+
+                var res = await QualityOptimizer.AnalyzeBatchOptionsAsync(
+                    "ffmpeg.exe",
+                    null,
+                    inputs,
+                    new ConversionSettings { Format = "mp4" },
+                    AnalysisDepth.Quick,
+                    SmartBatchMode.AnalyzeAll,
+                    new[] { "libx264", "aac" },
+                    Array.Empty<string>(),
+                    useVmaf: false);
+
+                Assert.Equal(3, res.FileResults.Count);
+                Assert.All(res.FileResults, r => Assert.True(r.Skipped));
+                Assert.Contains("not found", res.FileResults[0].SkipReason, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("Audio-only", res.FileResults[1].SkipReason, StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("Still image", res.FileResults[2].SkipReason, StringComparison.OrdinalIgnoreCase);
+
+                using var cts = new CancellationTokenSource();
+                cts.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    QualityOptimizer.AnalyzeBatchOptionsAsync(
+                        "ffmpeg.exe",
+                        null,
+                        inputs,
+                        new ConversionSettings { Format = "mp4" },
+                        AnalysisDepth.Quick,
+                        SmartBatchMode.AnalyzeAll,
+                        new[] { "libx264", "aac" },
+                        Array.Empty<string>(),
+                        useVmaf: false,
+                        ct: cts.Token));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
+        }
+
+        [Fact]
+        public async Task AnalyzeBatchOptionsAsync_RealFfmpeg_QuickProducesParetoOptionsAndCleansTemp()
+        {
+            var ffmpeg = FfmpegLocator.FindTool("ffmpeg.exe");
+            var ffprobe = FfmpegLocator.FindTool("ffprobe.exe");
+            if (string.IsNullOrEmpty(ffmpeg) || string.IsNullOrEmpty(ffprobe))
+            {
+                return;
+            }
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "aliha_qopt_live_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            var beforeSmartDirs = Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length;
+            try
+            {
+                var clipPath = Path.Combine(tempDir, "sample.mp4");
+                var genArgs = new[]
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=1.2",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16",
+                    "-c:a", "aac", "-b:a", "192k",
+                    clipPath
+                };
+                var gen = await ProcessRunner.CaptureAsync(ffmpeg, genArgs, 30000);
+                Assert.True(gen.ExitCode == 0 && File.Exists(clipPath));
+
+                var prev = Thread.CurrentThread.CurrentCulture;
+                try
+                {
+                    Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+                    var result = await QualityOptimizer.AnalyzeBatchOptionsAsync(
+                        ffmpeg,
+                        ffprobe,
+                        new[] { new SmartAnalysisInput { ItemId = 0, InputPath = clipPath } },
+                        new ConversionSettings { Format = "mp4", Subtitles = "drop" },
+                        AnalysisDepth.Quick,
+                        SmartBatchMode.AnalyzeAll,
+                        null,
+                        Array.Empty<string>(),
+                        useVmaf: false);
+
+                    Assert.Single(result.FileResults);
+                    var fileRes = result.FileResults[0];
+                    Assert.False(fileRes.Skipped, fileRes.SkipReason ?? "");
+                    Assert.Equal("SSIM", fileRes.MetricName);
+                    Assert.NotEmpty(fileRes.Options);
+                    Assert.Equal(CandidateOptionRole.BalancedRecommendation, fileRes.Options[0].Role);
+                    Assert.All(fileRes.Options, opt =>
+                    {
+                        Assert.True(opt.EstimatedOutputBytes > 0);
+                        Assert.True(opt.QualityScore > 0.7 && opt.QualityScore <= 1.0);
+                        Assert.True(opt.EstimatedEncodeSeconds.HasValue && opt.EstimatedEncodeSeconds.Value > 0);
+                    });
+                    Assert.NotEmpty(result.SharedOptions);
+                }
+                finally
+                {
+                    Thread.CurrentThread.CurrentCulture = prev;
+                }
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
         }
     }
 }

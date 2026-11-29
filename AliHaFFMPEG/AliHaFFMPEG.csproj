@@ -5,7 +5,7 @@
         <TargetFramework>net10.0-windows</TargetFramework>
         <UseWindowsForms>true</UseWindowsForms>
         <ApplicationIcon>app.ico</ApplicationIcon>
-        <Version>3.0.0</Version>
+        <Version>3.1.0</Version>
         <AssemblyTitle>AliHa FFMPEG</AssemblyTitle>
         <Product>AliHa FFMPEG</Product>
         <Company>Ali Hamidi</Company>

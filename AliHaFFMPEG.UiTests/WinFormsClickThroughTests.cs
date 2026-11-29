@@ -339,8 +339,8 @@ namespace AliHaFFMPEG.UiTests
             }
             Assert.StartsWith("Releases on GitHub", WaitById(about, "lnkReleases").Name, StringComparison.Ordinal);
             Assert.StartsWith("Source code on GitHub", WaitById(about, "lnkGithub").Name, StringComparison.Ordinal);
-            Assert.Contains("3.0.0", ReadText(WaitById(about, "lblVersion")), StringComparison.Ordinal);
-            _output.WriteLine("PASS: AboutForm -> all links, labels, version 3.0.0, and action buttons present with UIA names");
+            Assert.Contains("3.1.0", ReadText(WaitById(about, "lblVersion")), StringComparison.Ordinal);
+            _output.WriteLine("PASS: AboutForm -> all links, labels, version 3.1.0, and action buttons present with UIA names");
 
             // Escape closes AboutForm via CancelButton
             SendEscapeToDialog(about);
@@ -1042,6 +1042,142 @@ namespace AliHaFFMPEG.UiTests
             }
         }
 
+        [Fact]
+        public void ClickThrough_SmartAnalysis_PerFileOverrides_SharedApply_AndLargeQueueMode()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Smart Analysis UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_smart_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+
+            var clips = new List<string>();
+            for (var i = 0; i < 6; i++)
+            {
+                var p = Path.Combine(tempRoot, $"clip_{i + 1}.mp4");
+                CreateSampleClip(ffmpeg, p, durationSeconds: 0.6 + (i * 0.1), size: "320x240");
+                clips.Add(p);
+            }
+
+            try
+            {
+                using var session = AppSession.Launch(
+                    _output,
+                    Path.GetDirectoryName(ffmpeg),
+                    customDataDir: dataDir,
+                    args: new[] { clips[0], clips[1] });
+
+                var win = session.MainWindow;
+                WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+
+                var btnSmartAnalyze = WaitById(win, "btnSmartAnalyze");
+                var btnClearOverrides = WaitById(win, "btnClearOverrides");
+                WaitForCondition(() => btnSmartAnalyze.IsEnabled, TimeSpan.FromSeconds(5), "btnSmartAnalyze should be enabled.");
+                Assert.False(btnClearOverrides.IsEnabled);
+
+                var initialFormat = ReadText(WaitById(win, "cmbOutputFormat"));
+
+                // Open Smart Analyze on the 2 queued files (<= 5 -> cmbBatchStrategy hidden)
+                InvokeButtonAsync(btnSmartAnalyze);
+                var smartDialog = WaitForDialog(session, "Smart Analyze");
+                AssertInteractiveControlsNamed(smartDialog, "SmartAnalyze");
+                var batchStrategy = smartDialog.FindFirstDescendant(cf => cf.ByAutomationId("cmbBatchStrategy"));
+                Assert.True(batchStrategy == null || batchStrategy.IsOffscreen,
+                    "cmbBatchStrategy should be hidden when targeting 5 or fewer files.");
+
+                var cmbDepth = WaitById(smartDialog, "cmbDepth").AsComboBox();
+                SelectComboItemContaining(session, cmbDepth, "Quick");
+                var btnStart = WaitById(smartDialog, "btnStartAnalyze");
+                var btnApplyPerFile = WaitById(smartDialog, "btnApplyPerFile");
+                var btnApplyShared = WaitById(smartDialog, "btnApplyShared");
+                Assert.False(btnApplyPerFile.IsEnabled);
+                Assert.False(btnApplyShared.IsEnabled);
+
+                InvokeButtonAsync(btnStart);
+                WaitForCondition(() => btnApplyPerFile.IsEnabled && btnApplyShared.IsEnabled,
+                    TimeSpan.FromSeconds(45),
+                    () => "Smart Analyze did not complete in time: " + ReadText(WaitById(smartDialog, "lblAnalysisStatus")));
+
+                var lvOptions = WaitById(smartDialog, "lvOptions");
+                var optionRows = lvOptions.FindAllDescendants(cf =>
+                    cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+                Assert.NotEmpty(optionRows);
+
+                // Apply Per-File overrides and confirm main inspector format remains untouched
+                InvokeButtonAsync(btnApplyPerFile);
+                WaitUntilNoDialogs(session);
+                WaitForCondition(() => btnClearOverrides.IsEnabled, TimeSpan.FromSeconds(3),
+                    "btnClearOverrides should enable after Apply Per-File.");
+                Assert.Equal(initialFormat, ReadText(WaitById(win, "cmbOutputFormat")));
+
+                var lstQueue = WaitById(win, "lstQueue");
+                var queueRows = lstQueue.FindAllDescendants(cf =>
+                    cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+                Assert.Equal(2, queueRows.Length);
+                foreach (var row in queueRows)
+                {
+                    var rowCells = row.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        .Select(ReadText)
+                        .ToList();
+                    Assert.Contains(rowCells, txt => txt.Contains("[", StringComparison.Ordinal));
+                }
+
+                // Set destination folder and convert using per-file overrides
+                WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                Wait.UntilInputIsProcessed();
+                InvokeButtonAsync(WaitById(win, "btnConvert"));
+                WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("2/2 converted", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(45),
+                    () => "Per-file override conversion did not finish: " + ReadText(WaitById(win, "lblProgress")));
+                Assert.Equal(2, Directory.GetFiles(outDir).Length);
+                _output.WriteLine("PASS: Smart Analyze Quick -> Apply Per-File -> converted 2 files using per-file overrides");
+
+                // Test Clear Custom clears override tags cleanly
+                InvokeButtonAsync(btnClearOverrides);
+                WaitForCondition(() => !btnClearOverrides.IsEnabled, TimeSpan.FromSeconds(3),
+                    "btnClearOverrides did not disable after clearing.");
+
+                // Add remaining 4 clips to test > 5 hybrid representative mode + Apply One Setting to All
+                foreach (var extraClip in clips.Skip(2))
+                {
+                    WaitById(win, "txtFilePath").AsTextBox().Text = extraClip;
+                    Wait.UntilInputIsProcessed();
+                    InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+                    Wait.UntilInputIsProcessed();
+                }
+                WaitForCondition(() => ReadText(WaitById(win, "lblQueueCount")) == "6 items",
+                    TimeSpan.FromSeconds(5), "Queue did not reach 6 items.");
+
+                InvokeButtonAsync(btnSmartAnalyze);
+                smartDialog = WaitForDialog(session, "Smart Analyze");
+                var cmbBatch = WaitById(smartDialog, "cmbBatchStrategy").AsComboBox();
+                Assert.False(cmbBatch.IsOffscreen);
+                Assert.Contains("Sample 3", ReadText(cmbBatch), StringComparison.OrdinalIgnoreCase);
+
+                SelectComboItemContaining(session, WaitById(smartDialog, "cmbDepth").AsComboBox(), "Quick");
+                InvokeButtonAsync(WaitById(smartDialog, "btnStartAnalyze"));
+                WaitForCondition(() => WaitById(smartDialog, "btnApplyShared").IsEnabled,
+                    TimeSpan.FromSeconds(45),
+                    () => "Representative 3-file analysis did not finish: " + ReadText(WaitById(smartDialog, "lblAnalysisStatus")));
+                Assert.False(WaitById(smartDialog, "btnApplyPerFile").IsEnabled);
+
+                InvokeButtonAsync(WaitById(smartDialog, "btnApplyShared"));
+                WaitUntilNoDialogs(session);
+                WaitForCondition(() => ReadText(WaitById(win, "lblPresetInfo")).Contains("Smart Analysis (shared)", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(3), "Apply One Setting to All did not update lblPresetInfo.");
+                Assert.False(btnClearOverrides.IsEnabled);
+                _output.WriteLine("PASS: Smart Analyze >5 representative 3-file mode + Apply One Setting to All verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
         private static System.Windows.Forms.Control FindControlByName(System.Windows.Forms.Control root, string name)
         {
             if (string.Equals(root.Name, name, StringComparison.Ordinal))
@@ -1385,9 +1521,9 @@ namespace AliHaFFMPEG.UiTests
                 "label12", "txtDestFolder", "btnSelectDestFolder", "btnOpenOutput");
 
             AssertControlsContained(win, $"{sizeLabel} QueueCard",
-                "labelQueue", "lblQueueCount", "lstQueue", "lblMediaInfo");
+                "labelQueue", "lblQueueCount", "btnSmartAnalyze", "btnClearOverrides", "lstQueue", "lblMediaInfo");
             AssertQueueHasNoHorizontalScrollBar(win, sizeLabel);
-            AssertRowOrder(win, $"{sizeLabel} Queue header", "labelQueue", "lblQueueCount");
+            AssertRowOrder(win, $"{sizeLabel} Queue header", "labelQueue", "lblQueueCount", "btnSmartAnalyze", "btnClearOverrides");
             AssertVerticalOrder(win, $"{sizeLabel} Queue vertical", "labelQueue", "lstQueue", "lblMediaInfo");
 
             AssertControlsContained(win, $"{sizeLabel} InspectorHeaderAndFooter",

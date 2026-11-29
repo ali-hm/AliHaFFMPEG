@@ -17,10 +17,12 @@ All notable user- and operator-facing changes to `AliHaFFMPEG` are recorded in t
   - Automatic perceptual quality mode (`Auto Optimal (VMAF/SSIM)`) with `High (~95 VMAF)`, `Balanced (~93 VMAF)`, and `Compact (~90 VMAF)` targets that probes representative source slices via bounded CRF binary search (`libvmaf` with automatic `ssim` fallback) before encoding.
   - Extended `ffprobe` telemetry (`FileSizeBytes`, `VideoBitrateKbps`, `Fps`, `PixelFormat`, HDR flag, `AudioChannels`), pre-encode optimization tips (target >= source bloat, audio-starved bitrate budget, 10-bit HDR to 8-bit warning), three `Advanced` preprocessing chips (`Light Denoise`, `AV1 Film Grain`, `Stereo (2ch)`), and post-conversion file-size savings reporting.
 - Live per-file `Est. / Output` column in the conversion queue (`CommandBuilder.EstimateOutputSize`, `MediaInfoReader.FormatCompactSavings`, serialized background `ffprobe` inspection) displaying pre-encode size projections, savings percentages, and compression ratios (`~4.8 MB (-52%, 2.1x)`) that update live on settings changes and switch to exact measured output sizes and compression ratios upon completion.
+- **Pre-convert Smart Batch Analysis (`SmartAnalysisForm`, `QualityOptimizer`, `MainForm`, `ConversionItem`):** Added **Smart Analyze** and **Clear Custom** actions in the queue header that probe short lossless sample slices (`ffv1`) across candidate codecs (H.265, AV1, H.264, VP9, and working hardware encoders), safe containers (`mp4` / `mkv` / `webm`), audio, and optional `Thorough` optimizations (`1080p` downscale, `10-bit`, light denoise), rank Pareto-optimal choices (`Balanced Recommendation`, `Smallest Good Size`, `Best Quality`, `Fastest GPU`) by VMAF/SSIM, projected output size, compression ratio, and estimated encode time, flag already-compact inputs (`< 10%` savings), offer 3-file representative sampling for batches over 5 files, and support applying per-file queue overrides (`[Tag]`) or one shared setting across all main tabs.
 
 ### Changed
 
 - Bumped application version to `3.0.0` (`AliHaFFMPEG.csproj`) with compacted `Video` tab rows (`MinimumSize 1040x680`) and refreshed Release screenshots.
+- Bumped application version to `3.1.0` (`AliHaFFMPEG.csproj`) with refreshed `v3.1.0` Release screenshots reflecting Smart Analyze controls.
 
 ### Fixed
 

@@ -24,5 +24,8 @@ namespace AliHaFFMPEG
         public bool ProbeAttempted { get; set; }
         public string ResultSummary { get; set; }
         public string Error { get; set; }
+        public Core.ConversionSettings OverrideSettings { get; set; }
+        public string OverrideLabel { get; set; }
+        public string OverrideSummaryTooltip { get; set; }
     }
 }

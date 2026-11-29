@@ -280,7 +280,7 @@ namespace AliHaFFMPEG
             UpdateQueueEmptyState();
             lstQueue.AutoFitColumnIndex = 0;
             colEstimatedSize.Width = ScalePx(170);
-            colStatus.Width = ScalePx(130);
+            colStatus.Width = ScalePx(174);
             lstQueue_SizeChanged(lstQueue, EventArgs.Empty);
             ApplyThemeColors();
             UpdateWrappedLabelWidths();
@@ -389,14 +389,17 @@ namespace AliHaFFMPEG
                 if (converting)
                 {
                     _pendingEncoderRefresh = true;
+                    UpdateSmartActionStates();
                     return;
                 }
                 ApplyCodecAndContainerLists(_availableEncoders, _workingHardwareEncoders, detecting: false);
                 BuildParams();
+                UpdateSmartActionStates();
             }
             catch (OperationCanceledException)
             {
                 _encoderDetecting = false;
+                UpdateSmartActionStates();
             }
             catch
             {
@@ -405,6 +408,7 @@ namespace AliHaFFMPEG
                 {
                     ApplyCodecAndContainerLists(_availableEncoders, _workingHardwareEncoders, detecting: false);
                 }
+                UpdateSmartActionStates();
             }
         }
 
@@ -756,6 +760,94 @@ namespace AliHaFFMPEG
                 _applyingPreset = false;
             }
 
+            BuildParams();
+        }
+
+        private void ApplyConversionSettingsToControls(ConversionSettings cs, string summaryLabel)
+        {
+            if (cs == null)
+            {
+                return;
+            }
+
+            ClearBuiltInPresetSelection();
+            if (cmbSavedPresets.SelectedIndex >= 0)
+            {
+                _rebindingPresets = true;
+                try { cmbSavedPresets.SelectedIndex = -1; }
+                finally { _rebindingPresets = false; }
+            }
+
+            _applyingPreset = true;
+            try
+            {
+                if (cs.Crf.HasValue)
+                {
+                    cmbCrf.SelectedIndex = _crfItems.FindIndex(x => x.Number == cs.Crf.Value);
+                }
+                else
+                {
+                    cmbCrf.SelectedIndex = -1;
+                }
+
+                SelectCombo(cmbVideoCodec, cs.VideoCodec);
+                _pendingVideoCodec = !string.IsNullOrEmpty(cs.VideoCodec) && cmbVideoCodec.SelectedIndex < 0
+                    ? cs.VideoCodec
+                    : null;
+                var normalizedAudio = CommandBuilder.NormalizeAudioCodec(cs.AudioCodec);
+                SelectCombo(cmbAudioCodec, normalizedAudio);
+                _pendingAudioCodec = !string.IsNullOrEmpty(normalizedAudio) && cmbAudioCodec.SelectedIndex < 0
+                    ? normalizedAudio
+                    : null;
+                SelectCombo(cmbProfile, cs.Profile);
+                SelectCombo(cmbLevel, cs.Level);
+                SelectCombo(cmbPreset, cs.EncoderPreset);
+                SelectCombo(cmbTune, cs.Tune);
+                SelectCombo(cmbPixFormat, cs.PixFormat);
+                SelectCombo(cmbOutputFormat, cs.Format);
+                SelectCombo(cmbScale, cs.ScaleHeight);
+                SelectCombo(cmbFps, cs.Fps);
+                SelectCombo(cmbAudioBitrate, cs.AudioBitrate);
+                SelectCombo(cmbSubs, cs.Subtitles);
+                cmbQualityMode.SelectedIndex = cs.QualityMode switch
+                {
+                    QualityMode.Bitrate => 1,
+                    QualityMode.TargetSizeMb => 2,
+                    QualityMode.AutoOptimal => 3,
+                    _ => 0
+                };
+                cmbTargetQuality.SelectedIndex = cs.TargetQuality switch
+                {
+                    QualityTargetLevel.High => 1,
+                    QualityTargetLevel.Compact => 2,
+                    _ => 0
+                };
+                chkPreventUpscale.Checked = cs.PreventUpscale;
+                chkTwoPass.Checked = cs.TwoPass;
+                txtVideoBitrate.Text = cs.VideoBitrate ?? string.Empty;
+                txtTargetSizeMB.Text = cs.TargetSizeMb.HasValue
+                    ? cs.TargetSizeMb.Value.ToString("0.####", CultureInfo.InvariantCulture)
+                    : string.Empty;
+                txtTrimStart.Text = cs.TrimStartSeconds.HasValue
+                    ? TimeParser.FormatSeconds(cs.TrimStartSeconds.Value)
+                    : string.Empty;
+                txtTrimEnd.Text = cs.TrimEndSeconds.HasValue
+                    ? TimeParser.FormatSeconds(cs.TrimEndSeconds.Value)
+                    : string.Empty;
+                txtExtraArgs.Text = cs.ExtraArgs ?? string.Empty;
+            }
+            finally
+            {
+                _applyingPreset = false;
+            }
+
+            SetPresetModified(false);
+            if (lblPresetInfo != null)
+            {
+                lblPresetInfo.Text = string.IsNullOrEmpty(summaryLabel)
+                    ? "Active preset: Smart Analysis (shared)."
+                    : "Active preset: Smart Analysis (shared) - " + summaryLabel;
+            }
             BuildParams();
         }
 
@@ -1438,7 +1530,7 @@ namespace AliHaFFMPEG
                 : (double?)null;
         }
 
-        private string ComputeOutputPath(string inputPath, HashSet<string> reservedPaths = null)
+        private string ComputeOutputPath(string inputPath, HashSet<string> reservedPaths = null, string formatOverride = null)
         {
             var directory = Path.GetDirectoryName(inputPath) ?? string.Empty;
             var dir = string.IsNullOrWhiteSpace(txtDestFolder.Text)
@@ -1450,7 +1542,9 @@ namespace AliHaFFMPEG
             }
 
             var fileName = Path.GetFileNameWithoutExtension(inputPath);
-            var format = cmbOutputFormat.SelectedItem as string ?? "mkv";
+            var format = !string.IsNullOrWhiteSpace(formatOverride)
+                ? formatOverride.Trim()
+                : (cmbOutputFormat.SelectedItem as string ?? "mkv");
 
             string outputPath;
             if (cmbOutputName.SelectedIndex == 1)
@@ -1529,6 +1623,19 @@ namespace AliHaFFMPEG
             btnRetryFailed.Enabled = !isConverting;
             chkShutdown.Enabled = !isConverting;
             chkNotify.Enabled = !isConverting;
+            UpdateSmartActionStates();
+        }
+
+        private void UpdateSmartActionStates()
+        {
+            if (btnSmartAnalyze != null && !btnSmartAnalyze.IsDisposed)
+            {
+                btnSmartAnalyze.Enabled = !converting && !_encoderDetecting && _queue.Count > 0;
+            }
+            if (btnClearOverrides != null && !btnClearOverrides.IsDisposed)
+            {
+                btnClearOverrides.Enabled = !converting && _queue.Any(x => x.OverrideSettings != null);
+            }
         }
 
         #endregion
@@ -1848,11 +1955,12 @@ namespace AliHaFFMPEG
                     if (lvi.Tag is QueueItem item &&
                         (item.Status == QueueStatus.Pending || item.Status == QueueStatus.Converting))
                     {
+                        var effective = item.OverrideSettings ?? activeSettings;
                         if (lvi.SubItems.Count > 1)
                         {
-                            lvi.SubItems[1].Text = FormatQueueSizeCell(item, activeSettings);
+                            lvi.SubItems[1].Text = FormatQueueSizeCell(item, effective);
                         }
-                        lvi.ToolTipText = BuildQueueRowToolTip(item, activeSettings);
+                        lvi.ToolTipText = BuildQueueRowToolTip(item, effective);
                     }
                 }
             }
@@ -1950,14 +2058,15 @@ namespace AliHaFFMPEG
                 return "-";
             }
 
+            var effective = item.OverrideSettings ?? activeSettings;
             if (item.SourceInfo != null)
             {
-                if (activeSettings == null)
+                if (effective == null)
                 {
                     return "-";
                 }
 
-                var est = CommandBuilder.EstimateOutputSize(activeSettings, item.SourceInfo);
+                var est = CommandBuilder.EstimateOutputSize(effective, item.SourceInfo);
                 if (est == null)
                 {
                     return "-";
@@ -1977,11 +2086,20 @@ namespace AliHaFFMPEG
             }
 
             var tip = item.InputPath ?? string.Empty;
+            var effective = item.OverrideSettings ?? activeSettings;
+            if (!string.IsNullOrEmpty(item.OverrideLabel))
+            {
+                tip += Environment.NewLine + "Custom setting: " + item.OverrideLabel;
+                if (!string.IsNullOrEmpty(item.OverrideSummaryTooltip))
+                {
+                    tip += " (" + item.OverrideSummaryTooltip + ")";
+                }
+            }
             if (item.Status == QueueStatus.Pending || item.Status == QueueStatus.Converting)
             {
-                if (item.SourceInfo != null && activeSettings != null)
+                if (item.SourceInfo != null && effective != null)
                 {
-                    var est = CommandBuilder.EstimateOutputSize(activeSettings, item.SourceInfo);
+                    var est = CommandBuilder.EstimateOutputSize(effective, item.SourceInfo);
                     if (est != null)
                     {
                         var estText = !string.IsNullOrEmpty(est.FormattedWithRatio) ? est.FormattedWithRatio : est.FormattedSize;
@@ -2017,6 +2135,7 @@ namespace AliHaFFMPEG
                 lblQueueEmpty.Visible = count == 0;
                 CenterQueueEmptyLabel();
             }
+            UpdateSmartActionStates();
             AdjustQueueColumnWidths();
         }
 
@@ -2098,7 +2217,7 @@ namespace AliHaFFMPEG
 
         private void RefreshQueueRow(QueueItem item, ConversionSettings activeSettings = null)
         {
-            var settings = activeSettings ?? GetEstimateSettings();
+            var settings = item.OverrideSettings ?? activeSettings ?? GetEstimateSettings();
             var highContrast = SystemInformation.HighContrast;
             foreach (ListViewItem lvi in lstQueue.Items)
             {
@@ -2107,7 +2226,7 @@ namespace AliHaFFMPEG
                     continue;
                 }
 
-                var status = item.Status switch
+                var baseStatus = item.Status switch
                 {
                     QueueStatus.Converting => "Converting...",
                     QueueStatus.Done => "Done",
@@ -2115,6 +2234,9 @@ namespace AliHaFFMPEG
                     QueueStatus.Canceled => "Canceled",
                     _ => "Pending"
                 };
+                var status = !string.IsNullOrEmpty(item.OverrideLabel)
+                    ? $"{baseStatus} [{item.OverrideLabel}]"
+                    : baseStatus;
 
                 if (lvi.SubItems.Count > 1)
                 {
@@ -2127,6 +2249,163 @@ namespace AliHaFFMPEG
                 lvi.ForeColor = GetQueueStatusColor(item.Status, highContrast);
                 lvi.ToolTipText = BuildQueueRowToolTip(item, settings);
             }
+        }
+
+        private async void btnSmartAnalyze_Click(object sender, EventArgs e)
+        {
+            if (converting || _encoderDetecting || _queue.Count == 0)
+            {
+                return;
+            }
+
+            if (string.IsNullOrEmpty(_ffmpegPath))
+            {
+                MessageBox.Show(this,
+                    "ffmpeg.exe was not found.\n\nPut ffmpeg.exe (and ffprobe.exe) next to AliHaFFMPEG.exe, or add them to your PATH.",
+                    "ffmpeg not found", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            List<QueueItem> targets;
+            if (lstQueue.SelectedItems.Count > 0)
+            {
+                var selectedSet = new HashSet<QueueItem>();
+                foreach (ListViewItem lvi in lstQueue.SelectedItems)
+                {
+                    if (lvi.Tag is QueueItem qi)
+                    {
+                        selectedSet.Add(qi);
+                    }
+                }
+                targets = _queue.Where(selectedSet.Contains).ToList();
+            }
+            else
+            {
+                targets = _queue.ToList();
+            }
+
+            if (targets.Count == 0)
+            {
+                return;
+            }
+
+            var useVmaf = _filtersDetected
+                ? _supportsLibVmaf
+                : (await EncoderCatalog.DetectFiltersAsync(_ffmpegPath, _formCts.Token).ConfigureAwait(true)).Contains("libvmaf");
+
+            if (IsDisposed || Disposing || converting)
+            {
+                return;
+            }
+
+            ConversionSettings baseSettings;
+            try
+            {
+                baseSettings = BuildSettings();
+            }
+            catch
+            {
+                baseSettings = BuildSettings(strict: false);
+            }
+
+            using var frm = new SmartAnalysisForm(
+                _ffmpegPath,
+                _ffprobePath,
+                targets,
+                baseSettings,
+                _availableEncoders,
+                _workingHardwareEncoders,
+                useVmaf);
+
+            if (frm.ShowDialog(this) != DialogResult.OK)
+            {
+                return;
+            }
+
+            if (frm.AppliedAction == SmartApplyAction.ApplyPerFile && frm.PerFileSelections.Count > 0)
+            {
+                var estimateSettings = GetEstimateSettings();
+                foreach (var pair in frm.PerFileSelections)
+                {
+                    var qItem = pair.Key;
+                    var cand = pair.Value;
+                    qItem.OverrideSettings = cand.Settings?.Clone();
+                    qItem.OverrideLabel = cand.ShortTag;
+                    qItem.OverrideSummaryTooltip = BuildOverrideSummaryTooltip(cand);
+                    RefreshQueueRow(qItem, estimateSettings);
+                }
+                UpdateSmartActionStates();
+                lblProgress.Text = $"Applied custom settings to {frm.PerFileSelections.Count} queued file(s).";
+            }
+            else if (frm.AppliedAction == SmartApplyAction.ApplySharedToAll && frm.SharedSelection != null)
+            {
+                foreach (var qItem in _queue)
+                {
+                    qItem.OverrideSettings = null;
+                    qItem.OverrideLabel = null;
+                    qItem.OverrideSummaryTooltip = null;
+                }
+                ApplyConversionSettingsToControls(frm.SharedSelection.Settings, frm.SharedSelection.Summary);
+                var estimateSettings = GetEstimateSettings();
+                foreach (var qItem in _queue)
+                {
+                    RefreshQueueRow(qItem, estimateSettings);
+                }
+                UpdateSmartActionStates();
+                lblProgress.Text = "Applied shared Smart Analysis setting to all queued files.";
+            }
+        }
+
+        private void btnClearOverrides_Click(object sender, EventArgs e)
+        {
+            if (converting)
+            {
+                return;
+            }
+
+            var selectedOverridden = new List<QueueItem>();
+            foreach (ListViewItem lvi in lstQueue.SelectedItems)
+            {
+                if (lvi.Tag is QueueItem qi && qi.OverrideSettings != null)
+                {
+                    selectedOverridden.Add(qi);
+                }
+            }
+
+            var toClear = selectedOverridden.Count > 0
+                ? selectedOverridden
+                : _queue.Where(x => x.OverrideSettings != null).ToList();
+            if (toClear.Count == 0)
+            {
+                return;
+            }
+
+            var estimateSettings = GetEstimateSettings();
+            foreach (var qItem in toClear)
+            {
+                qItem.OverrideSettings = null;
+                qItem.OverrideLabel = null;
+                qItem.OverrideSummaryTooltip = null;
+                RefreshQueueRow(qItem, estimateSettings);
+            }
+            UpdateSmartActionStates();
+            lblProgress.Text = $"Cleared custom settings on {toClear.Count} file(s).";
+        }
+
+        private static string BuildOverrideSummaryTooltip(SmartAnalysisCandidate cand)
+        {
+            if (cand == null)
+            {
+                return null;
+            }
+
+            var metric = string.Equals(cand.MetricName, "VMAF", StringComparison.OrdinalIgnoreCase)
+                ? string.Create(CultureInfo.InvariantCulture, $"VMAF {cand.QualityScore:0.0}")
+                : string.Create(CultureInfo.InvariantCulture, $"SSIM {cand.QualityScore:0.000}");
+            var time = cand.EstimatedEncodeSeconds.HasValue
+                ? ", ~" + TimeParser.FormatDuration(cand.EstimatedEncodeSeconds.Value)
+                : string.Empty;
+            return $"{cand.Summary}, {metric}{time}";
         }
 
         private void lstQueue_KeyDown(object sender, KeyEventArgs e)
@@ -2378,6 +2657,37 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            var seenOverrides = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var checkItem in items)
+            {
+                if (checkItem.OverrideSettings == null)
+                {
+                    continue;
+                }
+                try
+                {
+                    CommandBuilder.Validate(checkItem.OverrideSettings, checkItem.TotalSeconds);
+                }
+                catch (ArgumentException ex)
+                {
+                    MessageBox.Show($"Invalid custom setting for {Path.GetFileName(checkItem.InputPath)}:\n\n{ex.Message}",
+                        "Invalid setting", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                foreach (var w in CompatibilityChecker.Validate(checkItem.OverrideSettings, checkItem.OverrideSettings.Format))
+                {
+                    seenOverrides.Add($"{Path.GetFileName(checkItem.InputPath)}: {w}");
+                }
+            }
+
+            if (seenOverrides.Count > 0 &&
+                MessageBox.Show("Custom per-file compatibility warnings:\n\n- " + string.Join("\n- ", seenOverrides) +
+                                "\n\nContinue anyway?", "Check custom settings",
+                                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            {
+                return;
+            }
+
             // Pre-pass: every output is planned before the first ffmpeg starts so
             // duplicate basenames auto-uniquify in _conv mode and overwrites are confirmed once.
             var plannedOutputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2388,7 +2698,7 @@ namespace AliHaFFMPEG
                 string inputFull;
                 try
                 {
-                    planned = ComputeOutputPath(planItem.InputPath, plannedOutputs);
+                    planned = ComputeOutputPath(planItem.InputPath, plannedOutputs, planItem.OverrideSettings?.Format);
                     plannedFull = Path.GetFullPath(planned);
                     inputFull = Path.GetFullPath(planItem.InputPath);
                 }
@@ -2508,19 +2818,22 @@ namespace AliHaFFMPEG
                     }
                     lock (_progressLock) { _totalDurationSeconds = item.TotalSeconds; }
 
+                    var itemSettings = item.OverrideSettings?.Clone() ?? settings;
+                    _activeConversionSettings = itemSettings;
+
                     int exitCode;
                     string probeLogHeader = null;
                     if (canceled)
                     {
                         exitCode = -1;
                     }
-                    else if (string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                    else if (string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
                              item.HasVideoStream == false)
                     {
                         item.Status = QueueStatus.Failed;
                         item.Error = "Input has no video stream for GIF output.";
                         failed++;
-                        RefreshQueueRow(item);
+                        RefreshQueueRow(item, itemSettings);
                         WriteLogFile(item, -1);
                         if (items.Count == 1)
                         {
@@ -2530,30 +2843,30 @@ namespace AliHaFFMPEG
                     }
                     else
                     {
-                        var isVideoEncode = !CommandBuilder.IsAudioOnlyFormat(settings.Format) &&
-                                            !string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
-                                            !string.IsNullOrEmpty(settings.VideoCodec) &&
-                                            !string.Equals(settings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
-                                            !CommandBuilder.IgnoresQualitySettings(settings.VideoCodec) &&
+                        var isVideoEncode = !CommandBuilder.IsAudioOnlyFormat(itemSettings.Format) &&
+                                            !string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                                            !string.IsNullOrEmpty(itemSettings.VideoCodec) &&
+                                            !string.Equals(itemSettings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
+                                            !CommandBuilder.IgnoresQualitySettings(itemSettings.VideoCodec) &&
                                             item.HasVideoStream != false &&
                                             !item.IsStillImage;
 
-                        var useAutoOptimal = isVideoEncode && settings.QualityMode == QualityMode.AutoOptimal;
+                        var useAutoOptimal = isVideoEncode && itemSettings.QualityMode == QualityMode.AutoOptimal;
                         var useTwoPass = isVideoEncode &&
-                                         CommandBuilder.SupportsTwoPass(settings.VideoCodec) &&
-                                         ((settings.QualityMode == QualityMode.TargetSizeMb &&
-                                           CommandBuilder.ComputeTargetBitrate(settings, item.TotalSeconds, item.AudioBitrateKbps).HasValue) ||
-                                          (settings.QualityMode == QualityMode.Bitrate &&
-                                           settings.TwoPass &&
-                                           !string.IsNullOrWhiteSpace(settings.VideoBitrate)));
+                                         CommandBuilder.SupportsTwoPass(itemSettings.VideoCodec) &&
+                                         ((itemSettings.QualityMode == QualityMode.TargetSizeMb &&
+                                           CommandBuilder.ComputeTargetBitrate(itemSettings, item.TotalSeconds, item.AudioBitrateKbps).HasValue) ||
+                                          (itemSettings.QualityMode == QualityMode.Bitrate &&
+                                           itemSettings.TwoPass &&
+                                           !string.IsNullOrWhiteSpace(itemSettings.VideoBitrate)));
 
                         if (useAutoOptimal)
                         {
-                            (exitCode, probeLogHeader) = await RunAutoOptimalAsync(settings, item).ConfigureAwait(true);
+                            (exitCode, probeLogHeader) = await RunAutoOptimalAsync(itemSettings, item).ConfigureAwait(true);
                         }
                         else if (useTwoPass)
                         {
-                            exitCode = await RunTwoPassAsync(settings, item).ConfigureAwait(true);
+                            exitCode = await RunTwoPassAsync(itemSettings, item).ConfigureAwait(true);
                         }
                         else
                         {
@@ -2561,7 +2874,7 @@ namespace AliHaFFMPEG
                             try
                             {
                                 args = CommandBuilder.BuildArguments(
-                                    settings, item.InputPath, item.OutputPath,
+                                    itemSettings, item.InputPath, item.OutputPath,
                                     item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage);
                             }
                             catch (ArgumentException ex)
@@ -2569,7 +2882,7 @@ namespace AliHaFFMPEG
                                 item.Status = QueueStatus.Failed;
                                 item.Error = ex.Message;
                                 failed++;
-                                RefreshQueueRow(item);
+                                RefreshQueueRow(item, itemSettings);
                                 if (items.Count == 1)
                                 {
                                     MessageBox.Show("Invalid setting for " + Path.GetFileName(item.InputPath) + ":\n\n" + ex.Message,
@@ -2642,7 +2955,7 @@ namespace AliHaFFMPEG
                         }
                     }
 
-                    RefreshQueueRow(item, settings);
+                    RefreshQueueRow(item, itemSettings);
                     WriteLogFile(item, exitCode, probeLogHeader);
 
                     if (canceled && i < items.Count - 1)
@@ -2965,40 +3278,58 @@ namespace AliHaFFMPEG
         /// </summary>
         private bool ConfirmOverwrites(List<QueueItem> items, ConversionSettings settings)
         {
+            var confirmItems = new List<QueueItem>();
             var extraExisting = new List<string>();
-            if (settings != null && !string.IsNullOrWhiteSpace(settings.ExtraArgs))
+            foreach (var item in items)
             {
-                try
+                var effectiveExtra = item.OverrideSettings?.ExtraArgs ?? settings?.ExtraArgs;
+                var skipByNoOverwrite = false;
+                if (!string.IsNullOrWhiteSpace(effectiveExtra))
                 {
-                    var tokens = FfmpegArgValidator.TokenizeExtraArgs(settings.ExtraArgs);
-                    var lastOverwriteFlag = tokens.LastOrDefault(t =>
-                        string.Equals(t, "-n", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(t, "-y", StringComparison.OrdinalIgnoreCase));
-                    if (string.Equals(lastOverwriteFlag, "-n", StringComparison.OrdinalIgnoreCase))
+                    try
                     {
-                        return true;
-                    }
-                    foreach (var pos in CompatibilityChecker.FindUnexpectedPositionalTokens(tokens))
-                    {
-                        try
+                        var tokens = FfmpegArgValidator.TokenizeExtraArgs(effectiveExtra);
+                        var lastOverwriteFlag = tokens.LastOrDefault(t =>
+                            string.Equals(t, "-n", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(t, "-y", StringComparison.OrdinalIgnoreCase));
+                        if (string.Equals(lastOverwriteFlag, "-n", StringComparison.OrdinalIgnoreCase))
                         {
-                            var full = Path.GetFullPath(pos);
-                            if (File.Exists(full))
+                            skipByNoOverwrite = true;
+                        }
+                        else
+                        {
+                            foreach (var pos in CompatibilityChecker.FindUnexpectedPositionalTokens(tokens))
                             {
-                                extraExisting.Add(full);
+                                try
+                                {
+                                    var full = Path.GetFullPath(pos);
+                                    if (File.Exists(full))
+                                    {
+                                        extraExisting.Add(full);
+                                    }
+                                }
+                                catch
+                                {
+                                }
                             }
                         }
-                        catch
-                        {
-                        }
+                    }
+                    catch
+                    {
                     }
                 }
-                catch
+                if (!skipByNoOverwrite)
                 {
+                    confirmItems.Add(item);
                 }
             }
 
-            var existing = items.Select(x => x.OutputPath)
+            if (confirmItems.Count == 0)
+            {
+                return true;
+            }
+
+            var existing = confirmItems.Select(x => x.OutputPath)
                 .Concat(extraExisting)
                 .Where(File.Exists)
                 .Distinct(StringComparer.OrdinalIgnoreCase)

@@ -42,5 +42,10 @@ namespace AliHaFFMPEG.Core
         public double? TrimStartSeconds { get; set; }
         public double? TrimEndSeconds { get; set; }
         public string ExtraArgs { get; set; }
+
+        public ConversionSettings Clone()
+        {
+            return (ConversionSettings)MemberwiseClone();
+        }
     }
 }
