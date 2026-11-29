@@ -1,5 +1,6 @@
-REM Build / publish (single-file, self-contained, no .NET install needed).
-REM publish\AliHaFFMPEG.exe is staged in .\release\ as AliHaFFMPEG-win-x64.zip (git-ignored).
+REM Build / publish (single-file exe + Windows 11 sparse-package sidecars, self-contained, no .NET install needed).
+REM publish\ contains AliHaFFMPEG.exe, AppxManifest.xml, AliHaFFMPEG.msix, and Assets\StoreLogo.png,
+REM packaged into .\release\AliHaFFMPEG-win-x64.zip (git-ignored).
 dotnet publish AliHaFFMPEG/AliHaFFMPEG.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true /p:PublishTrimmed=false /p:DebugType=none -o publish
 REM
 REM How to make a release:

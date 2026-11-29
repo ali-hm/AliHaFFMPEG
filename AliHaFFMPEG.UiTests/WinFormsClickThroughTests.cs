@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using AliHaFFMPEG.Core;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
@@ -12,6 +15,7 @@ using FlaUI.Core.Input;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 using FlaUI.UIA3;
+using Microsoft.Win32;
 using Xunit;
 using Xunit.Abstractions;
 using Application = FlaUI.Core.Application;
@@ -341,19 +345,19 @@ namespace AliHaFFMPEG.UiTests
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1040, 680, SwpNomove | SwpNozorder | SwpNoactivate);
             WaitForCondition(() => win.BoundingRectangle.Width >= 1020 && win.BoundingRectangle.Height >= 660,
                 TimeSpan.FromSeconds(3), "Main window did not resize to 1040x680.");
-            Wait.UntilInputIsProcessed();
+            Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
             AssertAllTabsLayout(win, "Minimum(1040x680)");
 
             SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 1240, 710, SwpNomove | SwpNozorder | SwpNoactivate);
             WaitForCondition(() => win.BoundingRectangle.Width >= 1220 && win.BoundingRectangle.Height >= 690,
                 TimeSpan.FromSeconds(3), "Main window did not resize to 1240x710.");
-            Wait.UntilInputIsProcessed();
+            Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
             AssertAllTabsLayout(win, "Resized(1240x710)");
 
             win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Maximized);
             WaitForCondition(() => win.BoundingRectangle.Width > 1250 && win.BoundingRectangle.Height >= 710,
                 TimeSpan.FromSeconds(3), "Main window did not maximize.");
-            Wait.UntilInputIsProcessed();
+            Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(200));
             AssertAllTabsLayout(win, "Maximized");
 
             win.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal);
@@ -382,10 +386,10 @@ namespace AliHaFFMPEG.UiTests
             AssertControlsContained(aboutDialog, "AboutForm",
                 "lblTitle", "lblVersion", "lblAuthor", "lblDescription", "lblFfmpeg", "lblStatus",
                 "lnkReleases", "lnkGithub", "btnCheckUpdate", "btnInstallUpdate",
-                "btnDownloadFfmpeg", "btnOpenDataFolder", "progressBar1", "btnClose");
+                "btnDownloadFfmpeg", "btnOpenDataFolder", "btnExplorerMenu", "progressBar1", "btnClose");
             AssertVerticalOrder(aboutDialog, "AboutForm",
                 "lblTitle", "lblVersion", "lblAuthor", "lblDescription", "lblFfmpeg", "lblStatus",
-                "lnkReleases", "lnkGithub", "btnCheckUpdate", "btnDownloadFfmpeg", "progressBar1", "btnClose");
+                "lnkReleases", "lnkGithub", "btnCheckUpdate", "btnDownloadFfmpeg", "btnExplorerMenu", "progressBar1", "btnClose");
             AssertNoOverlap(WaitById(aboutDialog, "btnCheckUpdate"), WaitById(aboutDialog, "btnInstallUpdate"), "AboutForm update buttons");
             AssertNoOverlap(WaitById(aboutDialog, "btnDownloadFfmpeg"), WaitById(aboutDialog, "btnOpenDataFolder"), "AboutForm tools buttons");
             SendEscapeToDialog(aboutDialog);
@@ -602,6 +606,362 @@ namespace AliHaFFMPEG.UiTests
             {
                 try { Directory.Delete(persistedTemp, true); } catch { }
             }
+        }
+
+        [Fact]
+        public void ClickThrough_DragDropTargets_AndDestFolderDrop_Behavior()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for drag-drop UI verification.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_dragdrop_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var mediaDir = Path.Combine(tempRoot, "media");
+            var subMediaDir = Path.Combine(mediaDir, "nested");
+            var outDir = Path.Combine(tempRoot, "output_drop");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(subMediaDir);
+            Directory.CreateDirectory(outDir);
+
+            var clip1 = Path.Combine(tempRoot, "drop1.mp4");
+            var clip2 = Path.Combine(mediaDir, "drop2.mp4");
+            var clip3 = Path.Combine(subMediaDir, "drop3.mp4");
+            var clip4 = Path.Combine(tempRoot, "drop4.mp4");
+            var ignored = Path.Combine(subMediaDir, "readme.txt");
+            var longClip = Path.Combine(tempRoot, "long_drop_clip.mp4");
+            CreateSampleClip(ffmpeg, clip1, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, clip2, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, clip3, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, clip4, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, longClip, durationSeconds: 6.0, size: "640x360");
+            File.WriteAllText(ignored, "ignore");
+
+            Exception staError = null;
+            var thread = new Thread(() =>
+            {
+                var prevData = Environment.GetEnvironmentVariable("ALIHA_DATA_DIR");
+                var prevSkip = Environment.GetEnvironmentVariable("ALIHA_SKIP_UPDATE_CHECK");
+                var prevPath = Environment.GetEnvironmentVariable("PATH");
+                try
+                {
+                    Environment.SetEnvironmentVariable("ALIHA_DATA_DIR", dataDir);
+                    Environment.SetEnvironmentVariable("ALIHA_SKIP_UPDATE_CHECK", "1");
+                    var ffmpegDir = Path.GetDirectoryName(ffmpeg);
+                    if (!string.IsNullOrEmpty(ffmpegDir))
+                    {
+                        Environment.SetEnvironmentVariable("PATH", ffmpegDir + Path.PathSeparator + (prevPath ?? string.Empty));
+                    }
+
+                    using var form = new MainForm();
+                    form.Show();
+                    PumpWinFormsEvents(30);
+
+                    var sidebar = FindControlByName(form, "pnlSidebar");
+                    var builtInList = FindControlByName(form, "lstBuiltInPresets");
+                    var topBar = FindControlByName(form, "pnlTopBar");
+                    var txtFile = FindControlByName(form, "txtFilePath");
+                    var txtDest = FindControlByName(form, "txtDestFolder");
+                    var lstQueue = (System.Windows.Forms.ListView)FindControlByName(form, "lstQueue");
+                    var tabs = (System.Windows.Forms.TabControl)FindControlByName(form, "tabs");
+                    var tabVideo = FindControlByName(form, "tabVideo");
+                    var txtLog = FindControlByName(form, "txtLog");
+                    var statusBar = FindControlByName(form, "pnlStatusBar");
+                    var lblProgress = FindControlByName(form, "lblProgress");
+                    var btnConvert = (System.Windows.Forms.Button)FindControlByName(form, "btnConvert");
+                    var cmbCodec = (System.Windows.Forms.ComboBox)FindControlByName(form, "cmbVideoCodec");
+                    var cmbPreset = (System.Windows.Forms.ComboBox)FindControlByName(form, "cmbPreset");
+
+                    foreach (var target in new[] { sidebar, builtInList, topBar, txtFile, txtDest, lstQueue, tabs, tabVideo, txtLog, statusBar })
+                    {
+                        Assert.NotNull(target);
+                        Assert.True(target.AllowDrop, $"AllowDrop should be true on {target.Name}");
+                    }
+
+                    // Drop single file onto sidebar
+                    var enter1 = SimulateDragEnter(sidebar, new[] { clip1 });
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, enter1.Effect);
+                    SimulateDragDrop(sidebar, new[] { clip1 });
+                    Assert.Single(lstQueue.Items);
+                    Assert.Equal(Path.GetFullPath(clip1), txtFile.Text);
+
+                    // Drop folder recursively onto Command & Log RichTextBox (verifying RichTextBox accepts FileDrop)
+                    tabs.SelectedIndex = 3;
+                    PumpWinFormsEvents(10);
+                    var enterLog = SimulateDragEnter(txtLog, new[] { mediaDir });
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, enterLog.Effect);
+                    SimulateDragDrop(txtLog, new[] { mediaDir });
+                    Assert.Equal(3, lstQueue.Items.Count);
+
+                    // Drop directly onto txtFilePath updates active input path even when already populated
+                    var enterInput = SimulateDragEnter(txtFile, new[] { clip4 });
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, enterInput.Effect);
+                    SimulateDragDrop(txtFile, new[] { clip4 });
+                    Assert.Equal(4, lstQueue.Items.Count);
+                    Assert.Equal(Path.GetFullPath(clip4), txtFile.Text);
+
+                    // Drop onto status bar with duplicate file adds 0 new items cleanly
+                    SimulateDragDrop(statusBar, new[] { clip1, ignored });
+                    Assert.Equal(4, lstQueue.Items.Count);
+                    Assert.Contains("No new supported media files found", lblProgress.Text, StringComparison.OrdinalIgnoreCase);
+
+                    // txtDestFolder rejects file drops and accepts single folder drop without queuing folder contents
+                    var fileOnDest = SimulateDragEnter(txtDest, new[] { clip1 });
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.None, fileOnDest.Effect);
+                    SimulateDragDrop(txtDest, new[] { clip1 });
+                    Assert.Equal(string.Empty, txtDest.Text);
+
+                    var folderOnDest = SimulateDragEnter(txtDest, new[] { outDir });
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.Copy, folderOnDest.Effect);
+                    SimulateDragDrop(txtDest, new[] { outDir });
+                    Assert.Equal(Path.GetFullPath(outDir), txtDest.Text);
+                    Assert.Equal(4, lstQueue.Items.Count);
+
+                    // Start active conversion and verify drops are blocked across workbench and txtDestFolder
+                    ((System.Windows.Forms.Button)FindControlByName(form, "btnClearQueue")).PerformClick();
+                    SimulateDragDrop(sidebar, new[] { longClip });
+                    tabs.SelectedIndex = 0;
+                    PumpWinFormsEvents(20);
+                    var deadline = Environment.TickCount64 + 10000;
+                    while (Environment.TickCount64 < deadline && cmbCodec.Items.IndexOf("libx264") < 0)
+                    {
+                        PumpWinFormsEvents(10);
+                        Thread.Sleep(25);
+                    }
+                    if (cmbCodec.Items.IndexOf("libx264") >= 0)
+                    {
+                        cmbCodec.SelectedItem = "libx264";
+                    }
+                    if (cmbPreset.Items.IndexOf("veryslow") >= 0)
+                    {
+                        cmbPreset.SelectedItem = "veryslow";
+                    }
+                    btnConvert.PerformClick();
+
+                    var waitStop = Environment.TickCount64 + 5000;
+                    while (Environment.TickCount64 < waitStop && !btnConvert.Text.Contains("Stop", StringComparison.OrdinalIgnoreCase))
+                    {
+                        PumpWinFormsEvents(10);
+                        Thread.Sleep(20);
+                    }
+                    Assert.Contains("Stop", btnConvert.Text, StringComparison.OrdinalIgnoreCase);
+
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.None, SimulateDragEnter(sidebar, new[] { clip1 }).Effect);
+                    Assert.Equal(System.Windows.Forms.DragDropEffects.None, SimulateDragEnter(txtDest, new[] { outDir }).Effect);
+
+                    btnConvert.PerformClick();
+                    var waitDone = Environment.TickCount64 + 10000;
+                    while (Environment.TickCount64 < waitDone && !btnConvert.Text.Contains("Convert", StringComparison.OrdinalIgnoreCase))
+                    {
+                        PumpWinFormsEvents(10);
+                        Thread.Sleep(25);
+                    }
+                    form.Close();
+                    PumpWinFormsEvents(10);
+                }
+                catch (Exception ex)
+                {
+                    staError = ex;
+                }
+                finally
+                {
+                    Environment.SetEnvironmentVariable("ALIHA_DATA_DIR", prevData);
+                    Environment.SetEnvironmentVariable("ALIHA_SKIP_UPDATE_CHECK", prevSkip);
+                    Environment.SetEnvironmentVariable("PATH", prevPath);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (staError != null)
+            {
+                ExceptionDispatchInfo.Capture(staError).Throw();
+            }
+
+            try { Directory.Delete(tempRoot, true); } catch { }
+            _output.WriteLine("PASS: Full workbench drag-drop, txtDestFolder folder drop, and converting-state drop refusal verified");
+        }
+
+        [Fact]
+        public void ClickThrough_CliLaunch_MultiInstanceForwarding_AndAboutExplorerMenuToggle()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for CLI/IPC UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_cli_ipc_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var folderInput = Path.Combine(tempRoot, "explorer_folder");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(folderInput);
+
+            var clip1 = Path.Combine(tempRoot, "launch1.mp4");
+            var clip2 = Path.Combine(folderInput, "folder_clip.mp4");
+            var clip3 = Path.Combine(tempRoot, "forwarded3.mp4");
+            var ignored = Path.Combine(folderInput, "ignored.txt");
+            CreateSampleClip(ffmpeg, clip1, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, clip2, durationSeconds: 0.4, size: "160x120");
+            CreateSampleClip(ffmpeg, clip3, durationSeconds: 0.4, size: "160x120");
+            File.WriteAllText(ignored, "skip");
+
+            var regRoot = @"Software\AliHaFFMPEG_UiTests_" + Guid.NewGuid().ToString("N");
+            var regClasses = regRoot + @"\Classes";
+            var extraEnv = new Dictionary<string, string>
+            {
+                [ExplorerContextMenu.TestSubKeyEnvVar] = regClasses
+            };
+
+            try
+            {
+                using var session = AppSession.Launch(
+                    _output,
+                    Path.GetDirectoryName(ffmpeg),
+                    customDataDir: dataDir,
+                    args: new[] { clip1, folderInput },
+                    extraEnv: extraEnv);
+
+                var win = session.MainWindow;
+                WaitForCondition(() => ReadText(WaitById(win, "lblQueueCount")) == "2 items",
+                    TimeSpan.FromSeconds(5),
+                    () => "Startup CLI paths did not populate queue: " + ReadText(WaitById(win, "lblQueueCount")));
+
+                // Launch secondary process with same ALIHA_DATA_DIR and verify forwarding + clean exit
+                var secondaryPsi = new ProcessStartInfo(session.ExePath)
+                {
+                    WorkingDirectory = AppContext.BaseDirectory,
+                    UseShellExecute = false
+                };
+                secondaryPsi.ArgumentList.Add(clip3);
+                secondaryPsi.ArgumentList.Add(clip1); // duplicate pending item should be skipped safely
+                secondaryPsi.Environment["ALIHA_DATA_DIR"] = session.DataDir;
+                secondaryPsi.Environment["ALIHA_SKIP_UPDATE_CHECK"] = "1";
+                secondaryPsi.Environment[ExplorerContextMenu.TestSubKeyEnvVar] = regClasses;
+                using (var secondary = Process.Start(secondaryPsi))
+                {
+                    Assert.NotNull(secondary);
+                    Assert.True(secondary.WaitForExit(10000), "Secondary Explorer/CLI instance did not forward and exit cleanly.");
+                    Assert.Equal(0, secondary.ExitCode);
+                }
+
+                WaitForCondition(() => ReadText(WaitById(win, "lblQueueCount")) == "3 items",
+                    TimeSpan.FromSeconds(5),
+                    () => "Forwarded path did not update running queue: " + ReadText(WaitById(win, "lblQueueCount")));
+                _output.WriteLine("PASS: Startup CLI intake and secondary-instance NamedPipe forwarding updated running queue to 3 items");
+
+                // Open AboutForm and toggle Explorer Context Menu against isolated HKCU test key
+                InvokeButtonAsync(WaitById(win, "btnAbout"));
+                var aboutDialog = WaitForDialog(session, "AliHa");
+                var btnExplorer = WaitById(aboutDialog, "btnExplorerMenu");
+                var lblStatus = WaitById(aboutDialog, "lblStatus");
+                Assert.Contains("Add Explorer menu", ReadText(btnExplorer), StringComparison.OrdinalIgnoreCase);
+
+                InvokeButtonAsync(btnExplorer);
+                WaitForCondition(() => ReadText(btnExplorer).Contains("Remove Explorer menu", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(5),
+                    () => "Explorer toggle did not register cleanly: " + ReadText(lblStatus));
+
+                using (var classesKey = Registry.CurrentUser.OpenSubKey(regClasses, writable: false))
+                {
+                    Assert.NotNull(classesKey);
+                    using var dirCmd = classesKey.OpenSubKey(@"Directory\shell\" + ExplorerContextMenu.VerbKeyName + @"\command");
+                    using var mp4Cmd = classesKey.OpenSubKey(@"SystemFileAssociations\.mp4\shell\" + ExplorerContextMenu.VerbKeyName + @"\command");
+                    Assert.NotNull(dirCmd);
+                    Assert.NotNull(mp4Cmd);
+                    Assert.Equal(ExplorerContextMenu.BuildCommandValue(session.ExePath), dirCmd.GetValue(string.Empty) as string);
+                    Assert.Equal(ExplorerContextMenu.BuildCommandValue(session.ExePath), mp4Cmd.GetValue(string.Empty) as string);
+                }
+
+                // Close About, simulate a moved portable executable in registry, reopen About and verify one-click repair
+                SendEscapeToDialog(aboutDialog);
+                WaitUntilNoDialogs(session);
+                using (var classesKey = Registry.CurrentUser.OpenSubKey(regClasses, writable: true))
+                {
+                    using var dirCmd = classesKey?.OpenSubKey(@"Directory\shell\" + ExplorerContextMenu.VerbKeyName + @"\command", writable: true);
+                    dirCmd?.SetValue(string.Empty, "\"C:\\MovedOld\\AliHaFFMPEG.exe\" \"%1\"", RegistryValueKind.String);
+                }
+
+                InvokeButtonAsync(WaitById(win, "btnAbout"));
+                aboutDialog = WaitForDialog(session, "AliHa");
+                btnExplorer = WaitById(aboutDialog, "btnExplorerMenu");
+                lblStatus = WaitById(aboutDialog, "lblStatus");
+                Assert.Contains("Update Explorer menu", ReadText(btnExplorer), StringComparison.OrdinalIgnoreCase);
+                Assert.Contains("another location", ReadText(lblStatus), StringComparison.OrdinalIgnoreCase);
+
+                InvokeButtonAsync(btnExplorer);
+                WaitForCondition(() => ReadText(btnExplorer).Contains("Remove Explorer menu", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(5),
+                    () => "Explorer menu repair did not complete: " + ReadText(lblStatus));
+                Assert.Equal(ExplorerMenuState.InstalledCurrent, ExplorerContextMenu.GetStatus(session.ExePath, regClasses).State);
+
+                InvokeButtonAsync(btnExplorer);
+                WaitForCondition(() => ReadText(btnExplorer).Contains("Add Explorer menu", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(5),
+                    () => "Explorer toggle did not uninstall cleanly: " + ReadText(lblStatus));
+
+                var statusAfter = ExplorerContextMenu.GetStatus(session.ExePath, regClasses);
+                Assert.Equal(ExplorerMenuState.NotInstalled, statusAfter.State);
+
+                // Verify build-generated Windows 11 sparse-package sidecars exist alongside the UI executable
+                var appDir = Path.GetDirectoryName(session.ExePath)!;
+                var manifestPath = Path.Combine(appDir, "AppxManifest.xml");
+                var msixPath = Path.Combine(appDir, "AliHaFFMPEG.msix");
+                var logoPath = Path.Combine(appDir, "Assets", "StoreLogo.png");
+                Assert.True(File.Exists(manifestPath), "Missing build sidecar: " + manifestPath);
+                Assert.True(File.Exists(msixPath), "Missing build sidecar: " + msixPath);
+                Assert.True(File.Exists(logoPath), "Missing build sidecar: " + logoPath);
+                Assert.Contains($"<Identity Name=\"AliHaFFMPEG.Shell\"", File.ReadAllText(manifestPath), StringComparison.Ordinal);
+
+                SendEscapeToDialog(aboutDialog);
+                WaitUntilNoDialogs(session);
+                _output.WriteLine("PASS: AboutForm Explorer Context Menu opt-in install and clean uninstall verified via UIA3");
+            }
+            finally
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(regRoot, throwOnMissingSubKey: false); } catch { }
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        private static System.Windows.Forms.Control FindControlByName(System.Windows.Forms.Control root, string name)
+        {
+            if (string.Equals(root.Name, name, StringComparison.Ordinal))
+            {
+                return root;
+            }
+            foreach (System.Windows.Forms.Control child in root.Controls)
+            {
+                var found = FindControlByName(child, name);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+            return null;
+        }
+
+        private static void PumpWinFormsEvents(int iterations)
+        {
+            for (var i = 0; i < iterations; i++)
+            {
+                System.Windows.Forms.Application.DoEvents();
+                Thread.Sleep(5);
+            }
+        }
+
+        private static System.Windows.Forms.DragEventArgs SimulateDragEnter(
+            System.Windows.Forms.Control target, string[] paths)
+        {
+            var data = new System.Windows.Forms.DataObject(System.Windows.Forms.DataFormats.FileDrop, paths);
+            var args = new System.Windows.Forms.DragEventArgs(
+                data, 0, 10, 10, System.Windows.Forms.DragDropEffects.Copy, System.Windows.Forms.DragDropEffects.None);
+            ((System.Windows.Forms.IDropTarget)target).OnDragEnter(args);
+            return args;
+        }
+
+        private static void SimulateDragDrop(System.Windows.Forms.Control target, string[] paths)
+        {
+            var data = new System.Windows.Forms.DataObject(System.Windows.Forms.DataFormats.FileDrop, paths);
+            var args = new System.Windows.Forms.DragEventArgs(
+                data, 0, 10, 10, System.Windows.Forms.DragDropEffects.Copy, System.Windows.Forms.DragDropEffects.Copy);
+            ((System.Windows.Forms.IDropTarget)target).OnDragDrop(args);
         }
 
         private static void InvokeButtonAsync(AutomationElement element)
@@ -1039,13 +1399,23 @@ namespace AliHaFFMPEG.UiTests
             public UIA3Automation Automation { get; }
             public Window MainWindow { get; }
             public string TempRoot { get; }
+            public string DataDir { get; }
+            public string ExePath { get; }
 
-            private AppSession(Application app, UIA3Automation automation, Window mainWindow, string tempRoot)
+            private AppSession(
+                Application app,
+                UIA3Automation automation,
+                Window mainWindow,
+                string tempRoot,
+                string dataDir,
+                string exePath)
             {
                 App = app;
                 Automation = automation;
                 MainWindow = mainWindow;
                 TempRoot = tempRoot;
+                DataDir = dataDir;
+                ExePath = exePath;
             }
 
             public static string LocateFfmpeg()
@@ -1076,7 +1446,12 @@ namespace AliHaFFMPEG.UiTests
                 return null;
             }
 
-            public static AppSession Launch(ITestOutputHelper output, string prependPathDir = null, string customDataDir = null)
+            public static AppSession Launch(
+                ITestOutputHelper output,
+                string prependPathDir = null,
+                string customDataDir = null,
+                string[] args = null,
+                IDictionary<string, string> extraEnv = null)
             {
                 var exePath = Path.Combine(AppContext.BaseDirectory, "AliHaFFMPEG.exe");
                 Assert.True(File.Exists(exePath), "AliHaFFMPEG.exe not found at " + exePath);
@@ -1091,8 +1466,22 @@ namespace AliHaFFMPEG.UiTests
                     WorkingDirectory = AppContext.BaseDirectory,
                     UseShellExecute = false
                 };
+                if (args != null)
+                {
+                    foreach (var arg in args)
+                    {
+                        psi.ArgumentList.Add(arg);
+                    }
+                }
                 psi.Environment["ALIHA_DATA_DIR"] = dataDir;
                 psi.Environment["ALIHA_SKIP_UPDATE_CHECK"] = "1";
+                if (extraEnv != null)
+                {
+                    foreach (var pair in extraEnv)
+                    {
+                        psi.Environment[pair.Key] = pair.Value;
+                    }
+                }
 
                 var ffmpegDir = prependPathDir ?? Path.GetDirectoryName(LocateFfmpeg() ?? string.Empty);
                 if (!string.IsNullOrEmpty(ffmpegDir))
@@ -1108,7 +1497,7 @@ namespace AliHaFFMPEG.UiTests
                     Assert.NotNull(mainWindow);
                     mainWindow.SetForeground();
 
-                    var session = new AppSession(app, automation, mainWindow, tempRoot);
+                    var session = new AppSession(app, automation, mainWindow, tempRoot, dataDir, exePath);
 
                     // Dismiss startup "ffmpeg not found" prompt on machines with no ffmpeg installed
                     var missingFfmpeg = GetOpenDialogs(session).FirstOrDefault(w =>

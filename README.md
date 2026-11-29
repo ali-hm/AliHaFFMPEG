@@ -10,7 +10,8 @@ parameter, and watch real progress with ETA.
 
 - **Dark Studio split-pane workbench**: persistent preset sidebar on the left paired with queue actions, `File` / `Output` path strip, drag & drop queue, live media metadata, and a 4-tab parameter inspector (`Video`, `Audio & Trim`, `Advanced`, `Command & Log`)
 - **Searchable preset sidebar**: 18 built-in one-click presets with live search filtering, `Modified` indicator when tweaked, full preset browser modal, and saved custom presets
-- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders; per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
+- **Queue & batch processing**: select a single file, use **Add Files**, or **drag & drop** files or folders onto any workbench area (drop a folder directly onto **Output** to set the output folder); per-file status (Pending / Converting / Done / Failed / Canceled), Retry Failed, Clear, Remove Selected
+- **Windows Explorer context menu**: opt in from **About** (**Add Explorer menu**) to add `"Convert with AliHa FFMPEG"` for folders and supported media files (per-user `HKCU` on Windows 10, plus top-level Windows 11 menu via a lightweight sparse package built alongside `AliHaFFMPEG.exe`, silent when Developer Mode is on or one UAC prompt otherwise with automatic classic fallback), forwarding selections into the running window without shifting settings out of `%APPDATA%`
 - **Live media info**: resolution, codecs, duration and bitrate via ffprobe
 - **Real progress**: percent, speed and ETA from a machine-readable progress pipe
 - **Full parameter control**: video/audio codec, quality mode (CRF, fixed bitrate, or target file size MB), preset, tune, pixel format, profile/level, scale, frame rate, container, output naming mode, subtitle handling (copy/mov_text/drop), trim start/end
@@ -61,7 +62,7 @@ The solution contains four projects:
 |---|---|
 | `AliHaFFMPEG` | WinForms UI (thin view over Core) |
 | `AliHaFFMPEG.Core` | Command builder, presets, progress parser, media info, updaters (no UI) |
-| `AliHaFFMPEG.Core.Tests` | 260+ xUnit tests for Core |
+| `AliHaFFMPEG.Core.Tests` | 300+ xUnit tests for Core |
 | `AliHaFFMPEG.UiTests` | Live WinForms UI Automation (`FlaUI.UIA3`) click-through suite |
 
 ### Make a release
@@ -125,8 +126,7 @@ No duplicate releases: Local never triggers CI (no tag push), and Remote's
 workflow is idempotent: it updates the assets + notes if the release already
 exists. The in-app "Check for updates" picks the release up from there.
 
-Notes for both paths: the release zip contains **only** `AliHaFFMPEG.exe` (~45 MB,
-no .NET install required). ffmpeg is deliberately not bundled; see License below.
+Notes for both paths: the release zip contains `AliHaFFMPEG.exe` (~45 MB, no .NET install required) plus small Windows 11 Explorer integration sidecars (`AppxManifest.xml`, `AliHaFFMPEG.msix`, and `Assets\StoreLogo.png`). ffmpeg is deliberately not bundled; see License below.
 
 ## How updates work
 

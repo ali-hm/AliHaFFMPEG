@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -21,6 +22,8 @@ namespace AliHaFFMPEG
 
         private UpdateInfo _update;
         private bool _busy;
+        private bool _hasExplorerStatusNotice;
+        private bool _classicOnlyRemoveNext;
         private Task _activeCheckTask;
         public bool ToolsChanged { get; private set; }
 
@@ -128,6 +131,8 @@ namespace AliHaFFMPEG
                 btnDownloadFfmpeg.Top = y;
                 btnOpenDataFolder.Top = y;
                 y += btnDownloadFfmpeg.Height + gap8;
+                btnExplorerMenu.Top = y;
+                y += btnExplorerMenu.Height + gap8;
                 progressBar1.Top = y;
                 y += progressBar1.Height + gap8;
                 btnClose.Top = y;
@@ -151,6 +156,7 @@ namespace AliHaFFMPEG
             lnkGithub.Text = "Source code on GitHub (" + _repository + ")";
             lnkGithub.AccessibleName = lnkGithub.Text;
             lblStatus.Text = "Ready.";
+            RefreshExplorerMenuState(updateStatusIfNeedsRepair: true);
             ApplyThemeColors();
             StackAboutContent();
 
@@ -214,6 +220,7 @@ namespace AliHaFFMPEG
             }
             btnCheckUpdate.Enabled = enabled;
             btnDownloadFfmpeg.Enabled = enabled;
+            btnExplorerMenu.Enabled = enabled;
             btnInstallUpdate.Enabled = enabled && _update != null && !string.IsNullOrEmpty(_update.AssetUrl);
         }
 
@@ -248,7 +255,7 @@ namespace AliHaFFMPEG
 
                 if (info == null)
                 {
-                    if (!silent || !_busy)
+                    if (!silent || (!_busy && !_hasExplorerStatusNotice))
                     {
                         lblStatus.Text = silent
                             ? "Up to date (checked silently)."
@@ -263,7 +270,7 @@ namespace AliHaFFMPEG
                 var hasAsset = !string.IsNullOrEmpty(info.AssetUrl);
                 btnInstallUpdate.Enabled = !_busy && hasAsset;
                 btnInstallUpdate.Text = "Install " + (info.TagName ?? info.Version.ToString());
-                if (!silent || !_busy)
+                if (!silent || (!_busy && !_hasExplorerStatusNotice))
                 {
                     lblStatus.Text = "Update available: " + (info.ReleaseName ?? info.TagName) +
                                      (string.IsNullOrEmpty(info.AssetName) || !hasAsset
@@ -281,7 +288,7 @@ namespace AliHaFFMPEG
                 {
                     return;
                 }
-                if (!silent || !_busy)
+                if (!silent || (!_busy && !_hasExplorerStatusNotice))
                 {
                     lblStatus.Text = silent
                         ? "Update check failed (offline, or the repository is not published yet)."
@@ -378,6 +385,7 @@ namespace AliHaFFMPEG
                     return;
                 }
 
+                SparsePackageManager.SignalComServerShutdown(_installDirectory);
                 var script = AppUpdater.CreateApplyScript(target, _installDirectory, "AliHaFFMPEG.exe", Environment.ProcessId);
                 lblStatus.Text = "Installing - the app will close and restart automatically.";
 
@@ -484,7 +492,7 @@ namespace AliHaFFMPEG
             }
         }
 
-        private void OpenUrl(string url)
+        private static void OpenUrl(string url)
         {
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             {
@@ -508,6 +516,183 @@ namespace AliHaFFMPEG
             var dataDir = MainForm.PresetsDir;
             try { Directory.CreateDirectory(dataDir); } catch { }
             AppUpdater.OpenFolder(dataDir);
+        }
+
+        private void RefreshExplorerMenuState(bool updateStatusIfNeedsRepair)
+        {
+            try
+            {
+                var status = ExplorerContextMenu.GetStatus(classesSubKey: ExplorerContextMenu.ResolveClassesSubKey());
+                _classicOnlyRemoveNext = false;
+                btnExplorerMenu.Text = status.State switch
+                {
+                    ExplorerMenuState.InstalledCurrent => "Remove Explorer menu",
+                    ExplorerMenuState.InstalledDifferentPath => "Update Explorer menu",
+                    ExplorerMenuState.PartiallyInstalled => "Update Explorer menu",
+                    _ => "Add Explorer menu"
+                };
+
+                if (updateStatusIfNeedsRepair)
+                {
+                    if (status.State == ExplorerMenuState.InstalledDifferentPath)
+                    {
+                        _hasExplorerStatusNotice = true;
+                        lblStatus.Text = "Explorer context menu points to another location (" +
+                                         (status.RegisteredExecutablePath ?? status.Win11ExternalLocation ?? "unknown") +
+                                         "). Click 'Update Explorer menu' to repair.";
+                    }
+                    else if (status.State == ExplorerMenuState.PartiallyInstalled)
+                    {
+                        _hasExplorerStatusNotice = true;
+                        if (status.IsClassicOnlyOnWin11)
+                        {
+                            lblStatus.Text = "Classic Explorer menu is active (under 'Show more options'). Click 'Update Explorer menu' to enable the Windows 11 top-level menu.";
+                        }
+                        else if (status.Win11Eligible && status.Win11PackageInstalled && !status.Win11PackageCurrent)
+                        {
+                            lblStatus.Text = "Explorer context menu was registered by another version (" +
+                                             (status.Win11PackageVersion ?? "older") +
+                                             "). Click 'Update Explorer menu' to refresh.";
+                        }
+                        else
+                        {
+                            lblStatus.Text = "Explorer context menu registration is incomplete. Click 'Update Explorer menu' to repair.";
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                btnExplorerMenu.Text = "Add Explorer menu";
+                if (updateStatusIfNeedsRepair)
+                {
+                    _hasExplorerStatusNotice = true;
+                    lblStatus.Text = "Explorer menu unavailable: " + ex.Message;
+                }
+            }
+        }
+
+        private async void btnExplorerMenu_Click(object sender, EventArgs e)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            var subKey = ExplorerContextMenu.ResolveClassesSubKey();
+            var removeClassicOnly = _classicOnlyRemoveNext;
+            var logoBytes = LoadStoreLogoBytes();
+
+            _busy = true;
+            SetActionButtonsEnabled(false);
+            try
+            {
+                var current = ExplorerContextMenu.GetStatus(classesSubKey: subKey);
+                if (current.State == ExplorerMenuState.InstalledCurrent || removeClassicOnly)
+                {
+                    lblStatus.Text = "Removing Explorer context menu...";
+                    StackAboutContent();
+
+                    var removed = await Task.Run(() => ExplorerContextMenu.Uninstall(subKey), _cts.Token)
+                        .ConfigureAwait(true);
+                    if (IsDisposed || Disposing)
+                    {
+                        return;
+                    }
+
+                    _classicOnlyRemoveNext = false;
+                    btnExplorerMenu.Text = "Add Explorer menu";
+                    _hasExplorerStatusNotice = false;
+                    lblStatus.Text = removed > 0
+                        ? "Explorer context menu removed."
+                        : "Explorer context menu was not registered.";
+                }
+                else
+                {
+                    lblStatus.Text = current.Win11Eligible && !current.Win11DeveloperMode
+                        ? "Registering Windows 11 Explorer menu (approve Administrator prompt if shown)..."
+                        : "Registering Explorer context menu...";
+                    StackAboutContent();
+
+                    var installed = await Task.Run(
+                            () => ExplorerContextMenu.Install(
+                                exePath: null,
+                                classesSubKey: subKey,
+                                win11Backend: null,
+                                appVersion: AppVersion.Get(),
+                                fallbackStoreLogoPng: logoBytes),
+                            _cts.Token)
+                        .ConfigureAwait(true);
+                    if (IsDisposed || Disposing)
+                    {
+                        return;
+                    }
+
+                    if (!string.IsNullOrEmpty(installed.Win11FallbackReason))
+                    {
+                        _classicOnlyRemoveNext = true;
+                        btnExplorerMenu.Text = "Remove Explorer menu";
+                        _hasExplorerStatusNotice = true;
+                        lblStatus.Text = installed.Win11FallbackReason;
+                    }
+                    else if (installed.Win11PackageCurrent)
+                    {
+                        _classicOnlyRemoveNext = false;
+                        btnExplorerMenu.Text = "Remove Explorer menu";
+                        _hasExplorerStatusNotice = false;
+                        lblStatus.Text = current.State == ExplorerMenuState.NotInstalled
+                            ? $"Explorer context menu added (Windows 11 top-level + classic, {installed.RegisteredExtensionsCount} media types + folders)."
+                            : $"Explorer context menu updated (Windows 11 top-level + classic, {installed.RegisteredExtensionsCount} media types + folders).";
+                    }
+                    else
+                    {
+                        _classicOnlyRemoveNext = false;
+                        btnExplorerMenu.Text = "Remove Explorer menu";
+                        _hasExplorerStatusNotice = false;
+                        lblStatus.Text = current.State == ExplorerMenuState.NotInstalled
+                            ? $"Explorer context menu added ({installed.RegisteredExtensionsCount} media types + folders)."
+                            : $"Explorer context menu updated ({installed.RegisteredExtensionsCount} media types + folders).";
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    lblStatus.Text = "Explorer context menu update failed: " + ex.Message;
+                }
+            }
+            finally
+            {
+                _busy = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    SetActionButtonsEnabled(true);
+                    StackAboutContent();
+                }
+            }
+        }
+
+        private static byte[] LoadStoreLogoBytes()
+        {
+            try
+            {
+                using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AliHaFFMPEG.StoreLogo.png");
+                if (stream == null)
+                {
+                    return null;
+                }
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private void lnkGithub_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)

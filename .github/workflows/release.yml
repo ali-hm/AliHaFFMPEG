@@ -117,7 +117,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
           if (Test-Path release/AliHaFFMPEG-win-x64.zip) { Remove-Item release/AliHaFFMPEG-win-x64.zip -Force }
-          Compress-Archive -Path publish/AliHaFFMPEG.exe -DestinationPath release/AliHaFFMPEG-win-x64.zip -Force
+          foreach ($req in @("publish/AliHaFFMPEG.exe", "publish/AppxManifest.xml", "publish/AliHaFFMPEG.msix", "publish/Assets/StoreLogo.png")) {
+            if (-not (Test-Path $req)) { throw "Expected $req in publish output." }
+          }
+          Compress-Archive -Path publish/AliHaFFMPEG.exe, publish/AppxManifest.xml, publish/AliHaFFMPEG.msix, publish/Assets -DestinationPath release/AliHaFFMPEG-win-x64.zip -Force
           $hash = (Get-FileHash release/AliHaFFMPEG-win-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  AliHaFFMPEG-win-x64.zip" | Set-Content release/SHA256SUMS.txt
           "sha256=$hash" >> $env:GITHUB_OUTPUT

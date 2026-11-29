@@ -205,11 +205,18 @@ if ($Mode -eq "Local")
         if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
         $exePath = Join-Path $stagingDir "AliHaFFMPEG.exe"
-        if (-not (Test-Path $exePath)) { throw "Expected $exePath but it does not exist." }
+        $manifestPath = Join-Path $stagingDir "AppxManifest.xml"
+        $msixPath = Join-Path $stagingDir "AliHaFFMPEG.msix"
+        $assetsDir = Join-Path $stagingDir "Assets"
+        $logoPath = Join-Path $assetsDir "StoreLogo.png"
+        foreach ($required in @($exePath, $manifestPath, $msixPath, $logoPath))
+        {
+            if (-not (Test-Path $required)) { throw "Expected $required but it does not exist." }
+        }
 
         if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
         Write-Host "Zipping $zipName ..." -ForegroundColor Green
-        Compress-Archive -Path $exePath -DestinationPath $zipPath -Force
+        Compress-Archive -Path $exePath, $manifestPath, $msixPath, $assetsDir -DestinationPath $zipPath -Force
 
         Write-Host "Writing checksums ..." -ForegroundColor Green
         $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()

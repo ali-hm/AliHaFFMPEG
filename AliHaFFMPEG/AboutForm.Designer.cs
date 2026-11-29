@@ -32,6 +32,7 @@
             btnInstallUpdate = new System.Windows.Forms.Button();
             btnDownloadFfmpeg = new System.Windows.Forms.Button();
             btnOpenDataFolder = new System.Windows.Forms.Button();
+            btnExplorerMenu = new System.Windows.Forms.Button();
             progressBar1 = new System.Windows.Forms.ProgressBar();
             btnClose = new System.Windows.Forms.Button();
             SuspendLayout();
@@ -160,20 +161,31 @@
             btnOpenDataFolder.UseVisualStyleBackColor = true;
             btnOpenDataFolder.Click += btnOpenDataFolder_Click;
             // 
+            // btnExplorerMenu
+            // 
+            btnExplorerMenu.AccessibleDescription = "Add, update, or remove the Windows Explorer right-click context menu for folders and supported media files.";
+            btnExplorerMenu.Location = new System.Drawing.Point(22, 332);
+            btnExplorerMenu.Name = "btnExplorerMenu";
+            btnExplorerMenu.Size = new System.Drawing.Size(240, 30);
+            btnExplorerMenu.TabIndex = 12;
+            btnExplorerMenu.Text = "Add Explorer menu";
+            btnExplorerMenu.UseVisualStyleBackColor = true;
+            btnExplorerMenu.Click += btnExplorerMenu_Click;
+            // 
             // progressBar1
             // 
             progressBar1.AccessibleName = "Download progress";
-            progressBar1.Location = new System.Drawing.Point(22, 334);
+            progressBar1.Location = new System.Drawing.Point(22, 370);
             progressBar1.Name = "progressBar1";
             progressBar1.Size = new System.Drawing.Size(520, 12);
-            progressBar1.TabIndex = 12;
+            progressBar1.TabIndex = 13;
             // 
             // btnClose
             // 
-            btnClose.Location = new System.Drawing.Point(432, 356);
+            btnClose.Location = new System.Drawing.Point(432, 392);
             btnClose.Name = "btnClose";
             btnClose.Size = new System.Drawing.Size(110, 30);
-            btnClose.TabIndex = 13;
+            btnClose.TabIndex = 14;
             btnClose.Text = "Close";
             btnClose.UseVisualStyleBackColor = true;
             btnClose.Click += btnClose_Click;
@@ -184,7 +196,7 @@
             AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             CancelButton = btnClose;
-            ClientSize = new System.Drawing.Size(564, 402);
+            ClientSize = new System.Drawing.Size(564, 438);
             Controls.Add(lblTitle);
             Controls.Add(lblVersion);
             Controls.Add(lblAuthor);
@@ -197,6 +209,7 @@
             Controls.Add(btnInstallUpdate);
             Controls.Add(btnDownloadFfmpeg);
             Controls.Add(btnOpenDataFolder);
+            Controls.Add(btnExplorerMenu);
             Controls.Add(progressBar1);
             Controls.Add(btnClose);
             FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
@@ -223,6 +236,7 @@
         private System.Windows.Forms.Button btnInstallUpdate;
         private System.Windows.Forms.Button btnDownloadFfmpeg;
         private System.Windows.Forms.Button btnOpenDataFolder;
+        private System.Windows.Forms.Button btnExplorerMenu;
         private System.Windows.Forms.ProgressBar progressBar1;
         private System.Windows.Forms.Button btnClose;
     }

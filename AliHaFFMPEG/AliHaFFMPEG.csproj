@@ -25,6 +25,19 @@
 
     <ItemGroup>
       <EmbeddedResource Include="app.ico" LogicalName="AliHaFFMPEG.app.ico" />
+      <EmbeddedResource Include="Assets\StoreLogo.png" LogicalName="AliHaFFMPEG.StoreLogo.png" />
+      <Content Include="Assets\StoreLogo.png" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+
+    <Target Name="PrepareSparsePackageSidecars" BeforeTargets="GetCopyToOutputDirectoryItems" Condition="'$(OS)' == 'Windows_NT'">
+      <PropertyGroup>
+        <_SparseSidecarStageDir>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)sparse-sidecars'))</_SparseSidecarStageDir>
+      </PropertyGroup>
+      <Exec Command="&quot;%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\scripts\Build-SparsePackage.ps1&quot; -TargetDir &quot;$(_SparseSidecarStageDir)&quot; -RepoRoot &quot;$([System.String]::Copy('$(MSBuildProjectDirectory)\..').TrimEnd('\'))&quot;" />
+      <ItemGroup>
+        <ContentWithTargetPath Include="$(_SparseSidecarStageDir)\AppxManifest.xml" TargetPath="AppxManifest.xml" CopyToOutputDirectory="PreserveNewest" />
+        <ContentWithTargetPath Include="$(_SparseSidecarStageDir)\AliHaFFMPEG.msix" TargetPath="AliHaFFMPEG.msix" CopyToOutputDirectory="PreserveNewest" />
+      </ItemGroup>
+    </Target>
 
 </Project>

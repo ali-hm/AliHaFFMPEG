@@ -79,15 +79,32 @@ namespace AliHaFFMPEG
         private readonly StringBuilder _errorTail = new StringBuilder();
         private int _renderedLogLength;
         private readonly object _progressLock = new object();
+        private readonly object _externalPathsLock = new object();
+        private readonly List<string> _pendingExternalPaths = new List<string>();
+        private bool _formLoaded;
+        private bool _closingConfirmed;
         private readonly List<QueueItem> _queue = new List<QueueItem>();
         private string _lastRunArgs;
         private string _lastLogFile;
         private string _lastOutputPath;
 
-        public MainForm()
+        public MainForm() : this(null)
+        {
+        }
+
+        public MainForm(IEnumerable<string> startupPaths)
         {
             InitializeComponent();
             AppIcon.Apply(this);
+            ConfigureDragDrop();
+            if (startupPaths != null)
+            {
+                var sanitized = SingleInstanceChannel.SanitizeLaunchPaths(startupPaths);
+                if (sanitized.Count > 0)
+                {
+                    _pendingExternalPaths.AddRange(sanitized);
+                }
+            }
             ofd.Filter = BuildMediaFilter();
             _mediaInfoTimer = new System.Windows.Forms.Timer { Interval = 100 };
             _mediaInfoTimer.Tick += (_, _) =>
@@ -255,6 +272,21 @@ namespace AliHaFFMPEG
             ApplyThemeColors();
             UpdateWrappedLabelWidths();
             lblProgress.Text = "Ready.";
+
+            List<string> startupToQueue = null;
+            lock (_externalPathsLock)
+            {
+                _formLoaded = true;
+                if (_pendingExternalPaths.Count > 0)
+                {
+                    startupToQueue = new List<string>(_pendingExternalPaths);
+                    _pendingExternalPaths.Clear();
+                }
+            }
+            if (startupToQueue != null && startupToQueue.Count > 0)
+            {
+                AddFilesToQueue(startupToQueue);
+            }
 
             if (_settingsCorrupt)
             {
@@ -1479,9 +1511,148 @@ namespace AliHaFFMPEG
             }
         }
 
+        private void ConfigureDragDrop()
+        {
+            // RichTextBox must keep EnableAutoDragDrop off so OLE FileDrop reaches DragEnter/DragDrop.
+            txtLog.EnableAutoDragDrop = false;
+            flpQuickFlags.ControlAdded += (_, ea) =>
+            {
+                if (ea.Control != null)
+                {
+                    WireDragDropRecursive(ea.Control);
+                }
+            };
+            WireDragDropRecursive(this);
+        }
+
+        private void WireDragDropRecursive(Control root)
+        {
+            if (root == txtDestFolder)
+            {
+                txtDestFolder.AllowDrop = true;
+                txtDestFolder.DragEnter += DestFolder_DragEnter;
+                txtDestFolder.DragDrop += DestFolder_DragDrop;
+                return;
+            }
+
+            root.AllowDrop = true;
+            var wiredInDesigner =
+                root == this ||
+                root == lstQueue ||
+                root == lblQueueEmpty ||
+                root == pnlQueueHost ||
+                root == pnlQueueCard;
+            if (!wiredInDesigner)
+            {
+                root.DragEnter += MainForm_DragEnter;
+                root.DragDrop += MainForm_DragDrop;
+            }
+
+            foreach (Control child in root.Controls)
+            {
+                WireDragDropRecursive(child);
+            }
+        }
+
+        internal bool EnqueueExternalPaths(IReadOnlyList<string> paths, bool bringToFront)
+        {
+            var sanitized = SingleInstanceChannel.SanitizeLaunchPaths(paths);
+            lock (_externalPathsLock)
+            {
+                if (_closingConfirmed || IsDisposed || Disposing)
+                {
+                    return false;
+                }
+                if (!_formLoaded)
+                {
+                    if (sanitized.Count > 0)
+                    {
+                        _pendingExternalPaths.AddRange(sanitized);
+                    }
+                    return true;
+                }
+            }
+
+            if (IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return false;
+            }
+
+            InvokeAction(() =>
+            {
+                if (_closingConfirmed || IsDisposed || Disposing)
+                {
+                    return;
+                }
+                if (bringToFront)
+                {
+                    BringWorkbenchToForeground();
+                }
+
+                if (sanitized.Count == 0)
+                {
+                    return;
+                }
+
+                if (converting)
+                {
+                    lblProgress.Text = "Conversion in progress - forwarded items were skipped.";
+                    return;
+                }
+
+                AddFilesToQueue(sanitized);
+            });
+            return true;
+        }
+
+        private void BringWorkbenchToForeground()
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = FormWindowState.Normal;
+            }
+            Show();
+            Activate();
+        }
+
+        private void DestFolder_DragEnter(object sender, DragEventArgs e)
+        {
+            if (!converting &&
+                e.Data != null &&
+                e.Data.GetDataPresent(DataFormats.FileDrop) &&
+                e.Data.GetData(DataFormats.FileDrop) is string[] paths &&
+                ContainerCatalog.TryResolveSingleFolderDrop(paths, out _))
+            {
+                e.Effect = DragDropEffects.Copy;
+            }
+            else
+            {
+                e.Effect = DragDropEffects.None;
+            }
+        }
+
+        private void DestFolder_DragDrop(object sender, DragEventArgs e)
+        {
+            if (converting ||
+                e.Data == null ||
+                !(e.Data.GetData(DataFormats.FileDrop) is string[] paths) ||
+                !ContainerCatalog.TryResolveSingleFolderDrop(paths, out var folder))
+            {
+                return;
+            }
+
+            txtDestFolder.Text = folder;
+            BuildParams();
+            lblProgress.Text = $"Output folder set to {folder}.";
+        }
+
         private void MainForm_DragEnter(object sender, DragEventArgs e)
         {
-            if (!converting && e.Data.GetDataPresent(DataFormats.FileDrop))
+            if (!converting && e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 e.Effect = DragDropEffects.Copy;
             }
@@ -1497,101 +1668,33 @@ namespace AliHaFFMPEG
             {
                 return;
             }
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+            if (e.Data != null && e.Data.GetData(DataFormats.FileDrop) is string[] files)
             {
-                AddFilesToQueue(files);
+                AddFilesToQueue(files, preferUpdateInputPath: ReferenceEquals(sender, txtFilePath));
             }
         }
 
-        private void AddFilesToQueue(IEnumerable<string> paths)
+        private void AddFilesToQueue(IEnumerable<string> paths, bool preferUpdateInputPath = false)
         {
-            var pendingPaths = new HashSet<string>(
-                _queue.Where(x => x.Status == QueueStatus.Pending).Select(x => Path.GetFullPath(x.InputPath)),
-                StringComparer.OrdinalIgnoreCase);
+            var pendingPaths = _queue
+                .Where(x => x.Status == QueueStatus.Pending)
+                .Select(x => x.InputPath);
 
-            var added = 0;
-            var skipped = 0;
-            string firstAddedPath = null;
-            foreach (var entry in paths)
+            var batch = ContainerCatalog.ExpandMediaPaths(paths, pendingPaths);
+            foreach (var file in batch.FilesToAdd)
             {
-                if (Directory.Exists(entry))
-                {
-                    try
-                    {
-                        foreach (var nested in EnumerateFilesSafe(entry))
-                        {
-                            if (ContainerCatalog.IsInputMediaFile(nested) && pendingPaths.Add(Path.GetFullPath(nested)))
-                            {
-                                AddToQueue(nested);
-                                firstAddedPath ??= nested;
-                                added++;
-                            }
-                            else
-                            {
-                                skipped++;
-                            }
-                        }
-                    }
-                    catch
-                    {
-                        skipped++;
-                    }
-                    continue;
-                }
-
-                if (!File.Exists(entry) || !ContainerCatalog.IsInputMediaFile(entry) || !pendingPaths.Add(Path.GetFullPath(entry)))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                AddToQueue(entry);
-                firstAddedPath ??= entry;
-                added++;
+                AddToQueue(file);
             }
 
-            if (added > 0 && (string.IsNullOrEmpty(txtFilePath.Text) || !File.Exists(txtFilePath.Text)))
+            if (batch.AddedCount > 0 &&
+                (preferUpdateInputPath || string.IsNullOrEmpty(txtFilePath.Text) || !File.Exists(txtFilePath.Text)))
             {
-                txtFilePath.Text = firstAddedPath;
+                txtFilePath.Text = batch.FilesToAdd[0];
             }
 
-            lblProgress.Text = added > 0
-                ? $"Added {added} file(s) to the queue" + (skipped > 0 ? $" ({skipped} skipped)" : "") + "."
+            lblProgress.Text = batch.AddedCount > 0
+                ? $"Added {batch.AddedCount} file(s) to the queue" + (batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : "") + "."
                 : "No new supported media files found.";
-        }
-
-        private static IEnumerable<string> EnumerateFilesSafe(string rootDir)
-        {
-            var dirs = new Stack<string>();
-            dirs.Push(rootDir);
-            while (dirs.Count > 0)
-            {
-                var current = dirs.Pop();
-                IEnumerable<string> files;
-                try { files = Directory.EnumerateFiles(current); }
-                catch { continue; }
-                foreach (var file in files)
-                {
-                    yield return file;
-                }
-
-                IEnumerable<string> subDirs;
-                try { subDirs = Directory.EnumerateDirectories(current); }
-                catch { continue; }
-                foreach (var sub in subDirs)
-                {
-                    try
-                    {
-                        if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) == 0)
-                        {
-                            dirs.Push(sub);
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-            }
         }
 
         private void AddToQueue(string path)
@@ -2956,6 +3059,10 @@ namespace AliHaFFMPEG
                 }
             }
 
+            lock (_externalPathsLock)
+            {
+                _closingConfirmed = true;
+            }
             SaveUiSettings();
             _mediaInfoTimer?.Stop();
             try { _formCts.Cancel(); } catch { }

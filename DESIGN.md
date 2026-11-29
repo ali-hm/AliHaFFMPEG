@@ -10,7 +10,7 @@ Design Read: Dark Studio split-pane desktop media conversion workbench for Windo
   - **Left Preset Sidebar (`264px`):** Custom saved presets dropdown (`Save` / `Del`), live search box (`txtPresetFilter`), all 18 built-in presets with concise technical subtitles and `Browse All...`, `Modified` dirty badge, and detected GPU summary.
   - **Main Workbench (`tlpMain`):** Top action bar with primary `#005A9E` `Convert` CTA, compact `File` and `Output` bar (`Browse...`, `Queue File`, `Open Output`), live media/queue card (`lblMediaInfo`, `lblQueueCount`), and bottom 4-tab Parameter Inspector.
   - **Inspector Tabs:** `Video` (codec, quality mode, CRF/bitrate/size, preset, scale, FPS, pixel format, profile, level, tune), `Audio & Trim` (container, audio codec/bitrate, subtitles, trim start/end, output naming), `Advanced` (raw `ExtraArgs`, 5 quick-toggle flag chips, live command preview), and `Command & Log` (`Copy`, `Open Last Log`, live CLI preview, rolling log).
-  - **Dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`):** Coherent Dark Studio surfaces with OS `HighContrast` fallback.
+  - **Dialogs (`AboutForm`, `PresetBrowserForm`, `PresetNameForm`):** Coherent Dark Studio surfaces with OS `HighContrast` fallback (`AboutForm` also hosts the opt-in Windows Explorer context menu toggle supporting classic `HKCU` verbs and the Windows 11 sparse-package top-level command).
 - **Identity motif:** Matte slate surfaces (`#1C1E22` / `#22252B` / `#23262D`) paired with one restrained steel-blue accent (`#005A9E` CTA, `#7CC0FF` active text, `#3898FF` active tab indicator/focus border) and monospace (`Consolas`) reserved for CLI previews and live `ffmpeg` logs.
 
 ## Color Palette
@@ -48,7 +48,7 @@ Status is never communicated by color alone: every queue row, badge, toggle chip
 
 ## Layout, States & Accessibility
 
-- **Layout:** Responsive `Dock` and `TableLayoutPanel` two-column workbench (`ClientSize = 1140x720`, `MinimumSize = 1040x680`) keeping queue, paths, presets, and parameters visible together while adapting cleanly across default, resized, and maximized windows.
+- **Layout:** Responsive `Dock` and `TableLayoutPanel` two-column workbench (`ClientSize = 1160x680`, `MinimumSize = 1040x680`) keeping queue, paths, presets, and parameters visible together while adapting cleanly across default, resized, and maximized windows.
 - **UI States (R-27):** Every data surface renders explicit empty, loading, and error states (queue empty prompt, preset search empty match state, media info default/probing text, log idle/running text, compatibility warning banner).
 - **Keyboard & Screen Readers (R-32, R-39):**
   - `TabIndex` follows visual order across sidebar, toolbar, I/O strip, queue, all 4 inspector tabs, and statusbar, with each `Label` immediately preceding its paired control.

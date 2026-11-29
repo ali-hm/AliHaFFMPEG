@@ -18,7 +18,7 @@ AliHaFFMPEG/
 │   ├── launch.json                 # Debug launch profiles for Debug net10.0-windows
 │   └── tasks.json                  # dotnet build / clean tasks
 ├── AliHaFFMPEG/                    # WinForms Desktop UI (net10.0-windows)
-│   ├── Program.cs                  # STA entry, SystemAware DPI, Dark/Classic color mode, global exception hooks
+│   ├── Program.cs                  # STA entry, -Embedding COM host dispatch, SystemAware DPI, Dark/Classic color mode, global exception hooks
 │   ├── WorkbenchTheme.cs           # Dark Studio palette tokens, DWM dark titlebar, owner-draw tabs, High Contrast fallback
 │   ├── MainForm.cs / .Designer.cs / .resx
 │   ├── AboutForm.cs / .Designer.cs
@@ -26,16 +26,22 @@ AliHaFFMPEG/
 │   ├── PresetNameForm.cs / .Designer.cs / .resx
 │   ├── AppIcon.cs                  # Embedded icon loader ("AliHaFFMPEG.app.ico")
 │   ├── ConversionItem.cs           # QueueItem DTO + QueueStatus enum
+│   ├── Assets/
+│   │   └── StoreLogo.png           # 150x150 Windows 11 sparse-package shell icon asset
 │   ├── app.ico                     # Embedded application icon
-│   ├── AliHaFFMPEG.csproj          # Version source of truth (<Version>2.2.0</Version>)
+│   ├── AliHaFFMPEG.csproj          # Version source of truth (<Version>2.2.0</Version>) + sidecar build target
 │   ├── AliHaFFMPEG.csproj.user     # Legacy tracked IDE user hints
 │   └── publish commands.txt        # Local single-file publish & release usage notes
 ├── AliHaFFMPEG.Core/               # UI-free Core Library (net10.0)
-│   ├── AliHaFFMPEG.Core.csproj     # Grants InternalsVisibleTo to AliHaFFMPEG.Core.Tests
+│   ├── AliHaFFMPEG.Core.csproj     # AllowUnsafeBlocks + InternalsVisibleTo (AliHaFFMPEG, AliHaFFMPEG.Core.Tests)
 │   ├── CommandBuilder.cs           # FFmpeg argv generation, 2-pass bitrate math, CLI preview formatting
 │   ├── CompatibilityChecker.cs     # Codec/container/subtitle/filter warnings & positional ExtraArgs scan
 │   ├── BuiltInPresets.cs           # 18 built-in presets + human-readable summaries
-│   ├── ContainerCatalog.cs         # 17 output containers + 48 accepted input media extensions
+│   ├── ContainerCatalog.cs         # 17 output containers, 48 input extensions, safe media traversal & folder-drop check
+│   ├── ExplorerContextMenu.cs      # Per-user HKCU + Windows 11 sparse-package Explorer menu install, status & uninstall
+│   ├── SparsePackageManager.cs     # AppxManifest/.msix sidecar packer (AppxPackaging.dll), Dev Mode / elevated deploy & COM shutdown
+│   ├── ExplorerCommandServer.cs    # Out-of-proc STA IExplorerCommand COM ExeServer (-Embedding) + selection filter
+│   ├── SingleInstanceChannel.cs    # Profile-scoped Mutex + NamedPipe launch path forwarding
 │   ├── EncoderCatalog.cs           # Preferred video/audio encoders, -encoders parser, GPU probes
 │   ├── ConversionSettings.cs       # Core settings DTO + QualityMode enum
 │   ├── MyPreset.cs                 # JSON-serialized preset DTO
@@ -48,9 +54,10 @@ AliHaFFMPEG/
 │   ├── UpdateChecker.cs            # GitHub release API parsing, slug validation, SHA256SUMS lookup
 │   ├── Downloader.cs               # Shared HTTPS client, redirect checks, FfmpegManager zip install + rollback
 │   └── AppUpdater.cs               # AppVersion, SHA256 verification, atomic writes, batch self-updater
-├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 299 tests)
-├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 6 tests)
+├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 306 tests)
+├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 8 tests)
 ├── scripts/
+│   ├── Build-SparsePackage.ps1     # Build-time generator for AppxManifest.xml & AliHaFFMPEG.msix sidecars
 │   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
 │   ├── Get-NextVersion.ps1         # SemVer resolver (Major/Minor/Patch) from Conventional Commits and docs/CHANGELOG.md
 │   ├── Get-ReleaseNotes.ps1        # Git log changelog generator between version tags
@@ -82,7 +89,11 @@ AliHaFFMPEG/
 | `CommandBuilder.cs` | `CommandBuilder` (`Build`, `BuildArguments`, `ComputeTargetBitrate`, `FormatCommandLine`, `Validate`) | Builds structured argv lists, 2-pass bitrates, GIF/audio-only/trim/ExtraArgs `-i` ordering | `MainForm`, `CompatibilityChecker`, `EncoderCatalog` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs` |
 | `CompatibilityChecker.cs` | `CompatibilityChecker` (`Validate`, `FindUnexpectedPositionalTokens`) | Non-blocking warnings for muxer/codec/subtitle/filter mismatches and positional `ExtraArgs` | `MainForm` | `CompatibilityAndUpdateTests.cs` |
 | `BuiltInPresets.cs` | `BuiltInPresets` (`All`, `Describe`) | Defines `18` curated presets and formatted summary strings | `MainForm`, `PresetBrowserForm` | `BuiltInPresetsTests.cs` |
-| `ContainerCatalog.cs` | `ContainerOption`, `ContainerCatalog` | Output muxer list (`17`) and media extension allowlist (`48`) | `CommandBuilder`, `CompatibilityChecker`, `MainForm` | `CatalogTests.cs` |
+| `ContainerCatalog.cs` | `ContainerOption`, `MediaIntakeBatch`, `ContainerCatalog` | Output muxer list (`17`), media extension allowlist (`48`), recursive traversal, and single-folder drop helper | `CommandBuilder`, `CompatibilityChecker`, `ExplorerContextMenu`, `MainForm` | `CatalogTests.cs`, `ExplorerAndDragDropTests.cs` |
+| `ExplorerContextMenu.cs` | `ExplorerMenuState`, `ExplorerMenuStatus`, `ExplorerContextMenu` | Per-user `HKCU\Software\Classes` and Windows 11 sparse-package Explorer context menu install, drift status, and uninstall | `AboutForm`, `ExplorerCommandServer` | `ExplorerAndDragDropTests.cs` |
+| `SparsePackageManager.cs` | `SparsePackageManager`, `ISparsePackageBackend` | Builds `AppxManifest.xml`/`AliHaFFMPEG.msix` sidecars (`AppxPackaging.dll`), queries package paths, registers Dev Mode / `-AllowUnsigned` | `ExplorerContextMenu`, `AboutForm`, `ExplorerCommandServer` | `ExplorerAndDragDropTests.cs` |
+| `ExplorerCommandServer.cs` | `ExplorerSelectionEvaluator`, `ExplorerCommandServer` | Out-of-proc COM `-Embedding` `IExplorerCommand` host and selection evaluator for Windows 11 File Explorer | `Program` | `ExplorerAndDragDropTests.cs` |
+| `SingleInstanceChannel.cs` | `SingleInstanceChannel` | Profile-scoped `Mutex` and `NamedPipe` server/client launch path forwarding | `Program`, `MainForm` | `ExplorerAndDragDropTests.cs` |
 | `EncoderCatalog.cs` | `EncoderOption`, `EncoderCatalog` (`DetectAvailableAsync`, `ProbeWorkingHardwareEncodersAsync`) | Filters supported encoders and tests NVENC/QSV/AMF encoders via 1-frame probes | `MainForm`, `CommandBuilder` | `CatalogTests.cs`, `MoreCommandBuilderTests.cs` |
 | `ConversionSettings.cs` | `QualityMode`, `ConversionSettings` | Pure conversion request contract | `MainForm`, `CommandBuilder`, `CompatibilityChecker` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs` |
 | `MyPreset.cs` | `MyPreset` | JSON DTO for built-in and `%APPDATA%\AliHaFFMPEG\presets.json` presets | `MainForm`, `BuiltInPresets`, `PresetBrowserForm` | `BuiltInPresetsTests.cs` |
@@ -100,9 +111,9 @@ AliHaFFMPEG/
 
 | File | Primary Types | Responsibility | Key Collaborators |
 |---|---|---|---|
-| `Program.cs` | `Program` | Entry point, `HighDpiMode.SystemAware`, global exception dialog hooks | `MainForm` |
-| `MainForm.cs` / `.Designer.cs` | `MainForm`, `CRFItem`, `UiSettings` | Queue orchestration, `Settings` bindings, `presets.json`/`settings.json`, conversion runner, High Contrast theming | All `Core` modules, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `AppIcon` |
-| `AboutForm.cs` / `.Designer.cs` | `AboutForm` | Version/ffmpeg readout, update check/download/install trigger, FFmpeg downloader | `AppVersion`, `UpdateChecker`, `Downloader`, `FfmpegManager`, `AppUpdater`, `FfmpegLocator` |
+| `Program.cs` | `Program` | Entry point, `HighDpiMode.SystemAware`, profile-scoped single-instance pipe/mutex coordination, global exception dialog hooks | `MainForm`, `SingleInstanceChannel` |
+| `MainForm.cs` / `.Designer.cs` | `MainForm`, `CRFItem`, `UiSettings` | Queue orchestration, whole-workbench drag-drop & `txtDestFolder` folder drop, CLI/IPC path intake, `Settings` bindings, `presets.json`/`settings.json`, conversion runner, High Contrast theming | All `Core` modules, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `AppIcon` |
+| `AboutForm.cs` / `.Designer.cs` | `AboutForm` | Version/ffmpeg readout, update check/download/install trigger, FFmpeg downloader, opt-in Explorer context menu toggle | `AppVersion`, `UpdateChecker`, `Downloader`, `FfmpegManager`, `AppUpdater`, `FfmpegLocator`, `ExplorerContextMenu` |
 | `PresetBrowserForm.cs` / `.Designer.cs` | `PresetBrowserForm` | Modal searchable/browsable list of all `18` built-in presets | `BuiltInPresets`, `MainForm`, `AppIcon` |
 | `PresetNameForm.cs` / `.Designer.cs` | `PresetNameForm` | Modal dialog validating non-blank custom preset names | `MainForm`, `AppIcon` |
 | `ConversionItem.cs` | `QueueStatus`, `QueueItem` | Per-file queue status (`Pending`/`Converting`/`Done`/`Failed`/`Canceled`), media metadata, error text | `MainForm` |
@@ -112,8 +123,8 @@ AliHaFFMPEG/
 
 | Project / Area | Files | Scope |
 |---|---|---|
-| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ParserTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `299` headless unit/integration tests covering Core logic, locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, and `cmd.exe /c` batch abort |
-| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `6` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` isolation and real `ffmpeg.exe` |
+| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `306` headless unit/integration tests covering Core logic, locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
+| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `8` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
 | CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---

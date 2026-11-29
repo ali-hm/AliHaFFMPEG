@@ -4,9 +4,11 @@
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>disable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="AliHaFFMPEG" />
         <InternalsVisibleTo Include="AliHaFFMPEG.Core.Tests" />
     </ItemGroup>
 
