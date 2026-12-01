@@ -17,6 +17,27 @@ namespace AliHaFFMPEG.Core
         Compact
     }
 
+    public enum WorkerConcurrencyMode
+    {
+        Auto = 0,
+        One = 1,
+        Two = 2,
+        Three = 3,
+        Four = 4
+    }
+
+    public enum HardwarePipelineMode
+    {
+        Auto = 0,
+        ForceCpu = 1
+    }
+
+    public enum HdrHandlingMode
+    {
+        Auto = 0,
+        DisableToneMapping = 1
+    }
+
     /// <summary>UI-independent description of one conversion. Built by the form, consumed by CommandBuilder.</summary>
     public class ConversionSettings
     {
@@ -42,6 +63,10 @@ namespace AliHaFFMPEG.Core
         public double? TrimStartSeconds { get; set; }
         public double? TrimEndSeconds { get; set; }
         public string ExtraArgs { get; set; }
+        public HardwarePipelineMode HardwarePipeline { get; set; } = HardwarePipelineMode.Auto;
+        public HdrHandlingMode HdrMode { get; set; } = HdrHandlingMode.Auto;
+        public bool TwoPassLoudnorm { get; set; }
+        public bool ChunkedParallel { get; set; }
 
         public ConversionSettings Clone()
         {

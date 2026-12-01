@@ -17,6 +17,38 @@ namespace AliHaFFMPEG.Core
         }
     }
 
+    /// <summary>Immutable capability snapshot probed from the active ffmpeg binary and GPU drivers.</summary>
+    public sealed class EncoderCapabilities
+    {
+        public EncoderCapabilities(
+            IEnumerable<string> availableEncoders = null,
+            IEnumerable<string> availableFilters = null,
+            IEnumerable<string> availableHwAccels = null,
+            IEnumerable<string> workingHardwareEncoders = null,
+            bool supportsVmafThreads = false)
+        {
+            AvailableEncoders = availableEncoders != null
+                ? new HashSet<string>(availableEncoders, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AvailableFilters = availableFilters != null
+                ? new HashSet<string>(availableFilters, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AvailableHwAccels = availableHwAccels != null
+                ? new HashSet<string>(availableHwAccels, StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            WorkingHardwareEncoders = workingHardwareEncoders != null
+                ? workingHardwareEncoders.Where(x => !string.IsNullOrEmpty(x)).ToList()
+                : new List<string>();
+            SupportsVmafThreads = supportsVmafThreads;
+        }
+
+        public HashSet<string> AvailableEncoders { get; }
+        public HashSet<string> AvailableFilters { get; }
+        public HashSet<string> AvailableHwAccels { get; }
+        public IReadOnlyList<string> WorkingHardwareEncoders { get; }
+        public bool SupportsVmafThreads { get; }
+    }
+
     /// <summary>Preferred encoders with friendly labels, filtered by what the installed ffmpeg actually supports.</summary>
     public static class EncoderCatalog
     {
@@ -27,6 +59,7 @@ namespace AliHaFFMPEG.Core
             new EncoderOption { Name = "libvpx-vp9", Label = "libvpx-vp9  (VP9 - WebM)" },
             new EncoderOption { Name = "libaom-av1", Label = "libaom-av1  (AV1 - newest, slow)" },
             new EncoderOption { Name = "libsvtav1", Label = "libsvtav1  (AV1 - fast)" },
+            new EncoderOption { Name = "libvvenc", Label = "libvvenc  (H.266 / VVC - highest compression, very slow)" },
             new EncoderOption { Name = "libvpx", Label = "libvpx  (VP8 - WebM)" },
             new EncoderOption { Name = "mpeg4", Label = "mpeg4  (DivX/Xvid players)" },
             new EncoderOption { Name = "mpeg2video", Label = "mpeg2video  (DVD / very old players)" },
@@ -139,7 +172,8 @@ namespace AliHaFFMPEG.Core
             {
                 var line = rawLine.TrimEnd('\r');
                 var tokens = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                if (tokens.Length < 3 || tokens[0].Length != 3)
+                // FFmpeg <=6 uses 3 flag chars (TSC); FFmpeg 7+ uses 2 flag chars (TS).
+                if (tokens.Length < 3 || (tokens[0].Length != 2 && tokens[0].Length != 3))
                 {
                     continue;
                 }
@@ -152,6 +186,101 @@ namespace AliHaFFMPEG.Core
             }
 
             return names;
+        }
+
+        /// <summary>Parses the output of "ffmpeg -hwaccels" into the set of supported hardware acceleration APIs.</summary>
+        public static HashSet<string> ParseHwAccelList(string output)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(output))
+            {
+                return names;
+            }
+
+            foreach (var rawLine in output.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (string.IsNullOrEmpty(line) ||
+                    line.StartsWith("Hardware acceleration", StringComparison.OrdinalIgnoreCase) ||
+                    line.EndsWith(":", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var token = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (!string.IsNullOrEmpty(token))
+                {
+                    names.Add(token);
+                }
+            }
+
+            return names;
+        }
+
+        /// <summary>Checks "ffmpeg -h filter=libvmaf" output for n_threads option support.</summary>
+        public static bool ParseVmafThreadSupport(string helpOutput)
+        {
+            return !string.IsNullOrEmpty(helpOutput) &&
+                   helpOutput.IndexOf("n_threads", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>Async query for available hardware acceleration APIs.</summary>
+        public static async Task<HashSet<string>> DetectHwAccelsAsync(string ffmpegPath, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffmpegPath, new[] { "-hide_banner", "-hwaccels" }, 15000, ct).ConfigureAwait(false);
+            return string.IsNullOrEmpty(output)
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : ParseHwAccelList(output);
+        }
+
+        /// <summary>Async query verifying whether the installed libvmaf filter exposes n_threads.</summary>
+        public static async Task<bool> DetectVmafThreadSupportAsync(string ffmpegPath, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                return false;
+            }
+
+            var output = await ProcessRunner.CaptureStdoutAsync(
+                ffmpegPath, new[] { "-hide_banner", "-h", "filter=libvmaf" }, 10000, ct).ConfigureAwait(false);
+            return ParseVmafThreadSupport(output);
+        }
+
+        /// <summary>Probes encoders, filters, hwaccels, libvmaf threading, and working GPU encoders in one snapshot.</summary>
+        public static async Task<EncoderCapabilities> DetectCapabilitiesAsync(string ffmpegPath, CancellationToken ct = default)
+        {
+            if (string.IsNullOrEmpty(ffmpegPath))
+            {
+                return new EncoderCapabilities();
+            }
+
+            var encTask = DetectAvailableAsync(ffmpegPath, ct);
+            var fltTask = DetectFiltersAsync(ffmpegPath, ct);
+            var hwTask = DetectHwAccelsAsync(ffmpegPath, ct);
+            await Task.WhenAll(encTask, fltTask, hwTask).ConfigureAwait(false);
+
+            var encoders = await encTask.ConfigureAwait(false);
+            var filters = await fltTask.ConfigureAwait(false);
+            var hwAccels = await hwTask.ConfigureAwait(false);
+
+            var vmafThreadsTask = filters.Contains("libvmaf")
+                ? DetectVmafThreadSupportAsync(ffmpegPath, ct)
+                : Task.FromResult(false);
+            var workingHwTask = ProbeWorkingHardwareEncodersAsync(ffmpegPath, encoders, ct);
+            await Task.WhenAll(vmafThreadsTask, workingHwTask).ConfigureAwait(false);
+
+            return new EncoderCapabilities(
+                encoders,
+                filters,
+                hwAccels,
+                await workingHwTask.ConfigureAwait(false),
+                await vmafThreadsTask.ConfigureAwait(false));
         }
 
         /// <summary>Async filter query to detect optional filters like libvmaf.</summary>
@@ -269,6 +398,11 @@ namespace AliHaFFMPEG.Core
             if (name.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
             {
                 return name + " - AMD hardware encoder (fast)";
+            }
+
+            if (name.EndsWith("_mf", StringComparison.OrdinalIgnoreCase))
+            {
+                return name + " - Windows Media Foundation hardware encoder (fast)";
             }
 
             return name;

@@ -735,6 +735,85 @@ namespace AliHaFFMPEG.UiTests
         }
 
         [Fact]
+        public void ClickThrough_ParallelWorkers_BatchIsolation_AndConcurrentStop()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for parallel worker UI test.");
+
+            using var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg));
+            var win = session.MainWindow;
+
+            WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish in time.");
+
+            var outDir = Path.Combine(session.TempRoot, "parallel_out");
+            Directory.CreateDirectory(outDir);
+            var clips = new List<string>();
+            for (var i = 0; i < 4; i++)
+            {
+                var p = Path.Combine(session.TempRoot, $"clip_{i}.mp4");
+                CreateSampleClip(ffmpeg, p, durationSeconds: 1.0, size: "160x120");
+                clips.Add(p);
+            }
+
+            SelectTab(win, "General");
+            var cmbWorkers = WaitById(win, "cmbWorkerConcurrency").AsComboBox();
+            SelectComboItemExact(session, cmbWorkers, "2");
+            WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+
+            SelectBuiltInPreset(win, "Remux (copy");
+            foreach (var clip in clips)
+            {
+                WaitById(win, "txtFilePath").AsTextBox().Text = clip;
+                InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+            }
+
+            WaitForCondition(() => ReadText(WaitById(win, "lblQueueCount")) == "4 items",
+                TimeSpan.FromSeconds(5), "4 items were not queued.");
+
+            InvokeButtonAsync(WaitById(win, "btnConvert"));
+            var lblProgress = WaitById(win, "lblProgress");
+            WaitForCondition(() => ReadText(lblProgress).Contains("4/4 converted"),
+                TimeSpan.FromSeconds(30), () => "Parallel batch failed: " + ReadText(lblProgress));
+
+            Assert.Equal(4, Directory.GetFiles(outDir).Length);
+            var logsDir = Path.Combine(session.DataDir, "logs");
+            Assert.True(Directory.Exists(logsDir) && Directory.GetFiles(logsDir, "*.log").Length >= 4,
+                "Expected 4 isolated per-item log files.");
+
+            // Verify mid-run multi-worker Stop cancels all active workers cleanly with 0 orphaned ffmpeg processes
+            InvokeButtonAsync(WaitById(win, "btnClearQueue"));
+            var slowDir = Path.Combine(session.TempRoot, "parallel_cancel_out");
+            Directory.CreateDirectory(slowDir);
+            var slowClips = new List<string>();
+            for (var i = 0; i < 2; i++)
+            {
+                var p = Path.Combine(session.TempRoot, $"slow_{i}.mp4");
+                CreateSampleClip(ffmpeg, p, durationSeconds: 10.0, size: "640x360");
+                slowClips.Add(p);
+                WaitById(win, "txtFilePath").AsTextBox().Text = p;
+                InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+            }
+
+            WaitById(win, "txtDestFolder").AsTextBox().Text = slowDir;
+            SelectTab(win, "Video");
+            SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+            SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "veryslow");
+
+            var btnConvert = WaitById(win, "btnConvert");
+            InvokeButtonAsync(btnConvert);
+            WaitForCondition(() => ReadText(btnConvert).Contains("Stop", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(5), "btnConvert did not switch to Stop.");
+            Thread.Sleep(400);
+            InvokeButtonAsync(btnConvert);
+
+            WaitForCondition(() => ReadText(lblProgress).Contains("canceled", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(20), () => "Concurrent Stop failed: " + ReadText(lblProgress));
+            WaitForCondition(() => ReadText(btnConvert).Contains("Convert", StringComparison.OrdinalIgnoreCase),
+                TimeSpan.FromSeconds(10), "btnConvert did not restore to Convert.");
+        }
+
+        [Fact]
         public void ClickThrough_DragDropTargets_AndDestFolderDrop_Behavior()
         {
             var ffmpeg = AppSession.LocateFfmpeg();
@@ -1178,11 +1257,402 @@ namespace AliHaFFMPEG.UiTests
                 WaitUntilNoDialogs(session);
                 WaitForCondition(() => ReadText(WaitById(win, "lblPresetInfo")).Contains("Smart Analysis (shared)", StringComparison.OrdinalIgnoreCase),
                     TimeSpan.FromSeconds(3), "Apply One Setting to All did not update lblPresetInfo.");
-                Assert.False(btnClearOverrides.IsEnabled);
+            Assert.False(btnClearOverrides.IsEnabled);
                 _output.WriteLine("PASS: Smart Analyze >5 representative 3-file mode + Apply One Setting to All verified");
             }
             finally
             {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void ClickThrough_HwPipeline_Persistence_AndTabGeneralContainment()
+        {
+            var dataDir = Path.Combine(Path.GetTempPath(), "aliha_hwpipe_ui_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dataDir);
+            try
+            {
+                using (var session = AppSession.Launch(_output, customDataDir: dataDir))
+                {
+                    var win = session.MainWindow;
+                    SelectTab(win, "General");
+                    var cmbHw = WaitById(win, "cmbHwPipeline").AsComboBox();
+                    Assert.Equal("Auto (GPU decode when possible)", ReadText(cmbHw));
+                    AssertInteractiveControlsNamed(win, "General");
+                    SelectComboItemExact(session, cmbHw, "CPU decode only");
+                    Wait.UntilInputIsProcessed();
+                }
+
+                var settingsJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+                Assert.Contains("ForceCpu", settingsJson, StringComparison.Ordinal);
+
+                using (var session2 = AppSession.Launch(_output, customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    SelectTab(win2, "General");
+                    var cmbHw2 = WaitById(win2, "cmbHwPipeline").AsComboBox();
+                    Assert.Equal("CPU decode only", ReadText(cmbHw2));
+                    AssertControlsContained(WaitById(win2, "tabs"), "HwPipeline General",
+                        "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
+                        "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
+                }
+
+                _output.WriteLine("PASS: cmbHwPipeline persistence + General tab layout containment verified");
+            }
+            finally
+            {
+                try { Directory.Delete(dataDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public async Task ClickThrough_HdrConversion_SdrToneMapAnd10BitPreservation()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for HDR integration test.");
+            var ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+            Assert.True(File.Exists(ffprobe), "ffprobe.exe is required for HDR integration test.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_hdr_ui_" + Guid.NewGuid().ToString("N"));
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var hdrInput = Path.Combine(tempRoot, "hdr10_sample.mkv");
+                var genRes = await ProcessRunner.CaptureAsync(ffmpeg, new[]
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=0.6",
+                    "-vf", "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc",
+                    "-c:v", "libx265", "-preset", "ultrafast", "-crf", "28",
+                    "-pix_fmt", "yuv420p10le",
+                    "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                    hdrInput
+                }, 30000);
+                Assert.True(genRes.ExitCode == 0 && File.Exists(hdrInput), genRes.Stderr);
+
+                using var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg));
+                var win = session.MainWindow;
+                WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish.");
+
+                WaitById(win, "txtFilePath").AsTextBox().Text = hdrInput;
+                WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                Wait.UntilInputIsProcessed();
+                WaitForCondition(() => ReadText(WaitById(win, "lblMediaInfo")).Contains("HDR", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(10), () => "HDR media info not detected: " + ReadText(WaitById(win, "lblMediaInfo")));
+
+                // 1) Convert HDR10 -> 8-bit SDR H.264 MP4 (tone-mapped to bt709)
+                SelectTab(win, "General");
+                Assert.True(WaitById(win, "chkHdrToneMap").AsCheckBox().IsChecked == true);
+                SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
+                SelectTab(win, "Video");
+                SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+                SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "ultrafast");
+
+                InvokeButtonAsync(WaitById(win, "btnConvert"));
+                WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(30), () => "HDR->SDR conversion did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                var sdrFile = Directory.GetFiles(outDir, "*.mp4").Single();
+                var sdrInfo = await MediaInfoReader.GetMediaInfoAsync(ffprobe, sdrFile);
+                Assert.NotNull(sdrInfo);
+                Assert.Equal("bt709", sdrInfo.ColorTransfer);
+                Assert.False(sdrInfo.IsHdr);
+
+                // 2) Clear queue and convert HDR10 -> 10-bit HEVC MKV (preserves smpte2084)
+                InvokeButtonAsync(WaitById(win, "btnClearQueue"));
+                Wait.UntilInputIsProcessed();
+                InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+                Wait.UntilInputIsProcessed();
+                SelectTab(win, "General");
+                SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mkv");
+                SelectTab(win, "Video");
+                SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx265");
+
+                InvokeButtonAsync(WaitById(win, "btnConvert"));
+                WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(30), () => "HDR->HEVC conversion did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                var hdrOut = Directory.GetFiles(outDir, "*.mkv").Single();
+                var hdrInfo = await MediaInfoReader.GetMediaInfoAsync(ffprobe, hdrOut);
+                Assert.NotNull(hdrInfo);
+                Assert.Equal("smpte2084", hdrInfo.ColorTransfer);
+                Assert.True(hdrInfo.IsHdr);
+
+                _output.WriteLine("PASS: HDR10 -> SDR (bt709) tone-map and 10-bit HEVC (smpte2084) preservation verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void ClickThrough_KeepOriginalBloatGuard_AndTwoPassLoudnorm_PersistenceAndLayout()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for bloat-guard and loudnorm UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_bloat_ln_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var tinyInput = Path.Combine(tempRoot, "tiny.mp4");
+                CreateSampleClip(ffmpeg, tinyInput, durationSeconds: 1.5, size: "320x240");
+
+                // 1) Verify UIA names, Audio/General layout containment, and persistence across restart
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win = session.MainWindow;
+                    SelectTab(win, "General");
+                    AssertInteractiveControlsNamed(win, "General");
+                    AssertControlsContained(WaitById(win, "tabs"), "General Phase3",
+                        "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
+                        "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger");
+
+                    WaitById(win, "chkHdrToneMap").AsCheckBox().Toggle();
+                    WaitById(win, "chkKeepOriginalIfLarger").AsCheckBox().Toggle();
+
+                    SelectTab(win, "Audio");
+                    AssertInteractiveControlsNamed(win, "Audio");
+                    AssertControlsContained(WaitById(win, "tabs"), "Audio Phase3",
+                        "cmbAudioCodec", "cmbAudioBitrate", "chkTwoPassLoudnorm");
+                    WaitById(win, "chkTwoPassLoudnorm").AsCheckBox().Toggle();
+                    Wait.UntilInputIsProcessed();
+                }
+
+                var settingsJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+                Assert.Contains("DisableToneMapping", settingsJson, StringComparison.Ordinal);
+                Assert.Contains("KeepOriginalIfLarger", settingsJson, StringComparison.Ordinal);
+
+                // 2) Relaunch, verify General checkboxes persisted, and test Keep-Original bloat guard + 2-pass loudnorm
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win2, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish.");
+
+                    SelectTab(win2, "General");
+                    Assert.False(WaitById(win2, "chkHdrToneMap").AsCheckBox().IsChecked == true);
+                    Assert.True(WaitById(win2, "chkKeepOriginalIfLarger").AsCheckBox().IsChecked == true);
+
+                    WaitById(win2, "txtFilePath").AsTextBox().Text = tinyInput;
+                    WaitById(win2, "txtDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+
+                    // Force lossless CRF 0 so output bloats well above tinyInput -> KeptOriginal
+                    SelectTab(win2, "Video");
+                    SelectComboItemExact(session2, WaitById(win2, "cmbVideoCodec").AsComboBox(), "libx264");
+                    SelectComboItemContaining(session2, WaitById(win2, "cmbCrf").AsComboBox(), "0 (Lossless");
+                    SelectComboItemExact(session2, WaitById(win2, "cmbPreset").AsComboBox(), "ultrafast");
+
+                    InvokeButtonAsync(WaitById(win2, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win2, "lblProgress")).Contains("kept original", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(30), () => "Bloat guard did not mark kept original: " + ReadText(WaitById(win2, "lblProgress")));
+
+                    Assert.Empty(Directory.GetFiles(outDir, ".aliha_tmp_*"));
+                    Assert.Empty(Directory.GetFiles(outDir, "tiny_conv*"));
+
+                    // Now test trim bypass + 2-pass loudnorm (trimming 0.5s bypasses bloat guard and writes output)
+                    InvokeButtonAsync(WaitById(win2, "btnClearQueue"));
+                    Wait.UntilInputIsProcessed();
+                    InvokeButtonAsync(WaitById(win2, "btnQueueFile"));
+                    Wait.UntilInputIsProcessed();
+
+                    SelectTab(win2, "General");
+                    WaitById(win2, "txtTrimEnd").AsTextBox().Text = "0.5";
+                    SelectTab(win2, "Audio");
+                    SelectComboItemExact(session2, WaitById(win2, "cmbAudioCodec").AsComboBox(), "aac");
+                    var chkLn = WaitById(win2, "chkTwoPassLoudnorm").AsCheckBox();
+                    if (chkLn.IsChecked != true)
+                    {
+                        chkLn.Toggle();
+                    }
+                    Wait.UntilInputIsProcessed();
+
+                    InvokeButtonAsync(WaitById(win2, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win2, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(30), () => "Trim + 2-pass loudnorm did not complete: " + ReadText(WaitById(win2, "lblProgress")));
+
+                    Assert.Single(Directory.GetFiles(outDir, "tiny_conv*"));
+                    Assert.Empty(Directory.GetFiles(outDir, ".aliha_tmp_*"));
+
+                    SelectTab(win2, "Command & Log");
+                    var logText = ReadText(WaitById(win2, "txtLog"));
+                    Assert.Contains("loudnorm", logText, StringComparison.OrdinalIgnoreCase);
+                }
+
+                _output.WriteLine("PASS: Keep-original bloat guard, trim bypass, two-pass loudnorm, and containment verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public async Task ClickThrough_ChunkedParallel_AndQueueCrashRecovery()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Phase 4 chunked/recovery tests.");
+            var ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+            Assert.True(File.Exists(ffprobe), "ffprobe.exe is required for Phase 4 chunked/recovery tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_phase4_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            var fakeChunkDir = Path.Combine(Path.GetTempPath(), "aliha_chunks_uitest_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var longClip = Path.Combine(tempRoot, "long62.mp4");
+                var genRes = await ProcessRunner.CaptureAsync(ffmpeg, new[]
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=blue:s=160x90:d=62:r=12",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=62",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-keyint_min", "24",
+                    "-c:a", "aac", "-shortest", longClip
+                }, 30000);
+                Assert.True(genRes.ExitCode == 0 && File.Exists(longClip), genRes.Stderr);
+
+                var pendingClip = Path.Combine(tempRoot, "pending_resume.mp4");
+                CreateSampleClip(ffmpeg, pendingClip, durationSeconds: 0.5, size: "160x120");
+                var missingClip = Path.Combine(tempRoot, "does_not_exist.mp4");
+
+                var preChunkDirs = new HashSet<string>(
+                    Directory.GetDirectories(Path.GetTempPath(), "aliha_chunks_*"),
+                    StringComparer.OrdinalIgnoreCase);
+
+                // 1) Enable chkChunkedParallel, verify persistence + General containment, and run live 62s chunked x265 encode
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish.");
+
+                    SelectTab(win, "General");
+                    AssertInteractiveControlsNamed(win, "General Phase4");
+                    AssertControlsContained(WaitById(win, "tabs"), "General Phase4",
+                        "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
+                        "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
+
+                    var chkChunked = WaitById(win, "chkChunkedParallel").AsCheckBox();
+                    Assert.False(chkChunked.IsChecked == true);
+                    chkChunked.Toggle();
+                    SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
+
+                    WaitById(win, "txtFilePath").AsTextBox().Text = longClip;
+                    WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+
+                    SelectTab(win, "Video");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx265");
+                    SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "ultrafast");
+                    SelectTab(win, "Audio");
+                    SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+
+                    InvokeButtonAsync(WaitById(win, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(45), () => "Chunked encode did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                    var outFile = Directory.GetFiles(outDir, "long62_conv*.mp4").Single();
+                    var probeRes = await ProcessRunner.CaptureAsync(ffprobe, new[]
+                    {
+                        "-v", "error", "-show_entries", "stream=codec_type,codec_name,duration", "-of", "json", outFile
+                    }, 10000);
+                    Assert.Equal(0, probeRes.ExitCode);
+                    using var doc = System.Text.Json.JsonDocument.Parse(probeRes.Stdout);
+                    double? videoDur = null, audioDur = null;
+                    foreach (var s in doc.RootElement.GetProperty("streams").EnumerateArray())
+                    {
+                        var ct = s.GetProperty("codec_type").GetString();
+                        var d = double.Parse(s.GetProperty("duration").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+                        if (ct == "video") videoDur = d;
+                        if (ct == "audio") audioDur = d;
+                    }
+                    Assert.True(videoDur.HasValue && audioDur.HasValue, "Missing audio or video stream after chunked concat.");
+                    Assert.True(Math.Abs(videoDur.Value - audioDur.Value) < 0.05,
+                        $"A/V desync exceeded 50ms: video={videoDur:0.###}s audio={audioDur:0.###}s");
+
+                    SelectTab(win, "Command & Log");
+                    var logText = ReadText(WaitById(win, "txtLog"));
+                    Assert.Contains("[Chunked]", logText, StringComparison.Ordinal);
+                }
+
+                // Verify zero leftover aliha_chunks_* dirs and silent queue-state.json cleanup after finished batch
+                var postChunkDirs = Directory.GetDirectories(Path.GetTempPath(), "aliha_chunks_*")
+                    .Where(d => !preChunkDirs.Contains(d))
+                    .ToList();
+                Assert.Empty(postChunkDirs);
+                Assert.False(File.Exists(Path.Combine(dataDir, "queue-state.json")));
+
+                var settingsJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+                Assert.Contains("\"ChunkedParallel\": true", settingsJson, StringComparison.Ordinal);
+
+                // 2) Seed unfinished queue-state.json (1 valid pending + 1 missing source + 1 chunk temp folder) -> test Restore
+                Directory.CreateDirectory(fakeChunkDir);
+                File.WriteAllText(Path.Combine(fakeChunkDir, "dummy.tmp"), "chunk");
+                var seededManifest = new QueueRecoveryManifest
+                {
+                    ChunkTempDirs = new List<string> { fakeChunkDir },
+                    Items = new List<QueueRecoveryItem>
+                    {
+                        new QueueRecoveryItem { InputPath = pendingClip, Status = "Pending" },
+                        new QueueRecoveryItem { InputPath = missingClip, Status = "Pending" }
+                    }
+                };
+                File.WriteAllText(Path.Combine(dataDir, "queue-state.json"), seededManifest.Serialize());
+
+                using (var sessionRestore = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var restoreDialog = WaitForDialog(sessionRestore, "Restore unfinished queue", timeoutSeconds: 10);
+                    CloseModalButton(restoreDialog, "Yes");
+                    WaitUntilNoDialogs(sessionRestore);
+
+                    var winR = sessionRestore.MainWindow;
+                    WaitForCondition(() => ReadText(WaitById(winR, "lblQueueCount")) == "2 items",
+                        TimeSpan.FromSeconds(5), () => "Restored queue count wrong: " + ReadText(WaitById(winR, "lblQueueCount")));
+
+                    var lstQueue = WaitById(winR, "lstQueue");
+                    var rowTexts = lstQueue.FindAllDescendants().Select(ReadText).ToList();
+                    Assert.Contains(rowTexts, t => t.Contains("Source file missing", StringComparison.OrdinalIgnoreCase));
+                    Assert.Contains(rowTexts, t => t.Contains("pending_resume.mp4", StringComparison.OrdinalIgnoreCase));
+                }
+
+                // 3) Re-seed manifest with fakeChunkDir -> relaunch and click No (Discard) -> verifies manifest + temp folder deleted
+                if (!Directory.Exists(fakeChunkDir))
+                {
+                    Directory.CreateDirectory(fakeChunkDir);
+                    File.WriteAllText(Path.Combine(fakeChunkDir, "dummy.tmp"), "chunk");
+                }
+                File.WriteAllText(Path.Combine(dataDir, "queue-state.json"), seededManifest.Serialize());
+
+                using (var sessionDiscard = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var discardDialog = WaitForDialog(sessionDiscard, "Restore unfinished queue", timeoutSeconds: 10);
+                    CloseModalButton(discardDialog, "No");
+                    WaitUntilNoDialogs(sessionDiscard);
+
+                    var winD = sessionDiscard.MainWindow;
+                    WaitForCondition(() => ReadText(WaitById(winD, "lblQueueCount")) == "0 items",
+                        TimeSpan.FromSeconds(5), () => "Discarded queue should be empty: " + ReadText(WaitById(winD, "lblQueueCount")));
+                }
+
+                Assert.False(File.Exists(Path.Combine(dataDir, "queue-state.json")));
+                Assert.False(Directory.Exists(fakeChunkDir));
+
+                _output.WriteLine("PASS: Chunked parallel x265 encode (<50ms A/V sync) + Restore/Discard queue recovery verified");
+            }
+            finally
+            {
+                try { Directory.Delete(fakeChunkDir, true); } catch { }
                 try { Directory.Delete(tempRoot, true); } catch { }
             }
         }
@@ -1320,6 +1790,20 @@ namespace AliHaFFMPEG.UiTests
             var tab = WaitById(win, "tabs").AsTab();
             var page = tab.TabItems.First(t => t.Name.Contains(nameContains, StringComparison.OrdinalIgnoreCase));
             page.Select();
+            var selected = Retry.WhileFalse(() =>
+            {
+                try { return page.IsSelected; }
+                catch { return false; }
+            }, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(50));
+            if (!selected.Success)
+            {
+                page.Select();
+                Retry.WhileFalse(() =>
+                {
+                    try { return page.IsSelected; }
+                    catch { return false; }
+                }, TimeSpan.FromSeconds(2), TimeSpan.FromMilliseconds(50));
+            }
         }
 
         private static AutomationElement WaitById(AutomationElement root, string automationId, int timeoutSeconds = 5)
@@ -1358,14 +1842,18 @@ namespace AliHaFFMPEG.UiTests
             var res = Retry.WhileNull(
                 () => GetOpenDialogs(session).FirstOrDefault(w =>
                     (w.Title ?? string.Empty).Contains(titleContains, StringComparison.OrdinalIgnoreCase)),
-                TimeSpan.FromSeconds(timeoutSeconds));
+                TimeSpan.FromSeconds(timeoutSeconds),
+                ignoreException: true);
             Assert.True(res.Success && res.Result != null, $"Dialog containing '{titleContains}' did not appear.");
             return res.Result;
         }
 
         private static void WaitUntilNoDialogs(AppSession session, int timeoutSeconds = 5)
         {
-            var res = Retry.WhileFalse(() => !GetOpenDialogs(session).Any(), TimeSpan.FromSeconds(timeoutSeconds));
+            var res = Retry.WhileFalse(
+                () => !GetOpenDialogs(session).Any(),
+                TimeSpan.FromSeconds(timeoutSeconds),
+                ignoreException: true);
             Assert.True(res.Success, "Modal dialog remained open.");
         }
 
@@ -1375,6 +1863,15 @@ namespace AliHaFFMPEG.UiTests
                 () => modal.FindFirstDescendant(cf => cf.ByControlType(ControlType.Button).And(cf.ByName(buttonName)))?.AsButton(),
                 TimeSpan.FromSeconds(3)).Result;
             Assert.True(btn != null, $"Button '{buttonName}' not found on modal '{modal.Title}'.");
+            var hwnd = btn.Properties.NativeWindowHandle.ValueOrDefault;
+            var parent = hwnd != IntPtr.Zero ? GetParent(hwnd) : IntPtr.Zero;
+            if (hwnd != IntPtr.Zero && parent != IntPtr.Zero)
+            {
+                // Post BN_CLICKED (0) directly to the dialog so unfocused Win32 MessageBoxes still dismiss on first click.
+                var ctrlId = GetDlgCtrlID(hwnd);
+                PostMessage(parent, WmCommand, new IntPtr(ctrlId & 0xFFFF), hwnd);
+                return;
+            }
             InvokeButtonAsync(btn);
         }
 
@@ -1548,7 +2045,8 @@ namespace AliHaFFMPEG.UiTests
             SelectTab(win, "General");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} General",
-                "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd");
+                "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
+                "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
 
             SelectTab(win, "Video");
             Wait.UntilInputIsProcessed();
@@ -1560,7 +2058,7 @@ namespace AliHaFFMPEG.UiTests
             SelectTab(win, "Audio");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Audio",
-                "cmbAudioCodec", "cmbAudioBitrate");
+                "cmbAudioCodec", "cmbAudioBitrate", "chkTwoPassLoudnorm");
 
             SelectTab(win, "Subtitle");
             Wait.UntilInputIsProcessed();

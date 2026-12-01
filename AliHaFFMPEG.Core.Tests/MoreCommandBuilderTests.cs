@@ -377,5 +377,178 @@ namespace AliHaFFMPEG.Core.Tests
                 System.Threading.Thread.CurrentThread.CurrentCulture = prev;
             }
         }
+
+        [Fact]
+        public void HardwareRateControl_NvencMultipass_AmfQvbr_AndQsvLookahead()
+        {
+            var caps = new EncoderCapabilities(
+                availableEncoders: new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "av1_amf", "h264_qsv", "hevc_qsv", "av1_qsv" },
+                availableFilters: new[] { "scale_cuda", "scale_qsv", "vpp_amf" },
+                availableHwAccels: new[] { "cuda", "qsv", "d3d11va" });
+
+            Assert.True(CommandBuilder.SupportsEncoderPreset("h264_amf"));
+            Assert.True(CommandBuilder.SupportsEncoderPreset("av1_amf"));
+
+            var nvencBitrate = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "hevc_nvenc", QualityMode = QualityMode.Bitrate, VideoBitrate = "4000k" },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.Contains("-b:v 4000k ", nvencBitrate);
+            Assert.Contains("-rc vbr ", nvencBitrate);
+            Assert.Contains("-multipass fullres ", nvencBitrate);
+
+            var nvencTargetSize = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "av1_nvenc", QualityMode = QualityMode.TargetSizeMb, TargetSizeMb = 25, AudioBitrate = "128k" },
+                "in.mp4", "out.mkv", totalDurationSeconds: 300, capabilities: caps);
+            Assert.Contains("-rc vbr ", nvencTargetSize);
+            Assert.Contains("-multipass fullres ", nvencTargetSize);
+
+            var amfH264 = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "h264_amf", Crf = 22, EncoderPreset = "slow" },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.Contains("-rc qvbr -qvbr_quality_level 22 ", amfH264);
+            Assert.Contains("-quality high_quality ", amfH264);
+            Assert.Contains("-preanalysis 1 ", amfH264);
+            Assert.Contains("-vbaq 1 ", amfH264);
+            Assert.DoesNotContain("-pa_paq_mode", amfH264);
+
+            var amfAv1 = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "av1_amf", Crf = 30, EncoderPreset = "veryfast" },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.Contains("-rc qvbr -qvbr_quality_level 30 ", amfAv1);
+            Assert.Contains("-quality speed ", amfAv1);
+            Assert.Contains("-preanalysis 1 ", amfAv1);
+            Assert.Contains("-pa_paq_mode 1 ", amfAv1);
+            Assert.DoesNotContain("-vbaq", amfAv1);
+
+            var qsvH264 = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "h264_qsv", Crf = 21 },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.Contains("-look_ahead 1 ", qsvH264);
+            Assert.Contains("-look_ahead_depth 40 ", qsvH264);
+            Assert.Contains("-extbrc 1 ", qsvH264);
+            Assert.Contains("-adaptive_i 1 ", qsvH264);
+            Assert.Contains("-adaptive_b 1 ", qsvH264);
+
+            var qsvHevc = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "hevc_qsv", Crf = 24 },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.DoesNotContain("-look_ahead 1", qsvHevc);
+            Assert.Contains("-look_ahead_depth 40 ", qsvHevc);
+            Assert.Contains("-extbrc 1 ", qsvHevc);
+
+            var qsvAv1 = CommandBuilder.Build(
+                new ConversionSettings { VideoCodec = "av1_qsv", Crf = 29 },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.DoesNotContain("-look_ahead 1", qsvAv1);
+            Assert.Contains("-look_ahead_depth 40 ", qsvAv1);
+
+            // ExtraArgs overrides must never be duplicated or clobbered
+            var overridden = CommandBuilder.Build(
+                new ConversionSettings
+                {
+                    VideoCodec = "h264_nvenc",
+                    QualityMode = QualityMode.Bitrate,
+                    VideoBitrate = "4000k",
+                    ExtraArgs = "-multipass disabled -rc cbr"
+                },
+                "in.mp4", "out.mkv", capabilities: caps);
+            Assert.DoesNotContain("-multipass fullres", overridden);
+            Assert.DoesNotContain("-rc vbr", overridden);
+            Assert.Contains("-multipass disabled -rc cbr", overridden);
+        }
+
+        [Fact]
+        public void SvtAv1Params_AreMergedWithoutClobberingFilmGrain_AndTwoPassLoudnormIsLocaleSafe()
+        {
+            var mergedSvt = CommandBuilder.Build(
+                new ConversionSettings
+                {
+                    VideoCodec = "libsvtav1",
+                    Crf = 34,
+                    PixFormat = "yuv420p10le",
+                    ExtraArgs = "-svtav1-params tune=0:scd=1 -svtav1-params film-grain=8"
+                },
+                "in.mkv", "out.mkv");
+            Assert.Contains("-svtav1-params tune=0:scd=1:film-grain=8", mergedSvt);
+            Assert.Equal(1, mergedSvt.Split("-svtav1-params", StringSplitOptions.None).Length - 1);
+
+            const string loudnormStderr = @"[Parsed_loudnorm_0 @ 0000]
+{
+	""input_i"" : ""-23.45"",
+	""input_tp"" : ""-4.20"",
+	""input_lra"" : ""6.10"",
+	""input_thresh"" : ""-33.80"",
+	""output_i"" : ""-16.02"",
+	""target_offset"" : ""0.35""
+}";
+            const string silentStderr = @"{ ""input_i"" : ""-inf"", ""input_tp"" : ""-inf"", ""input_lra"" : ""0.00"", ""input_thresh"" : ""-inf"", ""target_offset"" : ""inf"" }";
+
+            var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    System.Globalization.CultureInfo.GetCultureInfo("de-DE");
+                Assert.Null(CommandBuilder.TryParseLoudnormJson(silentStderr));
+                var stats = CommandBuilder.TryParseLoudnormJson(loudnormStderr);
+                Assert.NotNull(stats);
+                Assert.Equal(-23.45, stats.InputI, 2);
+                Assert.Equal(0.35, stats.TargetOffset, 2);
+
+                var pass1 = CommandBuilder.BuildLoudnormPass1Arguments(
+                    new ConversionSettings { TwoPassLoudnorm = true, TrimStartSeconds = 1.5, TrimEndSeconds = 12.0 },
+                    "in.mp4");
+                Assert.Contains("loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json", pass1);
+                Assert.Contains("1.5", pass1);
+                Assert.Contains("10.5", pass1);
+
+                var pass2 = CommandBuilder.Build(
+                    new ConversionSettings
+                    {
+                        VideoCodec = "libx264",
+                        Crf = 23,
+                        AudioCodec = "aac",
+                        AudioBitrate = "128k",
+                        TwoPassLoudnorm = true
+                    },
+                    "in.mp4", "out.mp4", loudnormStats: stats);
+                Assert.Contains("loudnorm=I=-16:TP=-1.5:LRA=11:measured_I=-23.45:measured_TP=-4.2:measured_LRA=6.1:measured_thresh=-33.8:offset=0.35:linear=true:print_format=summary", pass2);
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = prev;
+            }
+        }
+
+        [Fact]
+        public void LibVvenc_AndMediaFoundationEncoders_EmitExpectedFlags()
+        {
+            var vvencCmd = CommandBuilder.Build(
+                new ConversionSettings
+                {
+                    VideoCodec = "libvvenc",
+                    Crf = 28,
+                    EncoderPreset = "veryfast",
+                    Tune = "film"
+                },
+                "in.mkv", "out.mp4");
+            Assert.Contains("-c:v libvvenc -qp 28 -qpa 1 -preset faster", vvencCmd);
+            Assert.DoesNotContain("-crf", vvencCmd);
+            Assert.DoesNotContain("-tune", vvencCmd);
+
+            var hevcMf = CommandBuilder.Build(
+                new ConversionSettings
+                {
+                    VideoCodec = "hevc_mf",
+                    Crf = 25,
+                    EncoderPreset = "slow",
+                    Tune = "zerolatency",
+                    Format = "mp4"
+                },
+                "in.mkv", "out.mp4");
+            Assert.Contains("-c:v hevc_mf -rate_control u_vbr -quality 51 -hw_encoding true", hevcMf);
+            Assert.Contains("-tag:v hvc1", hevcMf);
+            Assert.DoesNotContain("-preset", hevcMf);
+            Assert.DoesNotContain("-tune", hevcMf);
+        }
     }
 }

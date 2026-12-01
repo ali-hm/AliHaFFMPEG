@@ -207,6 +207,42 @@ namespace AliHaFFMPEG.Core.Tests
                     PixFormat = "yuv420p"
                 }, "mkv", source);
             Assert.Contains(hdrLoss, h => h.Contains("10-bit/HDR"));
+
+            var gpuCpuFilterHint = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "h264_nvenc",
+                    ExtraArgs = "-vf yadif"
+                }, "mkv", source);
+            Assert.Contains(gpuCpuFilterHint, h => h.Contains("zero-copy GPU decode is bypassed"));
+
+            var missingScaleCaps = new EncoderCapabilities(
+                availableEncoders: new[] { "h264_nvenc" },
+                availableFilters: new[] { "ssim" },
+                availableHwAccels: new[] { "cuda" });
+            var missingGpuFilterHint = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "h264_nvenc",
+                    ScaleHeight = "720"
+                }, "mkv", source, missingScaleCaps);
+            Assert.Contains(missingGpuFilterHint, h => h.Contains("CPU decode/scale will be used"));
+
+            var missingToneMapHint = CompatibilityChecker.GetOptimizationHints(
+                new ConversionSettings
+                {
+                    VideoCodec = "libx264"
+                }, "mp4", source, missingScaleCaps);
+            Assert.Contains(missingToneMapHint, h => h.Contains("zscale/tonemap"));
+
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "libvvenc" }, "avi"),
+                w => w.Contains("H.266"));
+            Assert.Contains(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "hevc_mf", PixFormat = "p010le" }, "mp4"),
+                w => w.Contains("8-bit"));
+            Assert.Empty(CompatibilityChecker.Validate(
+                new ConversionSettings { VideoCodec = "av1_mf", AudioCodec = "libopus" }, "webm"));
         }
     }
 

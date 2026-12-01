@@ -32,13 +32,15 @@ namespace AliHaFFMPEG.Core
                 AudioCodec = "libopus",
                 AudioBitrate = "96k",
                 Subs = "copy",
-                Format = "mkv"
+                Format = "mkv",
+                ExtraArgs = "-svtav1-params tune=0:scd=1"
             },
             ["Compact universal (HEVC 1080p)"] = new MyPreset
             {
                 VideoCodec = "libx265",
                 CRF = 25,
                 Preset = "slow",
+                PixFormat = "yuv420p10le",
                 Scale = "1080",
                 PreventUpscale = true,
                 AudioCodec = "aac",
@@ -58,13 +60,15 @@ namespace AliHaFFMPEG.Core
                 AudioCodec = "libopus",
                 AudioBitrate = "96k",
                 Subs = "copy",
-                Format = "mkv"
+                Format = "mkv",
+                ExtraArgs = "-svtav1-params tune=0:scd=1"
             },
             ["Half the size (H.265 / x265)"] = new MyPreset
             {
                 VideoCodec = "libx265",
                 CRF = 28,
                 Preset = "medium",
+                PixFormat = "yuv420p10le",
                 AudioCodec = "aac",
                 AudioBitrate = "128k",
                 Format = "mkv"

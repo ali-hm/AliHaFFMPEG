@@ -148,5 +148,26 @@ namespace AliHaFFMPEG.Core.Tests
                 Assert.Equal(CommandBuilder.NormalizeAudioCodec(audio), audio);
             }
         }
+
+        [Fact]
+        public void CompressionPresets_UseTenBitAndSvtAv1TuneScd()
+        {
+            var smallest = BuiltInPresets.All["Smallest size (AV1 10-bit + Opus)"];
+            Assert.Equal("yuv420p10le", smallest.PixFormat);
+            Assert.Contains("tune=0:scd=1", smallest.ExtraArgs);
+
+            var compact = BuiltInPresets.All["Compact universal (HEVC 1080p)"];
+            Assert.Equal("yuv420p10le", compact.PixFormat);
+
+            var halfSize = BuiltInPresets.All["Half the size (H.265 / x265)"];
+            Assert.Equal("yuv420p10le", halfSize.PixFormat);
+
+            var autoOpt = BuiltInPresets.All["Auto Optimal (smallest good quality)"];
+            Assert.Equal("yuv420p10le", autoOpt.PixFormat);
+            Assert.Contains("tune=0:scd=1", autoOpt.ExtraArgs);
+
+            var oldTv = BuiltInPresets.All["Old TV / USB player (H.264 High 4.1)"];
+            Assert.Equal("yuv420p", oldTv.PixFormat);
+        }
     }
 }

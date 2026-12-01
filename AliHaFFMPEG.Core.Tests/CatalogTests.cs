@@ -81,13 +81,25 @@ Encoders:
 
         [Theory]
         [InlineData("libx264", "H.264")]
+        [InlineData("libvvenc", "H.266")]
         [InlineData("copy", "no re-encode")]
         [InlineData("h264_nvenc", "NVIDIA")]
         [InlineData("hevc_qsv", "Intel")]
         [InlineData("h264_amf", "AMD")]
+        [InlineData("h264_mf", "Media Foundation")]
         public void Describe_ExplainsKnownEncoders(string name, string expectedFragment)
         {
             Assert.Contains(expectedFragment, EncoderCatalog.Describe(name));
+        }
+
+        [Fact]
+        public void AvailableVideoEncoders_IncludesLibvvencWhenPresent_AndMfAreRegisteredHardwareEncoders()
+        {
+            var names = EncoderCatalog.ParseEncoderList(" V..... libvvenc  VVenC H.266\n V..... libx264  H.264\n");
+            Assert.Contains(EncoderCatalog.AvailableVideoEncoders(names), v => v.Name == "libvvenc");
+            Assert.Contains("h264_mf", CommandBuilder.HardwareEncoderNames);
+            Assert.Contains("hevc_mf", CommandBuilder.HardwareEncoderNames);
+            Assert.Contains("av1_mf", CommandBuilder.HardwareEncoderNames);
         }
 
         [Fact]
@@ -105,6 +117,31 @@ Filters:
             Assert.Contains("ssim", filters);
             Assert.Contains("hqdn3d", filters);
             Assert.DoesNotContain("Filters:", filters);
+        }
+
+        [Fact]
+        public void ParseFilterList_DetectsModernTwoCharFlags()
+        {
+            const string modernFilters = @"
+Filters:
+  T.. = Timeline support
+  .S. = Slice threading
+  ------
+ .. loudnorm          A->A       EBU R128 loudness normalization
+ .. libplacebo        N->V       Apply various GPU filters from libplacebo
+ .. libvmaf           VV->V      Calculate the VMAF between two video streams.
+ .S tonemap           V->V       Conversion to/from different dynamic ranges.
+ .S zscale            V->V       Apply resizing, colorspace and bit depth conversion.
+ TS scale_cuda        V->V       GPU accelerated video resizer
+";
+            var filters = EncoderCatalog.ParseFilterList(modernFilters);
+            Assert.Contains("loudnorm", filters);
+            Assert.Contains("libplacebo", filters);
+            Assert.Contains("libvmaf", filters);
+            Assert.Contains("tonemap", filters);
+            Assert.Contains("zscale", filters);
+            Assert.Contains("scale_cuda", filters);
+            Assert.DoesNotContain("Timeline", filters);
         }
     }
 

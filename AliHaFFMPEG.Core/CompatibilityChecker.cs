@@ -166,7 +166,7 @@ namespace AliHaFFMPEG.Core
 
             if (container == "webm")
             {
-                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf"))
+                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf", "av1_mf"))
                 {
                     warnings.Add("WebM only supports VP8/VP9/AV1 video - use libvpx-vp9 or libvpx, otherwise encoding will fail.");
                 }
@@ -175,6 +175,19 @@ namespace AliHaFFMPEG.Core
                 {
                     warnings.Add("WebM only supports Opus or Vorbis audio - use libopus or libvorbis.");
                 }
+            }
+
+            if (hasVideo && string.Equals(video, "libvvenc", StringComparison.OrdinalIgnoreCase) &&
+                !In(container, "mp4", "mkv", "mov", "ts"))
+            {
+                warnings.Add("'libvvenc' (H.266 / VVC) is best stored in mkv or mp4.");
+            }
+
+            if (hasVideo && video.EndsWith("_mf", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(settings.PixFormat) &&
+                settings.PixFormat.Contains("10", StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add($"Windows Media Foundation ('{video}') only supports 8-bit pixel formats (nv12 / yuv420p).");
             }
 
             if (container == "mp4" || container == "mov")
@@ -282,8 +295,14 @@ namespace AliHaFFMPEG.Core
         /// </summary>
         public static IList<string> GetOptimizationHints(ConversionSettings settings, string format, MediaInfo mediaInfo)
         {
+            return GetOptimizationHints(settings, format, mediaInfo, capabilities: null);
+        }
+
+        public static IList<string> GetOptimizationHints(
+            ConversionSettings settings, string format, MediaInfo mediaInfo, EncoderCapabilities capabilities)
+        {
             var hints = new List<string>();
-            if (settings == null || mediaInfo == null)
+            if (settings == null)
             {
                 return hints;
             }
@@ -305,6 +324,49 @@ namespace AliHaFFMPEG.Core
             }
             var hasExtraNoAudio = extraTokens != null &&
                                   extraTokens.Any(t => string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase));
+
+            if (hasVideo && CommandBuilder.IsHardwareEncoder(video) &&
+                settings.HardwarePipeline != HardwarePipelineMode.ForceCpu)
+            {
+                var hasCpuFilter = extraTokens != null && extraTokens.Any(t =>
+                    string.Equals(t, "-vf", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t, "-filter:v", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t, "-filter_complex", StringComparison.OrdinalIgnoreCase));
+                if (hasCpuFilter)
+                {
+                    hints.Add("Custom -vf/-filter_complex runs on CPU; zero-copy GPU decode is bypassed for this conversion.");
+                }
+                else if (capabilities != null)
+                {
+                    var needsGpuFilter = !string.IsNullOrEmpty(settings.ScaleHeight) || !string.IsNullOrEmpty(settings.PixFormat);
+                    var gpuMissing = false;
+                    if (video.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gpuMissing = !capabilities.AvailableHwAccels.Contains("cuda") ||
+                                     (needsGpuFilter && !capabilities.AvailableFilters.Contains("scale_cuda"));
+                    }
+                    else if (video.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gpuMissing = !capabilities.AvailableHwAccels.Contains("qsv") ||
+                                     (needsGpuFilter && !capabilities.AvailableFilters.Contains("scale_qsv"));
+                    }
+                    else if (video.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gpuMissing = !capabilities.AvailableHwAccels.Contains("d3d11va") ||
+                                     (needsGpuFilter && !capabilities.AvailableFilters.Contains("vpp_amf"));
+                    }
+
+                    if (gpuMissing)
+                    {
+                        hints.Add("Zero-copy GPU decode/scale filter is unavailable in this ffmpeg build; CPU decode/scale will be used.");
+                    }
+                }
+            }
+
+            if (mediaInfo == null)
+            {
+                return hints;
+            }
 
             if (settings.QualityMode == QualityMode.AutoOptimal &&
                 hasVideo &&
@@ -360,6 +422,15 @@ namespace AliHaFFMPEG.Core
             if (sourceIs10Bit && string.Equals(settings.PixFormat, "yuv420p", StringComparison.OrdinalIgnoreCase))
             {
                 hints.Add("Source video is 10-bit/HDR; forcing yuv420p drops bit depth and can cause banding. Use yuv420p10le or leave Pixel Format blank.");
+            }
+
+            if (mediaInfo.IsHdr &&
+                CommandBuilder.NeedsHdrToSdrToneMap(settings, video, mediaInfo, extraTokens) &&
+                capabilities != null &&
+                !(capabilities.AvailableFilters.Contains("zscale") && capabilities.AvailableFilters.Contains("tonemap")) &&
+                !capabilities.AvailableFilters.Contains("libplacebo"))
+            {
+                hints.Add("Source is HDR, but zscale/tonemap and libplacebo filters are unavailable in this ffmpeg build; SDR colors may look washed out.");
             }
 
             return hints;

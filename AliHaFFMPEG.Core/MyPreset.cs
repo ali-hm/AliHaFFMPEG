@@ -33,5 +33,9 @@ namespace AliHaFFMPEG.Core
         public string TargetSizeMb { get; set; }
         public bool? PreventUpscale { get; set; }
         public bool? TwoPass { get; set; }
+        public string HardwarePipeline { get; set; }
+        public string HdrMode { get; set; }
+        public bool? TwoPassLoudnorm { get; set; }
+        public bool? ChunkedParallel { get; set; }
     }
 }

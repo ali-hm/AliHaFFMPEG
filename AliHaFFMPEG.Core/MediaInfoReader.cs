@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -24,6 +25,8 @@ namespace AliHaFFMPEG.Core
         public double? Fps { get; set; }
         public string PixelFormat { get; set; }
         public string ColorTransfer { get; set; }
+        public string ColorPrimaries { get; set; }
+        public string ColorSpace { get; set; }
         public bool IsHdr { get; set; }
         public bool HasVideoStream { get; set; }
         public bool IsStillImage { get; set; }
@@ -47,6 +50,64 @@ namespace AliHaFFMPEG.Core
                 : (double?)null;
         }
 
+        public static IReadOnlyList<double> ParseKeyframeTimestamps(string csvOutput)
+        {
+            var timestamps = new List<double>();
+            if (string.IsNullOrWhiteSpace(csvOutput))
+            {
+                return timestamps;
+            }
+
+            foreach (var rawLine in csvOutput.Split('\n'))
+            {
+                var token = rawLine.Trim().Trim(',');
+                if (string.IsNullOrEmpty(token) || string.Equals(token, "N/A", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out var pts) &&
+                    double.IsFinite(pts) && pts >= 0 && pts <= MaxReasonableDurationSeconds)
+                {
+                    if (timestamps.Count == 0 || pts > timestamps[timestamps.Count - 1] + 0.0001)
+                    {
+                        timestamps.Add(pts);
+                    }
+                }
+            }
+
+            return timestamps;
+        }
+
+        public static async Task<IReadOnlyList<double>> GetKeyframeTimestampsAsync(
+            string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(ffprobePath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
+            {
+                return Array.Empty<double>();
+            }
+
+            var args = new[]
+            {
+                "-v", "error",
+                "-select_streams", "v:0",
+                "-skip_frame", "nokey",
+                "-show_entries", "frame=pts_time",
+                "-of", "csv=p=0",
+                "-i", Path.GetFullPath(inputFile)
+            };
+
+            var result = await ProcessRunner.CaptureAsync(ffprobePath, args, 20000, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (result == null || result.TimedOut || result.Canceled || result.ExitCode != 0)
+            {
+                return Array.Empty<double>();
+            }
+
+            return ParseKeyframeTimestamps(result.Stdout);
+        }
+
         public static async Task<MediaInfo> GetMediaInfoAsync(
             string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
         {
@@ -60,7 +121,7 @@ namespace AliHaFFMPEG.Core
             var args = new[]
             {
                 "-v", "error",
-                "-show_entries", "format=format_name,duration,bit_rate,size:stream=codec_type,codec_name,width,height,bit_rate,duration,nb_frames,r_frame_rate,avg_frame_rate,pix_fmt,color_transfer,channels:stream_disposition=attached_pic",
+                "-show_entries", "format=format_name,duration,bit_rate,size:stream=codec_type,codec_name,width,height,bit_rate,duration,nb_frames,r_frame_rate,avg_frame_rate,pix_fmt,color_transfer,color_primaries,color_space,channels:stream_disposition=attached_pic",
                 "-of", "json",
                 "-i", fullPath
             };
@@ -142,6 +203,8 @@ namespace AliHaFFMPEG.Core
                                 info.Height = GetPositiveInt(stream, "height");
                                 info.PixelFormat = GetString(stream, "pix_fmt");
                                 info.ColorTransfer = GetString(stream, "color_transfer");
+                                info.ColorPrimaries = GetString(stream, "color_primaries");
+                                info.ColorSpace = GetString(stream, "color_space");
                                 info.IsHdr = IsHdrTransfer(info.ColorTransfer);
                                 info.Fps = ParseRationalFps(GetString(stream, "avg_frame_rate"))
                                            ?? ParseRationalFps(GetString(stream, "r_frame_rate"));

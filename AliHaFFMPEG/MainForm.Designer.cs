@@ -53,6 +53,8 @@ namespace AliHaFFMPEG
             label25 = new System.Windows.Forms.Label();
             label26 = new System.Windows.Forms.Label();
             labelTargetQuality = new System.Windows.Forms.Label();
+            lblWorkerConcurrency = new System.Windows.Forms.Label();
+            lblHwPipeline = new System.Windows.Forms.Label();
             lblSidebarTitle = new System.Windows.Forms.Label();
             lblPresetModified = new System.Windows.Forms.Label();
             lblInspectorTitle = new System.Windows.Forms.Label();
@@ -87,6 +89,8 @@ namespace AliHaFFMPEG
             cmbOutputName = new ModernComboBox();
             cmbQualityMode = new ModernComboBox();
             cmbTargetQuality = new ModernComboBox();
+            cmbWorkerConcurrency = new ModernComboBox();
+            cmbHwPipeline = new ModernComboBox();
             txtPresetFilter = new ModernTextBox();
             lstBuiltInPresets = new ModernListBox();
             txtFilePath = new ModernTextBox();
@@ -128,6 +132,10 @@ namespace AliHaFFMPEG
             colStatus = new System.Windows.Forms.ColumnHeader();
             chkPreventUpscale = new ModernCheckBox();
             chkTwoPass = new ModernCheckBox();
+            chkHdrToneMap = new ModernCheckBox();
+            chkKeepOriginalIfLarger = new ModernCheckBox();
+            chkChunkedParallel = new ModernCheckBox();
+            chkTwoPassLoudnorm = new ModernCheckBox();
             chkShutdown = new ModernCheckBox();
             chkNotify = new ModernCheckBox();
             progressBar1 = new ModernProgressBar();
@@ -896,6 +904,52 @@ namespace AliHaFFMPEG
             chkTwoPass.Text = "2-Pass";
             chkTwoPass.UseVisualStyleBackColor = true;
             // 
+            // chkHdrToneMap
+            // 
+            chkHdrToneMap.AccessibleName = "Auto tone-map HDR when converting to 8-bit SDR";
+            chkHdrToneMap.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkHdrToneMap.AutoSize = true;
+            chkHdrToneMap.Checked = true;
+            chkHdrToneMap.CheckState = System.Windows.Forms.CheckState.Checked;
+            chkHdrToneMap.Margin = new System.Windows.Forms.Padding(0, 4, 16, 2);
+            chkHdrToneMap.Name = "chkHdrToneMap";
+            chkHdrToneMap.TabIndex = 12;
+            chkHdrToneMap.Text = "Auto tone-map HDR to SDR";
+            chkHdrToneMap.UseVisualStyleBackColor = true;
+            // 
+            // chkKeepOriginalIfLarger
+            // 
+            chkKeepOriginalIfLarger.AccessibleName = "Keep original if output is larger";
+            chkKeepOriginalIfLarger.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkKeepOriginalIfLarger.AutoSize = true;
+            chkKeepOriginalIfLarger.Margin = new System.Windows.Forms.Padding(0, 4, 0, 2);
+            chkKeepOriginalIfLarger.Name = "chkKeepOriginalIfLarger";
+            chkKeepOriginalIfLarger.TabIndex = 13;
+            chkKeepOriginalIfLarger.Text = "Keep original if output is larger";
+            chkKeepOriginalIfLarger.UseVisualStyleBackColor = true;
+            // 
+            // chkChunkedParallel
+            // 
+            chkChunkedParallel.AccessibleName = "Chunked parallel encoding for long videos";
+            chkChunkedParallel.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkChunkedParallel.AutoSize = true;
+            chkChunkedParallel.Margin = new System.Windows.Forms.Padding(0, 4, 0, 2);
+            chkChunkedParallel.Name = "chkChunkedParallel";
+            chkChunkedParallel.TabIndex = 14;
+            chkChunkedParallel.Text = "Chunked parallel encoding (60s+ software video)";
+            chkChunkedParallel.UseVisualStyleBackColor = true;
+            // 
+            // chkTwoPassLoudnorm
+            // 
+            chkTwoPassLoudnorm.AccessibleName = "Two-pass EBU R128 loudness normalization";
+            chkTwoPassLoudnorm.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkTwoPassLoudnorm.AutoSize = true;
+            chkTwoPassLoudnorm.Margin = new System.Windows.Forms.Padding(0, 6, 0, 2);
+            chkTwoPassLoudnorm.Name = "chkTwoPassLoudnorm";
+            chkTwoPassLoudnorm.TabIndex = 4;
+            chkTwoPassLoudnorm.Text = "2-pass loudness normalization (EBU R128, -16 LUFS)";
+            chkTwoPassLoudnorm.UseVisualStyleBackColor = true;
+            // 
             // label8
             // 
             label8.Anchor = System.Windows.Forms.AnchorStyles.Left;
@@ -1040,6 +1094,46 @@ namespace AliHaFFMPEG
             txtTrimEnd.Name = "txtTrimEnd";
             txtTrimEnd.PlaceholderText = "e.g. 1:30 or 90";
             txtTrimEnd.TabIndex = 7;
+            // 
+            // lblWorkerConcurrency
+            // 
+            lblWorkerConcurrency.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblWorkerConcurrency.AutoSize = true;
+            lblWorkerConcurrency.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblWorkerConcurrency.Name = "lblWorkerConcurrency";
+            lblWorkerConcurrency.TabIndex = 8;
+            lblWorkerConcurrency.Text = "Workers";
+            // 
+            // cmbWorkerConcurrency
+            // 
+            cmbWorkerConcurrency.AccessibleName = "Concurrent conversion workers";
+            cmbWorkerConcurrency.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbWorkerConcurrency.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbWorkerConcurrency.FormattingEnabled = true;
+            cmbWorkerConcurrency.Items.AddRange(new object[] { "Auto", "1", "2", "3", "4" });
+            cmbWorkerConcurrency.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbWorkerConcurrency.Name = "cmbWorkerConcurrency";
+            cmbWorkerConcurrency.TabIndex = 9;
+            // 
+            // lblHwPipeline
+            // 
+            lblHwPipeline.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblHwPipeline.AutoSize = true;
+            lblHwPipeline.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblHwPipeline.Name = "lblHwPipeline";
+            lblHwPipeline.TabIndex = 10;
+            lblHwPipeline.Text = "HW Decode";
+            // 
+            // cmbHwPipeline
+            // 
+            cmbHwPipeline.AccessibleName = "Hardware acceleration pipeline";
+            cmbHwPipeline.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbHwPipeline.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbHwPipeline.FormattingEnabled = true;
+            cmbHwPipeline.Items.AddRange(new object[] { "Auto (GPU decode when possible)", "CPU decode only" });
+            cmbHwPipeline.Margin = new System.Windows.Forms.Padding(0, 2, 0, 2);
+            cmbHwPipeline.Name = "cmbHwPipeline";
+            cmbHwPipeline.TabIndex = 11;
             // 
             // label21
             // 
@@ -1371,6 +1465,12 @@ namespace AliHaFFMPEG
             txtTrimStart.TextChanged += SettingChanged;
             txtTrimEnd.TextChanged += SettingChanged;
             txtExtraArgs.TextChanged += SettingChanged;
+            cmbWorkerConcurrency.SelectedIndexChanged += cmbWorkerConcurrency_SelectedIndexChanged;
+            cmbHwPipeline.SelectedIndexChanged += cmbHwPipeline_SelectedIndexChanged;
+            chkHdrToneMap.CheckedChanged += chkHdrToneMap_CheckedChanged;
+            chkKeepOriginalIfLarger.CheckedChanged += chkKeepOriginalIfLarger_CheckedChanged;
+            chkChunkedParallel.CheckedChanged += chkChunkedParallel_CheckedChanged;
+            chkTwoPassLoudnorm.CheckedChanged += SettingChanged;
             btnFlagFaststart.Click += (_, _) => ToggleQuickFlag("-movflags +faststart");
             btnFlagNoAudio.Click += (_, _) => ToggleQuickFlag("-an");
             btnFlagNoVideo.Click += (_, _) => ToggleQuickFlag("-vn");
@@ -1686,9 +1786,22 @@ namespace AliHaFFMPEG
             tlpGeneralGrid.Controls.Add(txtTrimStart, 1, 1);
             tlpGeneralGrid.Controls.Add(label19, 2, 1);
             tlpGeneralGrid.Controls.Add(txtTrimEnd, 3, 1);
+            tlpGeneralGrid.Controls.Add(lblWorkerConcurrency, 0, 2);
+            tlpGeneralGrid.Controls.Add(cmbWorkerConcurrency, 1, 2);
+            tlpGeneralGrid.Controls.Add(lblHwPipeline, 2, 2);
+            tlpGeneralGrid.Controls.Add(cmbHwPipeline, 3, 2);
+            tlpGeneralGrid.Controls.Add(chkHdrToneMap, 0, 3);
+            tlpGeneralGrid.SetColumnSpan(chkHdrToneMap, 2);
+            tlpGeneralGrid.Controls.Add(chkKeepOriginalIfLarger, 2, 3);
+            tlpGeneralGrid.SetColumnSpan(chkKeepOriginalIfLarger, 2);
+            tlpGeneralGrid.Controls.Add(chkChunkedParallel, 0, 4);
+            tlpGeneralGrid.SetColumnSpan(chkChunkedParallel, 4);
             tlpGeneralGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpGeneralGrid.Name = "tlpGeneralGrid";
-            tlpGeneralGrid.RowCount = 2;
+            tlpGeneralGrid.RowCount = 5;
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.TabIndex = 0;
@@ -1706,9 +1819,12 @@ namespace AliHaFFMPEG
             tlpAudioGrid.Controls.Add(cmbAudioCodec, 1, 0);
             tlpAudioGrid.Controls.Add(label16, 2, 0);
             tlpAudioGrid.Controls.Add(cmbAudioBitrate, 3, 0);
+            tlpAudioGrid.Controls.Add(chkTwoPassLoudnorm, 0, 1);
+            tlpAudioGrid.SetColumnSpan(chkTwoPassLoudnorm, 4);
             tlpAudioGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpAudioGrid.Name = "tlpAudioGrid";
-            tlpAudioGrid.RowCount = 1;
+            tlpAudioGrid.RowCount = 2;
+            tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpAudioGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpAudioGrid.TabIndex = 0;
             // 
@@ -2115,6 +2231,8 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Label label25;
         private System.Windows.Forms.Label label26;
         private System.Windows.Forms.Label labelTargetQuality;
+        private System.Windows.Forms.Label lblWorkerConcurrency;
+        private System.Windows.Forms.Label lblHwPipeline;
         private System.Windows.Forms.Label lblSidebarTitle;
         private System.Windows.Forms.Label lblPresetModified;
         private System.Windows.Forms.Label lblInspectorTitle;
@@ -2150,6 +2268,8 @@ namespace AliHaFFMPEG
         private ModernComboBox cmbOutputName;
         private ModernComboBox cmbQualityMode;
         private ModernComboBox cmbTargetQuality;
+        private ModernComboBox cmbWorkerConcurrency;
+        private ModernComboBox cmbHwPipeline;
         private ModernTextBox txtPresetFilter;
         private ModernListBox lstBuiltInPresets;
         private ModernTextBox txtFilePath;
@@ -2191,6 +2311,10 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.ColumnHeader colStatus;
         private ModernCheckBox chkPreventUpscale;
         private ModernCheckBox chkTwoPass;
+        private ModernCheckBox chkHdrToneMap;
+        private ModernCheckBox chkKeepOriginalIfLarger;
+        private ModernCheckBox chkChunkedParallel;
+        private ModernCheckBox chkTwoPassLoudnorm;
         private ModernCheckBox chkShutdown;
         private ModernCheckBox chkNotify;
         private ModernProgressBar progressBar1;

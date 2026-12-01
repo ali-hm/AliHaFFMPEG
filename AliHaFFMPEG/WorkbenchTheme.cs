@@ -97,6 +97,7 @@ namespace AliHaFFMPEG
             {
                 QueueStatus.Converting => StatusConverting,
                 QueueStatus.Done => StatusDone,
+                QueueStatus.KeptOriginal => AccentText,
                 QueueStatus.Failed => StatusFailed,
                 QueueStatus.Canceled => StatusCanceled,
                 _ => StatusPending

@@ -46,7 +46,8 @@ AliHaFFMPEG/
 │   ├── ExplorerCommandServer.cs    # Out-of-proc STA IExplorerCommand COM ExeServer (-Embedding) + selection filter
 │   ├── SingleInstanceChannel.cs    # Profile-scoped Mutex + NamedPipe launch path forwarding
 │   ├── EncoderCatalog.cs           # Preferred video/audio encoders, -encoders parser, GPU probes
-│   ├── ConversionSettings.cs       # Core settings DTO + QualityMode enum
+│   ├── ConversionSettings.cs       # Core settings DTO + QualityMode/WorkerConcurrencyMode/HardwarePipelineMode/HdrHandlingMode enums
+│   ├── QueueRecoveryManifest.cs    # Atomic queue-state.json recovery manifest & safe aliha_chunks_* temp dir guard
 │   ├── MyPreset.cs                 # JSON-serialized preset DTO
 │   ├── FfmpegArgValidator.cs       # Option/bitrate/fps/CRF/ExtraArgs validation, tokenization & ToggleExtraArg
 │   ├── FfmpegLocator.cs            # App directory + qualified PATH tool discovery
@@ -57,8 +58,8 @@ AliHaFFMPEG/
 │   ├── UpdateChecker.cs            # GitHub release API parsing, slug validation, SHA256SUMS lookup
 │   ├── Downloader.cs               # Shared HTTPS client, redirect checks, FfmpegManager zip install + rollback
 │   └── AppUpdater.cs               # AppVersion, SHA256 verification, atomic writes, batch self-updater
-├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 331 tests)
-├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 10 tests)
+├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 348 tests)
+├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 15 tests)
 ├── scripts/
 │   ├── Build-SparsePackage.ps1     # Build-time generator for AppxManifest.xml & AliHaFFMPEG.msix sidecars
 │   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
@@ -128,8 +129,8 @@ AliHaFFMPEG/
 
 | Project / Area | Files | Scope |
 |---|---|---|
-| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `331` headless unit/integration tests covering Core logic, perceptual search & multi-setting smart batch analysis (`QualityOptimizer`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
-| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `10` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` (including `SmartAnalysisForm`) with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
+| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `348` headless unit/integration tests covering Core logic, concurrency & GPU pipeline args, HDR/10-bit/loudnorm/`libvvenc`/`*_mf`, chunked encoding & `queue-state.json` recovery, perceptual search & multi-setting smart batch analysis (`QualityOptimizer`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
+| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `15` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` (including parallel batch workers, HW pipeline, HDR tone-map/preservation, Keep-Original bloat guard, 2-pass loudnorm, chunked parallel encoding, queue Restore/Discard recovery, and `SmartAnalysisForm`) with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
 | CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---

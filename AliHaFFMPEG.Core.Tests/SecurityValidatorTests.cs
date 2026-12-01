@@ -213,5 +213,80 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal(malformed, FfmpegArgValidator.ToggleExtraArg(malformed, "-an"));
             Assert.False(FfmpegArgValidator.HasExtraArg(malformed, "-an"));
         }
+
+        [Fact]
+        public void QueueRecoveryManifest_RoundTripsAndRejectsCorruptOrUnsafeChunkDirs()
+        {
+            var safeDir = Path.Combine(Path.GetTempPath(), "aliha_chunks_test123");
+            var unsafeDir = Path.Combine(Path.GetTempPath(), "other_folder");
+            var manifest = new QueueRecoveryManifest
+            {
+                ChunkTempDirs = new List<string> { safeDir, unsafeDir, @"C:\Windows\System32" },
+                Items = new List<QueueRecoveryItem>
+                {
+                    new QueueRecoveryItem
+                    {
+                        InputPath = @"C:\media\movie.mkv",
+                        OutputPath = @"C:\out\movie_conv.mp4",
+                        Status = "Converting",
+                        OverrideLabel = "x265 CRF 26",
+                        OverrideSettings = new ConversionSettings { VideoCodec = "libx265", Crf = 26, Format = "mp4" },
+                        ChunkCheckpoint = new ChunkCheckpointState
+                        {
+                            WorkDir = safeDir,
+                            TotalSegments = 4,
+                            CompletedSegmentIndices = new List<int> { 0, 1 },
+                            SegmentFiles = new List<string> { "src_0000.mkv", "src_0001.mkv", "src_0002.mkv", "src_0003.mkv" }
+                        }
+                    },
+                    new QueueRecoveryItem
+                    {
+                        InputPath = @"C:\media\done.mkv",
+                        Status = "Done"
+                    }
+                }
+            };
+
+            var roundTripped = QueueRecoveryManifest.TryDeserialize(manifest.Serialize());
+            Assert.NotNull(roundTripped);
+            Assert.True(roundTripped.HasUnfinishedWork());
+            Assert.Equal(1, roundTripped.UnfinishedCount);
+            Assert.Equal("libx265", roundTripped.Items[0].OverrideSettings.VideoCodec);
+            Assert.Equal(new[] { 0, 1 }, roundTripped.Items[0].ChunkCheckpoint.CompletedSegmentIndices);
+
+            // Safety guard must allow only direct aliha_chunks_* folders inside Path.GetTempPath()
+            var safeDirs = roundTripped.GetAllSafeChunkDirs().ToList();
+            Assert.Single(safeDirs);
+            Assert.Equal(Path.GetFullPath(safeDir), safeDirs[0]);
+            Assert.False(QueueRecoveryManifest.IsSafeChunkWorkDir(unsafeDir));
+            Assert.False(QueueRecoveryManifest.IsSafeChunkWorkDir(@"C:\Windows\System32"));
+            Assert.False(QueueRecoveryManifest.IsSafeChunkWorkDir(@"relative\aliha_chunks_1"));
+
+            // Segment paths must stay confined as direct src_*.mkv children of a safe workDir
+            Assert.True(QueueRecoveryManifest.IsSafeSegmentFile(safeDir, Path.Combine(safeDir, "src_0000.mkv")));
+            Assert.False(QueueRecoveryManifest.IsSafeSegmentFile(safeDir, @"C:\Windows\System32\cmd.exe"));
+            Assert.False(QueueRecoveryManifest.IsSafeSegmentFile(safeDir, Path.Combine(safeDir, "nested", "src_0000.mkv")));
+            Assert.False(QueueRecoveryManifest.IsSafeSegmentFile(safeDir, Path.Combine(safeDir, "other.mkv")));
+
+            // Chunk settings fingerprint changes when video codec or CRF changes
+            var fp1 = QueueRecoveryManifest.ComputeChunkSettingsFingerprint(new ConversionSettings { VideoCodec = "libx265", Crf = 26 });
+            var fp2 = QueueRecoveryManifest.ComputeChunkSettingsFingerprint(new ConversionSettings { VideoCodec = "libx265", Crf = 22 });
+            Assert.NotEqual(fp1, fp2);
+
+            // Corrupt JSON or wrong version returns null safely
+            Assert.Null(QueueRecoveryManifest.TryDeserialize("{not valid json"));
+            Assert.Null(QueueRecoveryManifest.TryDeserialize("{\"version\": 99, \"items\": []}"));
+
+            // Finished-only manifest reports no unfinished work
+            var finishedOnly = new QueueRecoveryManifest
+            {
+                Items = new List<QueueRecoveryItem>
+                {
+                    new QueueRecoveryItem { InputPath = @"C:\media\a.mkv", Status = "Done" },
+                    new QueueRecoveryItem { InputPath = @"C:\media\b.mkv", Status = "KeptOriginal" }
+                }
+            };
+            Assert.False(finishedOnly.HasUnfinishedWork());
+        }
     }
 }

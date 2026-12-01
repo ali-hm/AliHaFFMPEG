@@ -261,7 +261,7 @@ namespace AliHaFFMPEG.Core.Tests
         {
             const string hdrJson = @"{
   ""streams"": [
-    { ""codec_type"": ""video"", ""codec_name"": ""hevc"", ""width"": 3840, ""height"": 2160, ""pix_fmt"": ""yuv420p10le"", ""color_transfer"": ""smpte2084"", ""r_frame_rate"": ""24000/1001"", ""avg_frame_rate"": ""24000/1001"", ""bit_rate"": ""15000000"" },
+    { ""codec_type"": ""video"", ""codec_name"": ""hevc"", ""width"": 3840, ""height"": 2160, ""pix_fmt"": ""yuv420p10le"", ""color_transfer"": ""smpte2084"", ""color_primaries"": ""bt2020"", ""color_space"": ""bt2020nc"", ""r_frame_rate"": ""24000/1001"", ""avg_frame_rate"": ""24000/1001"", ""bit_rate"": ""15000000"" },
     { ""codec_type"": ""audio"", ""codec_name"": ""eac3"", ""channels"": 6, ""bit_rate"": ""640000"" }
   ],
   ""format"": { ""duration"": ""120.0"", ""size"": ""234600000"", ""bit_rate"": ""15640000"" }
@@ -273,6 +273,8 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal(23.976, info.Fps.Value, 2);
             Assert.Equal("yuv420p10le", info.PixelFormat);
             Assert.Equal("smpte2084", info.ColorTransfer);
+            Assert.Equal("bt2020", info.ColorPrimaries);
+            Assert.Equal("bt2020nc", info.ColorSpace);
             Assert.True(info.IsHdr);
             Assert.Equal(6, info.AudioChannels.Value);
         }
@@ -288,6 +290,15 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal("~4 MB (-60%, 2.5x)", MediaInfoReader.FormatCompactSavings(10 * 1024 * 1024, 4 * 1024 * 1024, approximate: true));
             Assert.Equal("12 MB (+20%)", MediaInfoReader.FormatCompactSavings(10 * 1024 * 1024, 12 * 1024 * 1024));
             Assert.Equal("4 MB", MediaInfoReader.FormatCompactSavings(null, 4 * 1024 * 1024));
+        }
+
+        [Fact]
+        public void ParseKeyframeTimestamps_ExtractsSortedFiniteTimesAndSkipsInvalidLines()
+        {
+            const string csv = "0.000000,\n2.000000\nN/A\n2.000000\n4.500000\n-1.0\n8.250000\n";
+            var times = MediaInfoReader.ParseKeyframeTimestamps(csv);
+            Assert.Equal(new[] { 0.0, 2.0, 4.5, 8.25 }, times);
+            Assert.Empty(MediaInfoReader.ParseKeyframeTimestamps(""));
         }
     }
 }

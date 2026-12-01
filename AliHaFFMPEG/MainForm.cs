@@ -48,7 +48,10 @@ namespace AliHaFFMPEG
         private string _ffmpegPath;
         private string _ffprobePath;
         private HashSet<string> _availableEncoders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> _availableFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> _availableHwAccels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private List<string> _workingHardwareEncoders = new List<string>();
+        private EncoderCapabilities _capabilities = new EncoderCapabilities();
         private string _pendingVideoCodec;
         private string _pendingAudioCodec;
         private string _missingCodecWarning;
@@ -62,8 +65,6 @@ namespace AliHaFFMPEG
         private CancellationTokenSource _convertCts;
         private System.Windows.Forms.Timer _mediaInfoTimer;
 
-        private Process process;
-        private TaskCompletionSource<bool> _runStopSignal;
         private bool canceled;
         private bool converting;
         private double? _totalDurationSeconds;
@@ -71,27 +72,39 @@ namespace AliHaFFMPEG
         private bool? _selectedHasVideoStream;
         private bool _selectedIsStillImage;
         private MediaInfo _selectedMediaInfo;
-        private ConversionSettings _activeConversionSettings;
-        private int _currentPass;
-        private int _totalPasses;
-        private double _lastOutputSeconds;
-        private double _lastSpeed;
         private DateTime _lastLogUiUpdate = DateTime.MinValue;
         private DateTime _lastProgressUiUpdate = DateTime.MinValue;
-        private readonly object _errorTailLock = new object();
-        private readonly StringBuilder _errorTail = new StringBuilder();
+        private readonly object _uiLogLock = new object();
+        private readonly StringBuilder _uiLogBuffer = new StringBuilder();
         private int _renderedLogLength;
+        private readonly object _workersLock = new object();
+        private readonly List<QueueItem> _activeWorkers = new List<QueueItem>();
+        private readonly Dictionary<QueueItem, ConversionSettings> _activeItemSettings = new Dictionary<QueueItem, ConversionSettings>();
+        private readonly object _logFileLock = new object();
+        private int _activeBatchTotalItems;
+        private int _activeBatchFinishedCount;
+        private int _activeBatchMaxWorkers;
         private readonly object _progressLock = new object();
         private readonly object _externalPathsLock = new object();
         private readonly List<string> _pendingExternalPaths = new List<string>();
         private bool _formLoaded;
         private bool _closingConfirmed;
+        private bool _suppressQueueStateSave;
         private readonly List<QueueItem> _queue = new List<QueueItem>();
         private readonly Queue<QueueItem> _queueProbeBacklog = new Queue<QueueItem>();
         private bool _queueProbeRunning;
         private string _lastRunArgs;
         private string _lastLogFile;
         private string _lastOutputPath;
+
+        private sealed class ItemRunOutcome
+        {
+            public int ExitCode { get; set; }
+            public string ProbeLogHeader { get; set; }
+            public string ErrorTailSnapshot { get; set; }
+            public ConversionSettings EffectiveSettings { get; set; }
+            public bool SkipLogWrite { get; set; }
+        }
 
         public MainForm() : this(null)
         {
@@ -216,6 +229,7 @@ namespace AliHaFFMPEG
             {
                 QueueStatus.Converting => WorkbenchTheme.StatusConverting,
                 QueueStatus.Done => WorkbenchTheme.StatusDone,
+                QueueStatus.KeptOriginal => WorkbenchTheme.AccentText,
                 QueueStatus.Failed => WorkbenchTheme.StatusFailed,
                 QueueStatus.Canceled => WorkbenchTheme.StatusCanceled,
                 _ => WorkbenchTheme.StatusPending
@@ -268,7 +282,13 @@ namespace AliHaFFMPEG
 
             cmbQualityMode.SelectedIndex = 0;
             cmbTargetQuality.SelectedIndex = 0;
+            cmbWorkerConcurrency.SelectedIndex = 0;
+            cmbHwPipeline.SelectedIndex = 0;
             chkPreventUpscale.Checked = true;
+            chkHdrToneMap.Checked = true;
+            chkKeepOriginalIfLarger.Checked = false;
+            chkChunkedParallel.Checked = false;
+            chkTwoPassLoudnorm.Checked = false;
 
             lblPresetInfo.Text = "Active preset: none. Pick a preset from the left sidebar or Browse All Presets.";
             SetPresetModified(false);
@@ -285,6 +305,12 @@ namespace AliHaFFMPEG
             ApplyThemeColors();
             UpdateWrappedLabelWidths();
             lblProgress.Text = "Ready.";
+
+            var pendingRecovery = PrepareQueueRecoveryOnStartup();
+            if (pendingRecovery != null)
+            {
+                _suppressQueueStateSave = true;
+            }
 
             List<string> startupToQueue = null;
             lock (_externalPathsLock)
@@ -327,6 +353,11 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            if (pendingRecovery != null)
+            {
+                BeginInvoke(new Action(() => PromptQueueRecoveryOnStartup(pendingRecovery)));
+            }
+
             _ = RefreshEncodersAsync();
             _ = CheckForUpdatesSilentlyAsync();
         }
@@ -356,7 +387,8 @@ namespace AliHaFFMPEG
             {
                 var encodersTask = EncoderCatalog.DetectAvailableAsync(ffmpeg, ct);
                 var filtersTask = EncoderCatalog.DetectFiltersAsync(ffmpeg, ct);
-                await Task.WhenAll(encodersTask, filtersTask).ConfigureAwait(true);
+                var hwAccelsTask = EncoderCatalog.DetectHwAccelsAsync(ffmpeg, ct);
+                await Task.WhenAll(encodersTask, filtersTask, hwAccelsTask).ConfigureAwait(true);
                 if (ct.IsCancellationRequested || IsDisposed || Disposing)
                 {
                     return;
@@ -364,9 +396,13 @@ namespace AliHaFFMPEG
 
                 var available = await encodersTask;
                 var filters = await filtersTask;
+                var hwAccels = await hwAccelsTask;
                 _supportsLibVmaf = filters.Contains("libvmaf");
                 _filtersDetected = true;
                 _availableEncoders = available;
+                _availableFilters = filters;
+                _availableHwAccels = hwAccels;
+                _capabilities = new EncoderCapabilities(available, filters, hwAccels, _workingHardwareEncoders);
                 if (converting)
                 {
                     _pendingEncoderRefresh = true;
@@ -376,15 +412,24 @@ namespace AliHaFFMPEG
                     ApplyCodecAndContainerLists(_availableEncoders, _workingHardwareEncoders, detecting: true);
                 }
 
-                var workingHw = await EncoderCatalog
-                    .ProbeWorkingHardwareEncodersAsync(ffmpeg, available, ct)
-                    .ConfigureAwait(true);
+                var workingHwTask = EncoderCatalog.ProbeWorkingHardwareEncodersAsync(ffmpeg, available, ct);
+                var vmafThreadsTask = _supportsLibVmaf
+                    ? EncoderCatalog.DetectVmafThreadSupportAsync(ffmpeg, ct)
+                    : Task.FromResult(false);
+                await Task.WhenAll(workingHwTask, vmafThreadsTask).ConfigureAwait(true);
                 if (ct.IsCancellationRequested || IsDisposed || Disposing)
                 {
                     return;
                 }
 
+                var workingHw = await workingHwTask;
                 _workingHardwareEncoders = workingHw;
+                _capabilities = new EncoderCapabilities(
+                    available,
+                    filters,
+                    hwAccels,
+                    workingHw,
+                    await vmafThreadsTask);
                 _encoderDetecting = false;
                 if (converting)
                 {
@@ -615,6 +660,7 @@ namespace AliHaFFMPEG
         }
 
         private static string PresetsPath => Path.Combine(PresetsDir, "presets.json");
+        private static string QueueStatePath => Path.Combine(PresetsDir, "queue-state.json");
 
         private void LoadPresets()
         {
@@ -751,6 +797,9 @@ namespace AliHaFFMPEG
                     string.Equals(preset.TargetQuality, "Compact", StringComparison.OrdinalIgnoreCase) ? 2 : 0;
                 chkPreventUpscale.Checked = preset.PreventUpscale ?? true;
                 chkTwoPass.Checked = preset.TwoPass ?? false;
+                chkHdrToneMap.Checked = !string.Equals(preset.HdrMode, "DisableToneMapping", StringComparison.OrdinalIgnoreCase);
+                chkChunkedParallel.Checked = preset.ChunkedParallel ?? false;
+                chkTwoPassLoudnorm.Checked = preset.TwoPassLoudnorm ?? false;
                 txtVideoBitrate.Text = preset.VideoBitrate ?? string.Empty;
                 txtTargetSizeMB.Text = preset.TargetSizeMb ?? string.Empty;
                 txtExtraArgs.Text = preset.ExtraArgs ?? string.Empty;
@@ -824,6 +873,9 @@ namespace AliHaFFMPEG
                 };
                 chkPreventUpscale.Checked = cs.PreventUpscale;
                 chkTwoPass.Checked = cs.TwoPass;
+                chkTwoPassLoudnorm.Checked = cs.TwoPassLoudnorm;
+                chkChunkedParallel.Checked = cs.ChunkedParallel;
+                chkHdrToneMap.Checked = cs.HdrMode != HdrHandlingMode.DisableToneMapping;
                 txtVideoBitrate.Text = cs.VideoBitrate ?? string.Empty;
                 txtTargetSizeMB.Text = cs.TargetSizeMb.HasValue
                     ? cs.TargetSizeMb.Value.ToString("0.####", CultureInfo.InvariantCulture)
@@ -879,6 +931,9 @@ namespace AliHaFFMPEG
                     cmbTargetQuality.SelectedIndex == 2 ? "Compact" : "Balanced")
                 : null;
             _currentPreset.TwoPass = chkTwoPass.Checked ? (bool?)true : null;
+            _currentPreset.HdrMode = chkHdrToneMap.Checked ? null : "DisableToneMapping";
+            _currentPreset.TwoPassLoudnorm = chkTwoPassLoudnorm.Checked ? (bool?)true : null;
+            _currentPreset.ChunkedParallel = chkChunkedParallel.Checked ? (bool?)true : null;
             _currentPreset.VideoBitrate = NullIfEmpty(txtVideoBitrate.Text.Trim());
             var targetSize = ParseNullableDouble(txtTargetSizeMB.Text);
             _currentPreset.TargetSizeMb = targetSize.HasValue
@@ -1331,11 +1386,15 @@ namespace AliHaFFMPEG
             if (!string.IsNullOrEmpty(txtFilePath.Text) && File.Exists(txtFilePath.Text))
             {
                 UpdateCommandPreview(CommandBuilder.Build(settings, txtFilePath.Text,
-                    ComputeOutputPath(txtFilePath.Text), _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage));
+                    ComputeOutputPath(txtFilePath.Text),
+                    _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage,
+                    _capabilities, _selectedMediaInfo));
             }
             else
             {
-                UpdateCommandPreview(CommandBuilder.Build(settings, null, null, _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage));
+                UpdateCommandPreview(CommandBuilder.Build(settings, null, null,
+                    _totalDurationSeconds, _sourceAudioBitrateKbps, _selectedIsStillImage,
+                    _capabilities, _selectedMediaInfo));
             }
         }
 
@@ -1475,6 +1534,14 @@ namespace AliHaFFMPEG
                 Format = format,
                 TrimStartSeconds = trimStart,
                 TrimEndSeconds = trimEnd,
+                HardwarePipeline = cmbHwPipeline?.SelectedIndex == 1
+                    ? HardwarePipelineMode.ForceCpu
+                    : HardwarePipelineMode.Auto,
+                HdrMode = chkHdrToneMap != null && !chkHdrToneMap.Checked
+                    ? HdrHandlingMode.DisableToneMapping
+                    : HdrHandlingMode.Auto,
+                TwoPassLoudnorm = chkTwoPassLoudnorm != null && chkTwoPassLoudnorm.Checked,
+                ChunkedParallel = chkChunkedParallel != null && chkChunkedParallel.Checked,
                 ExtraArgs = NullIfEmpty(txtExtraArgs.Text.Trim())
             };
         }
@@ -1498,7 +1565,7 @@ namespace AliHaFFMPEG
             {
                 warnings.Add("Selected file has no video stream - GIF output requires video.");
             }
-            var advice = CompatibilityChecker.GetOptimizationHints(settings, settings.Format, _selectedMediaInfo);
+            var advice = CompatibilityChecker.GetOptimizationHints(settings, settings.Format, _selectedMediaInfo, _capabilities);
             var messages = new List<string>();
             if (warnings.Count > 0)
             {
@@ -1598,6 +1665,7 @@ namespace AliHaFFMPEG
             cmbLevel.Enabled = cmbProfile.Enabled && cmbProfile.SelectedIndex > 0;
             cmbAudioCodec.Enabled = !isGif;
             cmbAudioBitrate.Enabled = !isGif && !string.IsNullOrEmpty(audioCodec) && !isCopyAudio;
+            chkTwoPassLoudnorm.Enabled = !isGif && !isCopyAudio;
             cmbSubs.Enabled = !isAudioOnly && !isGif;
             cmbOutputName.Enabled = true;
             RefreshQuickFlagChips();
@@ -1871,6 +1939,10 @@ namespace AliHaFFMPEG
             lblProgress.Text = batch.AddedCount > 0
                 ? $"Added {batch.AddedCount} file(s) to the queue" + (batch.SkippedCount > 0 ? $" ({batch.SkippedCount} skipped)" : "") + "."
                 : "No new supported media files found.";
+            if (batch.AddedCount > 0)
+            {
+                SaveQueueState();
+            }
         }
 
         private void AddToQueue(string path)
@@ -1977,66 +2049,87 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            const int maxConcurrentProbes = 4;
             _queueProbeRunning = true;
             try
             {
-                while (_queueProbeBacklog.Count > 0)
+                var inFlight = new List<Task>(maxConcurrentProbes);
+                while (!IsDisposed && !Disposing && !_closingConfirmed && !_formCts.IsCancellationRequested &&
+                       !string.IsNullOrEmpty(_ffprobePath) && !converting &&
+                       (_queueProbeBacklog.Count > 0 || inFlight.Count > 0))
                 {
-                    if (IsDisposed || Disposing || _closingConfirmed || _formCts.IsCancellationRequested ||
-                        string.IsNullOrEmpty(_ffprobePath) || converting)
+                    while (!converting && !IsDisposed && !Disposing && !_closingConfirmed &&
+                           !_formCts.IsCancellationRequested &&
+                           inFlight.Count < maxConcurrentProbes && _queueProbeBacklog.Count > 0)
                     {
-                        break;
-                    }
-
-                    var item = _queueProbeBacklog.Dequeue();
-                    if (!_queue.Contains(item) || item.SourceInfo != null || item.Status != QueueStatus.Pending)
-                    {
-                        continue;
-                    }
-
-                    MediaInfo info = null;
-                    try
-                    {
-                        info = await MediaInfoReader.GetMediaInfoAsync(_ffprobePath, item.InputPath, _formCts.Token)
-                            .ConfigureAwait(true);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                    catch
-                    {
-                        info = null;
-                    }
-
-                    if (IsDisposed || Disposing || _closingConfirmed)
-                    {
-                        break;
-                    }
-
-                    item.ProbeAttempted = true;
-                    if (info != null)
-                    {
-                        item.SourceInfo = info;
-                        item.TotalSeconds = info.DurationSeconds;
-                        item.AudioBitrateKbps = info.AudioBitrateKbps;
-                        item.HasVideoStream = info.HasVideoStream;
-                        item.IsStillImage = info.IsStillImage;
-                        if (info.FileSizeBytes.HasValue && info.FileSizeBytes.Value > 0)
+                        var item = _queueProbeBacklog.Dequeue();
+                        if (!_queue.Contains(item) || item.SourceInfo != null || item.Status != QueueStatus.Pending)
                         {
-                            item.InputSizeBytes = info.FileSizeBytes;
+                            continue;
                         }
+
+                        inFlight.Add(ProbeQueueItemAsync(item));
                     }
 
-                    if (_queue.Contains(item))
+                    if (inFlight.Count == 0)
                     {
-                        RefreshQueueRow(item, GetEstimateSettings());
+                        break;
                     }
+
+                    var finished = await Task.WhenAny(inFlight).ConfigureAwait(true);
+                    inFlight.Remove(finished);
+                }
+
+                if (inFlight.Count > 0)
+                {
+                    try { await Task.WhenAll(inFlight).ConfigureAwait(true); } catch { }
                 }
             }
             finally
             {
                 _queueProbeRunning = false;
+            }
+        }
+
+        private async Task ProbeQueueItemAsync(QueueItem item)
+        {
+            MediaInfo info = null;
+            try
+            {
+                info = await MediaInfoReader.GetMediaInfoAsync(_ffprobePath, item.InputPath, _formCts.Token)
+                    .ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                info = null;
+            }
+
+            if (IsDisposed || Disposing || _closingConfirmed)
+            {
+                return;
+            }
+
+            item.ProbeAttempted = true;
+            if (info != null)
+            {
+                item.SourceInfo = info;
+                item.TotalSeconds = info.DurationSeconds;
+                item.AudioBitrateKbps = info.AudioBitrateKbps;
+                item.HasVideoStream = info.HasVideoStream;
+                item.IsStillImage = info.IsStillImage;
+                if (info.FileSizeBytes.HasValue && info.FileSizeBytes.Value > 0)
+                {
+                    item.InputSizeBytes = info.FileSizeBytes;
+                }
+            }
+
+            if (_queue.Contains(item))
+            {
+                RefreshQueueRow(item, GetEstimateSettings());
             }
         }
 
@@ -2051,6 +2144,13 @@ namespace AliHaFFMPEG
             {
                 var summary = MediaInfoReader.FormatCompactSavings(item.InputSizeBytes, item.OutputSizeBytes);
                 return string.IsNullOrEmpty(summary) ? "-" : summary;
+            }
+
+            if (item.Status == QueueStatus.KeptOriginal)
+            {
+                return item.InputSizeBytes.HasValue && item.InputSizeBytes.Value > 0
+                    ? MediaInfoReader.FormatFileSize(item.InputSizeBytes.Value) + " (kept)"
+                    : "Kept original";
             }
 
             if (item.Status == QueueStatus.Failed || item.Status == QueueStatus.Canceled)
@@ -2226,13 +2326,18 @@ namespace AliHaFFMPEG
                     continue;
                 }
 
+                var chunkSuffix = item.TotalChunkCount > 0 &&
+                                  (item.Status == QueueStatus.Converting || item.Status == QueueStatus.Pending || item.Status == QueueStatus.Canceled)
+                    ? $" ({item.CompletedChunkCount}/{item.TotalChunkCount} chunks)"
+                    : string.Empty;
                 var baseStatus = item.Status switch
                 {
-                    QueueStatus.Converting => "Converting...",
+                    QueueStatus.Converting => "Converting" + (chunkSuffix.Length > 0 ? chunkSuffix : "..."),
                     QueueStatus.Done => "Done",
+                    QueueStatus.KeptOriginal => "Kept original",
                     QueueStatus.Failed => string.IsNullOrEmpty(item.Error) ? "Failed" : "Failed: " + item.Error,
-                    QueueStatus.Canceled => "Canceled",
-                    _ => "Pending"
+                    QueueStatus.Canceled => "Canceled" + chunkSuffix,
+                    _ => "Pending" + chunkSuffix
                 };
                 var status = !string.IsNullOrEmpty(item.OverrideLabel)
                     ? $"{baseStatus} [{item.OverrideLabel}]"
@@ -2315,7 +2420,8 @@ namespace AliHaFFMPEG
                 baseSettings,
                 _availableEncoders,
                 _workingHardwareEncoders,
-                useVmaf);
+                useVmaf,
+                _capabilities.SupportsVmafThreads);
 
             if (frm.ShowDialog(this) != DialogResult.OK)
             {
@@ -2335,6 +2441,7 @@ namespace AliHaFFMPEG
                     RefreshQueueRow(qItem, estimateSettings);
                 }
                 UpdateSmartActionStates();
+                SaveQueueState();
                 lblProgress.Text = $"Applied custom settings to {frm.PerFileSelections.Count} queued file(s).";
             }
             else if (frm.AppliedAction == SmartApplyAction.ApplySharedToAll && frm.SharedSelection != null)
@@ -2352,6 +2459,7 @@ namespace AliHaFFMPEG
                     RefreshQueueRow(qItem, estimateSettings);
                 }
                 UpdateSmartActionStates();
+                SaveQueueState();
                 lblProgress.Text = "Applied shared Smart Analysis setting to all queued files.";
             }
         }
@@ -2389,6 +2497,7 @@ namespace AliHaFFMPEG
                 RefreshQueueRow(qItem, estimateSettings);
             }
             UpdateSmartActionStates();
+            SaveQueueState();
             lblProgress.Text = $"Cleared custom settings on {toClear.Count} file(s).";
         }
 
@@ -2424,10 +2533,16 @@ namespace AliHaFFMPEG
                 return;
             }
 
+            foreach (var item in _queue)
+            {
+                TryDeleteSafeChunkDir(item.ChunkWorkDir);
+                item.ClearChunkState();
+            }
             _queueProbeBacklog.Clear();
             _queue.Clear();
             lstQueue.Items.Clear();
             UpdateQueueEmptyState();
+            SaveQueueState();
         }
 
         private void btnRemoveSelected_Click(object sender, EventArgs e)
@@ -2441,11 +2556,14 @@ namespace AliHaFFMPEG
             {
                 if (lvi.Tag is QueueItem item)
                 {
+                    TryDeleteSafeChunkDir(item.ChunkWorkDir);
+                    item.ClearChunkState();
                     _queue.Remove(item);
                 }
                 lstQueue.Items.Remove(lvi);
             }
             UpdateQueueEmptyState();
+            SaveQueueState();
         }
 
         private CancellationTokenSource _mediaInfoCts;
@@ -2759,216 +2877,311 @@ namespace AliHaFFMPEG
             converting = true;
             _convertCts?.Dispose();
             _convertCts = CancellationTokenSource.CreateLinkedTokenSource(_formCts.Token);
-            _activeConversionSettings = settings;
             SetConvertingUiState(true);
             progressBar1.Value = 0;
             lblProgress.Visible = true;
 
+            var effectiveMaxWorkers = ResolveConfiguredWorkerCount(items, settings);
+            lock (_uiLogLock)
+            {
+                _uiLogBuffer.Clear();
+                _renderedLogLength = 0;
+            }
+            if (!txtLog.IsDisposed)
+            {
+                txtLog.Text = effectiveMaxWorkers > 1
+                    ? $"Running {items.Count} files across up to {effectiveMaxWorkers} concurrent workers...{Environment.NewLine}"
+                    : "Running ffmpeg..." + Environment.NewLine;
+            }
+
+            lock (_workersLock)
+            {
+                _activeWorkers.Clear();
+                _activeItemSettings.Clear();
+            }
+            _activeBatchTotalItems = items.Count;
+            _activeBatchFinishedCount = 0;
+            _activeBatchMaxWorkers = effectiveMaxWorkers;
+
+            foreach (var q in items)
+            {
+                q.IsRetryingAfterFallback = false;
+                q.StagedTempPath = null;
+                q.ResetRunState();
+            }
+            SaveQueueState();
+
+            var keepOriginalIfLarger = chkKeepOriginalIfLarger.Checked;
             var failed = 0;
             var done = 0;
+            var keptOriginal = 0;
             long totalInputBytes = 0;
             long totalOutputBytes = 0;
+            var pendingQueue = new Queue<QueueItem>(items);
+            var runningTasks = new Dictionary<Task<ItemRunOutcome>, QueueItem>();
+
             try
             {
-                for (var i = 0; i < items.Count; i++)
+                while (pendingQueue.Count > 0 || runningTasks.Count > 0)
                 {
-                    var item = items[i];
-                    item.Error = null;
-                    item.ResultSummary = null;
-                    item.Status = QueueStatus.Converting;
-                    RefreshQueueRow(item);
-                    lblProgress.Text = items.Count > 1
-                        ? $"File {i + 1}/{items.Count}: {Path.GetFileName(item.InputPath)}"
-                        : "Converting...";
-
-                    if (item.SourceInfo == null &&
-                        _selectedMediaInfo != null &&
-                        string.Equals(item.InputPath, txtFilePath.Text, StringComparison.OrdinalIgnoreCase))
+                    while (!canceled && pendingQueue.Count > 0 && runningTasks.Count < effectiveMaxWorkers)
                     {
-                        item.SourceInfo = _selectedMediaInfo;
-                        item.TotalSeconds = _selectedMediaInfo.DurationSeconds;
-                        item.AudioBitrateKbps = _selectedMediaInfo.AudioBitrateKbps;
-                        item.HasVideoStream = _selectedMediaInfo.HasVideoStream;
-                        item.IsStillImage = _selectedMediaInfo.IsStillImage;
-                    }
+                        var nextItem = pendingQueue.Dequeue();
+                        nextItem.Error = null;
+                        nextItem.ResultSummary = null;
+                        nextItem.StagedTempPath = null;
+                        nextItem.Status = QueueStatus.Converting;
+                        nextItem.ResetRunState();
 
-                    if (item.SourceInfo == null && !string.IsNullOrEmpty(_ffprobePath))
-                    {
-                        try
+                        var effSettings = nextItem.OverrideSettings?.Clone() ?? settings.Clone();
+                        if (keepOriginalIfLarger &&
+                            !effSettings.TrimStartSeconds.HasValue &&
+                            !effSettings.TrimEndSeconds.HasValue &&
+                            !CommandBuilder.IsAudioOnlyFormat(effSettings.Format) &&
+                            !string.Equals(effSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(effSettings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
+                            !HasLastNoOverwriteFlag(effSettings.ExtraArgs))
                         {
-                            var probe = await MediaInfoReader
-                                .GetMediaInfoAsync(_ffprobePath, item.InputPath, _convertCts.Token)
-                                .ConfigureAwait(true);
-                            if (IsDisposed || Disposing)
+                            var srcBytes = nextItem.SourceInfo?.FileSizeBytes ?? nextItem.InputSizeBytes ?? TryGetFileSize(nextItem.InputPath);
+                            if (srcBytes > 0)
                             {
-                                return;
-                            }
-                            if (probe != null)
-                            {
-                                item.SourceInfo = probe;
-                                item.TotalSeconds = probe.DurationSeconds;
-                                item.AudioBitrateKbps = probe.AudioBitrateKbps;
-                                item.HasVideoStream = probe.HasVideoStream;
-                                item.IsStillImage = probe.IsStillImage;
+                                nextItem.InputSizeBytes = srcBytes;
+                                var outDir = Path.GetDirectoryName(nextItem.OutputPath) ?? ".";
+                                var outExt = Path.GetExtension(nextItem.OutputPath);
+                                nextItem.StagedTempPath = Path.Combine(outDir, $".aliha_tmp_{Guid.NewGuid():N}{outExt}");
                             }
                         }
-                        catch (OperationCanceledException) when (canceled && !_formCts.IsCancellationRequested)
+
+                        lock (_workersLock)
                         {
+                            _activeWorkers.Add(nextItem);
+                            _activeItemSettings[nextItem] = effSettings;
                         }
+                        RefreshQueueRow(nextItem, effSettings);
+                        UpdateProgressUi();
+
+                        var task = ExecuteQueueItemAsync(nextItem, effSettings, isSingleItemRun: items.Count == 1);
+                        runningTasks[task] = nextItem;
                     }
-                    lock (_progressLock) { _totalDurationSeconds = item.TotalSeconds; }
 
-                    var itemSettings = item.OverrideSettings?.Clone() ?? settings;
-                    _activeConversionSettings = itemSettings;
-
-                    int exitCode;
-                    string probeLogHeader = null;
-                    if (canceled)
+                    if (runningTasks.Count == 0)
                     {
-                        exitCode = -1;
+                        break;
                     }
-                    else if (string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
-                             item.HasVideoStream == false)
+
+                    var finishedTask = await Task.WhenAny(runningTasks.Keys).ConfigureAwait(true);
+                    var item = runningTasks[finishedTask];
+                    runningTasks.Remove(finishedTask);
+
+                    lock (_workersLock)
                     {
-                        item.Status = QueueStatus.Failed;
-                        item.Error = "Input has no video stream for GIF output.";
-                        failed++;
-                        RefreshQueueRow(item, itemSettings);
-                        WriteLogFile(item, -1);
-                        if (items.Count == 1)
-                        {
-                            MessageBox.Show(item.Error, "Conversion failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        }
-                        continue;
-                    }
-                    else
-                    {
-                        var isVideoEncode = !CommandBuilder.IsAudioOnlyFormat(itemSettings.Format) &&
-                                            !string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
-                                            !string.IsNullOrEmpty(itemSettings.VideoCodec) &&
-                                            !string.Equals(itemSettings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
-                                            !CommandBuilder.IgnoresQualitySettings(itemSettings.VideoCodec) &&
-                                            item.HasVideoStream != false &&
-                                            !item.IsStillImage;
-
-                        var useAutoOptimal = isVideoEncode && itemSettings.QualityMode == QualityMode.AutoOptimal;
-                        var useTwoPass = isVideoEncode &&
-                                         CommandBuilder.SupportsTwoPass(itemSettings.VideoCodec) &&
-                                         ((itemSettings.QualityMode == QualityMode.TargetSizeMb &&
-                                           CommandBuilder.ComputeTargetBitrate(itemSettings, item.TotalSeconds, item.AudioBitrateKbps).HasValue) ||
-                                          (itemSettings.QualityMode == QualityMode.Bitrate &&
-                                           itemSettings.TwoPass &&
-                                           !string.IsNullOrWhiteSpace(itemSettings.VideoBitrate)));
-
-                        if (useAutoOptimal)
-                        {
-                            (exitCode, probeLogHeader) = await RunAutoOptimalAsync(itemSettings, item).ConfigureAwait(true);
-                        }
-                        else if (useTwoPass)
-                        {
-                            exitCode = await RunTwoPassAsync(itemSettings, item).ConfigureAwait(true);
-                        }
-                        else
-                        {
-                            List<string> args;
-                            try
-                            {
-                                args = CommandBuilder.BuildArguments(
-                                    itemSettings, item.InputPath, item.OutputPath,
-                                    item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage);
-                            }
-                            catch (ArgumentException ex)
-                            {
-                                item.Status = QueueStatus.Failed;
-                                item.Error = ex.Message;
-                                failed++;
-                                RefreshQueueRow(item, itemSettings);
-                                if (items.Count == 1)
-                                {
-                                    MessageBox.Show("Invalid setting for " + Path.GetFileName(item.InputPath) + ":\n\n" + ex.Message,
-                                        "Invalid setting", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                }
-                                continue;
-                            }
-
-                            var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, item.OutputPath);
-                            UpdateCommandPreview(displayCmd);
-                            _currentPass = 1;
-                            _totalPasses = 1;
-                            exitCode = await RunFfmpegAsync(args, displayCmd).ConfigureAwait(true);
-                        }
+                        _activeWorkers.Remove(item);
+                        _activeItemSettings.Remove(item);
                     }
 
                     if (IsDisposed || Disposing)
                     {
-                        return;
+                        TryDeleteTempFile(item.StagedTempPath);
+                        item.StagedTempPath = null;
+                        break;
                     }
+
+                    ItemRunOutcome outcome;
+                    try
+                    {
+                        outcome = await finishedTask.ConfigureAwait(true);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        outcome = new ItemRunOutcome
+                        {
+                            ExitCode = -1,
+                            EffectiveSettings = item.OverrideSettings?.Clone() ?? settings,
+                            SkipLogWrite = true
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        item.Error = ex.Message;
+                        outcome = new ItemRunOutcome
+                        {
+                            ExitCode = -1,
+                            EffectiveSettings = item.OverrideSettings?.Clone() ?? settings,
+                            ErrorTailSnapshot = ex.Message
+                        };
+                    }
+                    var itemSettings = outcome.EffectiveSettings ?? (item.OverrideSettings?.Clone() ?? settings);
+
+                    if (!canceled &&
+                        outcome.ExitCode != 0 &&
+                        !item.IsRetryingAfterFallback &&
+                        effectiveMaxWorkers > 1 &&
+                        CommandBuilder.IsGpuSessionLimitError(outcome.ErrorTailSnapshot))
+                    {
+                        effectiveMaxWorkers = Math.Max(1, effectiveMaxWorkers - 1);
+                        _activeBatchMaxWorkers = effectiveMaxWorkers;
+                        item.IsRetryingAfterFallback = true;
+                        item.Error = null;
+                        item.ResultSummary = null;
+                        TryDeleteTempFile(item.StagedTempPath);
+                        item.StagedTempPath = null;
+                        item.Status = QueueStatus.Pending;
+                        item.ResetRunState();
+                        AppendWorkerBatchLog(
+                            $"[Worker Pool] GPU session limit hit on {Path.GetFileName(item.InputPath)}; stepping down concurrency to {effectiveMaxWorkers} and retrying.");
+                        RefreshQueueRow(item, itemSettings);
+                        pendingQueue.Enqueue(item);
+                        UpdateProgressUi();
+                        continue;
+                    }
+
+                    _activeBatchFinishedCount++;
 
                     if (canceled)
                     {
+                        TryDeleteTempFile(item.StagedTempPath);
+                        item.StagedTempPath = null;
                         item.Status = QueueStatus.Canceled;
                     }
-                    else if (exitCode != 0)
+                    else if (outcome.ExitCode != 0)
                     {
+                        TryDeleteTempFile(item.StagedTempPath);
+                        item.StagedTempPath = null;
                         item.Status = QueueStatus.Failed;
                         var hasCustomError = !string.IsNullOrEmpty(item.Error);
                         if (!hasCustomError)
                         {
-                            item.Error = $"exit {exitCode}";
+                            item.Error = $"exit {outcome.ExitCode}";
                         }
                         failed++;
                         if (items.Count == 1)
                         {
-                            string tail;
-                            lock (_errorTailLock) tail = _errorTail.ToString();
-                            var detail = string.IsNullOrWhiteSpace(tail) ? item.Error : tail.Trim();
-                            var heading = hasCustomError ? item.Error : $"ffmpeg exited with code {exitCode}.\n\n{detail}";
+                            var detail = string.IsNullOrWhiteSpace(outcome.ErrorTailSnapshot)
+                                ? item.Error
+                                : outcome.ErrorTailSnapshot.Trim();
+                            var heading = hasCustomError
+                                ? item.Error
+                                : $"ffmpeg exited with code {outcome.ExitCode}.\n\n{detail}";
                             MessageBox.Show(heading, "Conversion failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
                     else
                     {
-                        item.Status = QueueStatus.Done;
-                        _lastOutputPath = item.OutputPath;
-                        done++;
-                        try
+                        var stagedPath = item.StagedTempPath;
+                        item.StagedTempPath = null;
+                        var inBytes = item.SourceInfo?.FileSizeBytes ?? item.InputSizeBytes ?? TryGetFileSize(item.InputPath);
+                        var keptDueToBloat = false;
+                        var stageMoveFailed = false;
+                        if (!string.IsNullOrEmpty(stagedPath))
                         {
-                            var inBytes = item.SourceInfo?.FileSizeBytes ?? item.InputSizeBytes ?? (File.Exists(item.InputPath) ? new FileInfo(item.InputPath).Length : 0);
-                            var outBytes = File.Exists(item.OutputPath) ? new FileInfo(item.OutputPath).Length : 0;
-                            if (inBytes > 0)
+                            var stagedBytes = TryGetFileSize(stagedPath);
+                            if (inBytes > 0 && stagedBytes > 0 && stagedBytes >= inBytes)
                             {
+                                TryDeleteTempFile(stagedPath);
+                                keptDueToBloat = true;
+                                item.Status = QueueStatus.KeptOriginal;
                                 item.InputSizeBytes = inBytes;
+                                item.OutputSizeBytes = inBytes;
+                                item.ResultSummary = $"Kept original ({MediaInfoReader.FormatFileSize(stagedBytes)} >= {MediaInfoReader.FormatFileSize(inBytes)})";
+                                keptOriginal++;
                             }
-                            if (outBytes > 0)
+                            else if (File.Exists(stagedPath))
                             {
-                                item.OutputSizeBytes = outBytes;
-                            }
-                            if (inBytes > 0 && outBytes > 0)
-                            {
-                                totalInputBytes += inBytes;
-                                totalOutputBytes += outBytes;
-                                item.ResultSummary = MediaInfoReader.FormatSavingsSummary(inBytes, outBytes);
+                                try
+                                {
+                                    File.Move(stagedPath, item.OutputPath, overwrite: true);
+                                }
+                                catch (Exception moveEx)
+                                {
+                                    TryDeleteTempFile(stagedPath);
+                                    stageMoveFailed = true;
+                                    item.Status = QueueStatus.Failed;
+                                    item.Error = "Could not move output file: " + moveEx.Message;
+                                    failed++;
+                                }
                             }
                         }
-                        catch
+
+                        if (!stageMoveFailed)
                         {
+                            // Clean any stale chunk dir if item finished via standard encode or kept original.
+                            if (!string.IsNullOrEmpty(item.ChunkWorkDir))
+                            {
+                                TryDeleteSafeChunkDir(item.ChunkWorkDir);
+                                item.ClearChunkState();
+                            }
+                        }
+
+                        if (!keptDueToBloat && !stageMoveFailed)
+                        {
+                            item.Status = QueueStatus.Done;
+                            _lastOutputPath = item.OutputPath;
+                            done++;
+                            try
+                            {
+                                var outBytes = File.Exists(item.OutputPath) ? new FileInfo(item.OutputPath).Length : 0;
+                                if (inBytes > 0)
+                                {
+                                    item.InputSizeBytes = inBytes;
+                                }
+                                if (outBytes > 0)
+                                {
+                                    item.OutputSizeBytes = outBytes;
+                                }
+                                if (inBytes > 0 && outBytes > 0)
+                                {
+                                    totalInputBytes += inBytes;
+                                    totalOutputBytes += outBytes;
+                                    item.ResultSummary = MediaInfoReader.FormatSavingsSummary(inBytes, outBytes);
+                                }
+                            }
+                            catch
+                            {
+                            }
                         }
                     }
 
                     RefreshQueueRow(item, itemSettings);
-                    WriteLogFile(item, exitCode, probeLogHeader);
-
-                    if (canceled && i < items.Count - 1)
+                    SaveQueueState();
+                    if (!outcome.SkipLogWrite)
                     {
-                        var remaining = items.Count - i - 1;
+                        WriteLogFile(item, outcome.ExitCode, outcome.ProbeLogHeader);
+                    }
+
+                    if (items.Count > 1 && effectiveMaxWorkers > 1)
+                    {
+                        var statusLabel = item.Status switch
+                        {
+                            QueueStatus.Done => "Done" + (string.IsNullOrEmpty(item.ResultSummary) ? string.Empty : " (" + item.ResultSummary + ")"),
+                            QueueStatus.KeptOriginal => item.ResultSummary ?? "Kept original",
+                            QueueStatus.Failed => "Failed: " + (item.Error ?? "unknown error"),
+                            QueueStatus.Canceled => "Canceled",
+                            _ => item.Status.ToString()
+                        };
+                        AppendWorkerBatchLog($"=== [{statusLabel}] {Path.GetFileName(item.InputPath)} ===");
+                        if (item.Status == QueueStatus.Failed && !string.IsNullOrWhiteSpace(outcome.ErrorTailSnapshot))
+                        {
+                            var errLines = outcome.ErrorTailSnapshot.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
+                            foreach (var tailLine in errLines.Skip(Math.Max(0, errLines.Length - 8)))
+                            {
+                                AppendWorkerBatchLog("  " + tailLine);
+                            }
+                        }
+                    }
+
+                    if (canceled && runningTasks.Count == 0 && pendingQueue.Count > 0)
+                    {
+                        var remaining = pendingQueue.Count;
                         if (MessageBox.Show(
                                 $"Conversion stopped. Convert the remaining {remaining} file(s)?",
                                 "Stopped", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                         {
-                            for (var j = i + 1; j < items.Count; j++)
+                            while (pendingQueue.Count > 0)
                             {
-                                items[j].Status = QueueStatus.Canceled;
-                                RefreshQueueRow(items[j]);
+                                var canceledItem = pendingQueue.Dequeue();
+                                canceledItem.Status = QueueStatus.Canceled;
+                                _activeBatchFinishedCount++;
+                                RefreshQueueRow(canceledItem);
                             }
                             break;
                         }
@@ -2979,17 +3192,21 @@ namespace AliHaFFMPEG
                         btnConvert.Enabled = true;
                         btnConvert.Text = "&Stop";
                     }
+
+                    UpdateProgressUi();
                 }
 
                 var canceledCount = items.Count(x => x.Status == QueueStatus.Canceled);
                 var statusParts = new List<string> { $"{done}/{items.Count} converted" };
+                if (keptOriginal > 0) statusParts.Add($"{keptOriginal} kept original");
                 if (canceledCount > 0) statusParts.Add($"{canceledCount} canceled");
                 if (failed > 0) statusParts.Add($"{failed} failed");
                 var savingsNote = done > 0 && totalInputBytes > 0 && totalOutputBytes > 0
                     ? " (" + MediaInfoReader.FormatSavingsSummary(totalInputBytes, totalOutputBytes) + ")"
                     : string.Empty;
                 lblProgress.Text = string.Join(", ", statusParts) + savingsNote + ".";
-                if (failed == 0 && canceledCount == 0 && done == items.Count && _totalDurationSeconds.HasValue)
+                if (failed == 0 && canceledCount == 0 && (done + keptOriginal) == items.Count && items.Count > 0 &&
+                    (_totalDurationSeconds.HasValue || items.Count > 1))
                 {
                     progressBar1.Value = 100;
                 }
@@ -3007,12 +3224,37 @@ namespace AliHaFFMPEG
             }
             finally
             {
+                // Drain any still-running workers before clearing _activeWorkers or disposing _convertCts.
+                if (runningTasks.Count > 0)
+                {
+                    RequestStop();
+                    try { await Task.WhenAll(runningTasks.Keys).ConfigureAwait(true); } catch { }
+                    foreach (var remainingItem in runningTasks.Values)
+                    {
+                        if (remainingItem.Status == QueueStatus.Converting)
+                        {
+                            remainingItem.Status = QueueStatus.Canceled;
+                        }
+                    }
+                    runningTasks.Clear();
+                }
+                foreach (var cleanupItem in items)
+                {
+                    TryDeleteTempFile(cleanupItem.StagedTempPath);
+                    cleanupItem.StagedTempPath = null;
+                }
                 converting = false;
-                _activeConversionSettings = null;
-                _currentPass = 0;
-                _totalPasses = 0;
+                lock (_workersLock)
+                {
+                    _activeWorkers.Clear();
+                    _activeItemSettings.Clear();
+                }
+                _activeBatchTotalItems = 0;
+                _activeBatchFinishedCount = 0;
+                _activeBatchMaxWorkers = 1;
                 _convertCts?.Dispose();
                 _convertCts = null;
+                SaveQueueState();
                 if (!IsDisposed && !Disposing)
                 {
                     SetConvertingUiState(false);
@@ -3066,10 +3308,449 @@ namespace AliHaFFMPEG
             }
         }
 
-        private async Task<(int ExitCode, string ProbeLog)> RunAutoOptimalAsync(ConversionSettings settings, QueueItem item)
+        private int ResolveConfiguredWorkerCount(List<QueueItem> items, ConversionSettings batchSettings)
+        {
+            var selected = cmbWorkerConcurrency?.SelectedItem as string;
+            if (!string.IsNullOrEmpty(selected) &&
+                int.TryParse(selected, NumberStyles.Integer, CultureInfo.InvariantCulture, out var explicitWorkers) &&
+                explicitWorkers >= 1 && explicitWorkers <= 4)
+            {
+                return Math.Min(explicitWorkers, Math.Max(1, items.Count));
+            }
+
+            var itemConfigs = items.Select(x => x.OverrideSettings ?? batchSettings).ToList();
+            var autoSlots = CommandBuilder.ResolveAutoConcurrency(itemConfigs, Environment.ProcessorCount);
+            return Math.Clamp(Math.Min(autoSlots, Math.Max(1, items.Count)), 1, 4);
+        }
+
+        private void AppendWorkerBatchLog(string line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return;
+            }
+
+            lock (_uiLogLock)
+            {
+                _uiLogBuffer.AppendLine(line);
+                if (_uiLogBuffer.Length > 64000)
+                {
+                    _uiLogBuffer.Remove(0, _uiLogBuffer.Length - 32000);
+                    _renderedLogLength = -1;
+                }
+            }
+
+            UpdateLogUi();
+        }
+
+        private void cmbWorkerConcurrency_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_uiSettingsLoaded && !converting)
+            {
+                SaveUiSettings();
+            }
+        }
+
+        private void cmbHwPipeline_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (_applyingPreset || !_uiSettingsLoaded || converting)
+            {
+                return;
+            }
+            SaveUiSettings();
+            BuildParams();
+        }
+
+        private void chkHdrToneMap_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_applyingPreset)
+            {
+                return;
+            }
+            if (_uiSettingsLoaded && !converting)
+            {
+                SaveUiSettings();
+            }
+            BuildParams();
+        }
+
+        private void chkKeepOriginalIfLarger_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_applyingPreset || !_uiSettingsLoaded || converting)
+            {
+                return;
+            }
+            SaveUiSettings();
+        }
+
+        private void chkChunkedParallel_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_applyingPreset)
+            {
+                return;
+            }
+            if (_uiSettingsLoaded && !converting)
+            {
+                SaveUiSettings();
+            }
+            BuildParams();
+        }
+
+        private static bool HasLastNoOverwriteFlag(string extraArgs)
+        {
+            if (string.IsNullOrWhiteSpace(extraArgs))
+            {
+                return false;
+            }
+            try
+            {
+                var tokens = FfmpegArgValidator.TokenizeExtraArgs(extraArgs);
+                var last = tokens.LastOrDefault(t =>
+                    string.Equals(t, "-n", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t, "-y", StringComparison.OrdinalIgnoreCase));
+                return string.Equals(last, "-n", StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static long TryGetFileSize(string path)
+        {
+            try
+            {
+                return !string.IsNullOrEmpty(path) && File.Exists(path) ? new FileInfo(path).Length : 0L;
+            }
+            catch
+            {
+                return 0L;
+            }
+        }
+
+        private static void TryDeleteTempFile(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+            try
+            {
+                if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private async Task<(LoudnormStats Stats, string LogLine)> ResolveTwoPassLoudnormAsync(
+            ConversionSettings settings, QueueItem item, bool streamToUiLog)
+        {
+            if (settings == null || !settings.TwoPassLoudnorm ||
+                string.Equals(settings.Format, "gif", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, null);
+            }
+
+            var audioNorm = CommandBuilder.NormalizeAudioCodec(settings.AudioCodec);
+            if (string.Equals(audioNorm, "copy", StringComparison.OrdinalIgnoreCase))
+            {
+                return (null, null);
+            }
+
+            if (item.SourceInfo != null &&
+                string.IsNullOrEmpty(item.SourceInfo.AudioCodec) &&
+                item.SourceInfo.AudioBitrateKbps.HasValue &&
+                item.SourceInfo.AudioBitrateKbps.Value == 0)
+            {
+                return (null, "[Loudnorm] Skipping 2-pass loudness (input has no audio stream).");
+            }
+
+            if (!string.IsNullOrWhiteSpace(settings.ExtraArgs))
+            {
+                try
+                {
+                    var tokens = FfmpegArgValidator.TokenizeExtraArgs(settings.ExtraArgs);
+                    if (tokens.Any(t =>
+                        string.Equals(t, "-an", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t, "-af", StringComparison.OrdinalIgnoreCase) ||
+                        t.StartsWith("-af=", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t, "-filter:a", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t, "-filter_complex", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return (null, null);
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            if (streamToUiLog && !IsDisposed && !Disposing)
+            {
+                lblProgress.Text = "Analyzing EBU R128 loudness (pass 1/2)...";
+                if (!txtLog.IsDisposed)
+                {
+                    txtLog.AppendText("[Loudnorm] Measuring integrated loudness (pass 1/2)..." + Environment.NewLine);
+                }
+            }
+
+            var pass1Args = CommandBuilder.BuildLoudnormPass1Arguments(settings, item.InputPath, item.TotalSeconds);
+            var capture = await ProcessRunner.CaptureAsync(_ffmpegPath, pass1Args, 600000, _convertCts.Token).ConfigureAwait(true);
+            if (canceled || IsDisposed || Disposing || capture == null || capture.ExitCode != 0)
+            {
+                return (null, "[Loudnorm] Pass 1 measurement unavailable; proceeding without loudnorm.");
+            }
+
+            var combined = (capture.Stderr ?? string.Empty) + "\n" + (capture.Stdout ?? string.Empty);
+            var stats = CommandBuilder.TryParseLoudnormJson(combined);
+            if (stats == null)
+            {
+                return (null, "[Loudnorm] Silent or unmeasurable audio; skipping 2-pass loudness.");
+            }
+
+            var note = string.Create(CultureInfo.InvariantCulture,
+                $"[Loudnorm] Measured I={stats.InputI:0.0} LUFS, TP={stats.InputTp:0.0} dBTP, LRA={stats.InputLra:0.0} LU, offset={stats.TargetOffset:0.00} dB.");
+            if (streamToUiLog && !txtLog.IsDisposed)
+            {
+                txtLog.AppendText(note + Environment.NewLine);
+            }
+            return (stats, note);
+        }
+
+        private async Task<ItemRunOutcome> ExecuteQueueItemAsync(QueueItem item, ConversionSettings itemSettings, bool isSingleItemRun)
+        {
+            if (item.SourceInfo == null &&
+                _selectedMediaInfo != null &&
+                string.Equals(item.InputPath, txtFilePath.Text, StringComparison.OrdinalIgnoreCase))
+            {
+                item.SourceInfo = _selectedMediaInfo;
+                item.TotalSeconds = _selectedMediaInfo.DurationSeconds;
+                item.AudioBitrateKbps = _selectedMediaInfo.AudioBitrateKbps;
+                item.HasVideoStream = _selectedMediaInfo.HasVideoStream;
+                item.IsStillImage = _selectedMediaInfo.IsStillImage;
+            }
+
+            if (item.SourceInfo == null && !string.IsNullOrEmpty(_ffprobePath))
+            {
+                try
+                {
+                    var probe = await MediaInfoReader
+                        .GetMediaInfoAsync(_ffprobePath, item.InputPath, _convertCts.Token)
+                        .ConfigureAwait(true);
+                    if (IsDisposed || Disposing)
+                    {
+                        return new ItemRunOutcome { ExitCode = -1, EffectiveSettings = itemSettings, SkipLogWrite = true };
+                    }
+                    if (probe != null)
+                    {
+                        item.SourceInfo = probe;
+                        item.TotalSeconds = probe.DurationSeconds;
+                        item.AudioBitrateKbps = probe.AudioBitrateKbps;
+                        item.HasVideoStream = probe.HasVideoStream;
+                        item.IsStillImage = probe.IsStillImage;
+                    }
+                }
+                catch (OperationCanceledException) when (canceled && !_formCts.IsCancellationRequested)
+                {
+                }
+            }
+
+            if (isSingleItemRun)
+            {
+                lock (_progressLock) { _totalDurationSeconds = item.TotalSeconds; }
+                // Ensure _totalDurationSeconds resets cleanly in finally if needed }
+            }
+
+            int exitCode;
+            string probeLogHeader = null;
+            if (canceled)
+            {
+                exitCode = -1;
+            }
+            else if (string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                     item.HasVideoStream == false)
+            {
+                item.Error = "Input has no video stream for GIF output.";
+                return new ItemRunOutcome
+                {
+                    ExitCode = -1,
+                    EffectiveSettings = itemSettings,
+                    ErrorTailSnapshot = item.Error
+                };
+            }
+            else
+            {
+                var isVideoEncode = !CommandBuilder.IsAudioOnlyFormat(itemSettings.Format) &&
+                                    !string.Equals(itemSettings.Format, "gif", StringComparison.OrdinalIgnoreCase) &&
+                                    !string.IsNullOrEmpty(itemSettings.VideoCodec) &&
+                                    !string.Equals(itemSettings.VideoCodec, "copy", StringComparison.OrdinalIgnoreCase) &&
+                                    !CommandBuilder.IgnoresQualitySettings(itemSettings.VideoCodec) &&
+                                    item.HasVideoStream != false &&
+                                    !item.IsStillImage;
+
+                var useAutoOptimal = isVideoEncode && itemSettings.QualityMode == QualityMode.AutoOptimal;
+                var useTwoPass = isVideoEncode &&
+                                 CommandBuilder.SupportsTwoPass(itemSettings.VideoCodec) &&
+                                 ((itemSettings.QualityMode == QualityMode.TargetSizeMb &&
+                                   CommandBuilder.ComputeTargetBitrate(itemSettings, item.TotalSeconds, item.AudioBitrateKbps).HasValue) ||
+                                  (itemSettings.QualityMode == QualityMode.Bitrate &&
+                                   itemSettings.TwoPass &&
+                                   !string.IsNullOrWhiteSpace(itemSettings.VideoBitrate)));
+
+                var targetOutputPath = !string.IsNullOrEmpty(item.StagedTempPath) ? item.StagedTempPath : item.OutputPath;
+                var (loudnormStats, loudnormNote) = await ResolveTwoPassLoudnormAsync(itemSettings, item, isSingleItemRun).ConfigureAwait(true);
+                if (canceled || IsDisposed || Disposing)
+                {
+                    return new ItemRunOutcome
+                    {
+                        ExitCode = -1,
+                        EffectiveSettings = itemSettings,
+                        ProbeLogHeader = loudnormNote,
+                        SkipLogWrite = true
+                    };
+                }
+
+                var useChunked = isVideoEncode &&
+                                 itemSettings.ChunkedParallel &&
+                                 !useTwoPass &&
+                                 !useAutoOptimal;
+
+                if (useAutoOptimal)
+                {
+                    (exitCode, probeLogHeader) = await RunAutoOptimalAsync(itemSettings, item, isSingleItemRun, targetOutputPath, loudnormStats).ConfigureAwait(true);
+                    if (!string.IsNullOrEmpty(loudnormNote))
+                    {
+                        probeLogHeader = string.IsNullOrEmpty(probeLogHeader)
+                            ? loudnormNote
+                            : loudnormNote + Environment.NewLine + probeLogHeader;
+                    }
+                }
+                else if (useTwoPass)
+                {
+                    probeLogHeader = loudnormNote;
+                    exitCode = await RunTwoPassAsync(itemSettings, item, isSingleItemRun, targetOutputPath, loudnormStats).ConfigureAwait(true);
+                }
+                else
+                {
+                    probeLogHeader = loudnormNote;
+                    int? chunkExit = null;
+                    if (useChunked)
+                    {
+                        string chunkHeader;
+                        (chunkExit, chunkHeader) = await TryRunChunkedEncodeAsync(
+                            itemSettings, item, isSingleItemRun, targetOutputPath).ConfigureAwait(true);
+                        if (!string.IsNullOrEmpty(chunkHeader))
+                        {
+                            probeLogHeader = string.IsNullOrEmpty(probeLogHeader)
+                                ? chunkHeader
+                                : probeLogHeader + Environment.NewLine + chunkHeader;
+                        }
+                    }
+
+                    if (chunkExit.HasValue)
+                    {
+                        exitCode = chunkExit.Value;
+                    }
+                    else
+                    {
+                        List<string> args;
+                        try
+                        {
+                            args = CommandBuilder.BuildArguments(
+                                itemSettings, item.InputPath, targetOutputPath,
+                                item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage,
+                                capabilities: _capabilities, sourceInfo: item.SourceInfo, loudnormStats: loudnormStats);
+                        }
+                        catch (ArgumentException ex)
+                        {
+                            item.Error = ex.Message;
+                            return new ItemRunOutcome
+                            {
+                                ExitCode = -1,
+                                EffectiveSettings = itemSettings,
+                                ErrorTailSnapshot = ex.Message,
+                                SkipLogWrite = true
+                            };
+                        }
+
+                        var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, targetOutputPath);
+                        if (isSingleItemRun || _activeBatchMaxWorkers <= 1)
+                        {
+                            UpdateCommandPreview(displayCmd);
+                        }
+                        lock (item.ExecutionLock)
+                        {
+                            item.CurrentPass = 1;
+                            item.TotalPasses = 1;
+                        }
+                        exitCode = await RunFfmpegForItemAsync(item, args, displayCmd, streamToUiLog: isSingleItemRun || _activeBatchMaxWorkers <= 1).ConfigureAwait(true);
+
+                        if (!canceled &&
+                            exitCode != 0 &&
+                            !item.IsRetryingAfterFallback &&
+                            itemSettings.HardwarePipeline != HardwarePipelineMode.ForceCpu &&
+                            CommandBuilder.IsHardwareEncoder(itemSettings.VideoCodec))
+                        {
+                            string gpuErrSnapshot;
+                            lock (item.ExecutionLock)
+                            {
+                                gpuErrSnapshot = item.ErrorTail.ToString();
+                            }
+                            if (CommandBuilder.IsGpuDecodeError(gpuErrSnapshot))
+                            {
+                                item.IsRetryingAfterFallback = true;
+                                item.Error = null;
+                                item.ResetRunState();
+                                itemSettings = itemSettings.Clone();
+                                itemSettings.HardwarePipeline = HardwarePipelineMode.ForceCpu;
+                                AppendWorkerBatchLog(
+                                    $"[HW Pipeline] GPU decode failed on {Path.GetFileName(item.InputPath)}; retrying with CPU decode/scale.");
+
+                                args = CommandBuilder.BuildArguments(
+                                    itemSettings, item.InputPath, targetOutputPath,
+                                    item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage,
+                                    capabilities: _capabilities, sourceInfo: item.SourceInfo, loudnormStats: loudnormStats);
+                                displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, targetOutputPath);
+                                if (isSingleItemRun || _activeBatchMaxWorkers <= 1)
+                                {
+                                    UpdateCommandPreview(displayCmd);
+                                }
+                                lock (item.ExecutionLock)
+                                {
+                                    item.CurrentPass = 1;
+                                    item.TotalPasses = 1;
+                                }
+                                exitCode = await RunFfmpegForItemAsync(item, args, displayCmd, streamToUiLog: isSingleItemRun || _activeBatchMaxWorkers <= 1).ConfigureAwait(true);
+                            }
+                        }
+                    }
+                }
+            }
+
+            string tailSnapshot;
+            lock (item.ExecutionLock)
+            {
+                tailSnapshot = item.ErrorTail.ToString();
+            }
+
+            return new ItemRunOutcome
+            {
+                ExitCode = exitCode,
+                ProbeLogHeader = probeLogHeader,
+                ErrorTailSnapshot = tailSnapshot,
+                EffectiveSettings = itemSettings
+            };
+        }
+
+        private async Task<(int ExitCode, string ProbeLog)> RunAutoOptimalAsync(
+            ConversionSettings settings, QueueItem item, bool streamToUiLog, string targetOutputPath, LoudnormStats loudnormStats)
         {
             var probeLines = new List<string>();
-            if (!txtLog.IsDisposed)
+            if (streamToUiLog && !txtLog.IsDisposed)
             {
                 txtLog.Text = "Analyzing perceptual quality samples..." + Environment.NewLine;
             }
@@ -3085,7 +3766,7 @@ namespace AliHaFFMPEG
                     return;
                 }
                 probeLines.Add(line);
-                if (!txtLog.IsDisposed)
+                if (streamToUiLog && !txtLog.IsDisposed)
                 {
                     txtLog.AppendText(line + Environment.NewLine);
                     txtLog.SelectionStart = txtLog.TextLength;
@@ -3095,7 +3776,7 @@ namespace AliHaFFMPEG
 
             var statusProgress = new Progress<(int Step, int TotalSteps, int CandidateCrf)>(info =>
             {
-                if (!IsDisposed && !Disposing && converting)
+                if (!IsDisposed && !Disposing && converting && streamToUiLog)
                 {
                     lblProgress.Text = $"Analyzing optimal quality: probe {info.Step}/{info.TotalSteps} (CRF {info.CandidateCrf})...";
                 }
@@ -3110,6 +3791,7 @@ namespace AliHaFFMPEG
                     item.InputPath,
                     item.SourceInfo,
                     useVmaf,
+                    _capabilities.SupportsVmafThreads,
                     logProgress,
                     statusProgress,
                     _convertCts.Token).ConfigureAwait(true);
@@ -3135,35 +3817,17 @@ namespace AliHaFFMPEG
                 probeLines.Add(warnLine);
             }
 
-            var resolved = new ConversionSettings
-            {
-                VideoCodec = settings.VideoCodec,
-                Crf = optResult.ChosenCrf,
-                QualityMode = QualityMode.Crf,
-                TargetQuality = settings.TargetQuality,
-                AudioCodec = settings.AudioCodec,
-                AudioBitrate = settings.AudioBitrate,
-                Profile = settings.Profile,
-                Level = settings.Level,
-                EncoderPreset = settings.EncoderPreset,
-                Tune = settings.Tune,
-                PixFormat = settings.PixFormat,
-                ScaleHeight = settings.ScaleHeight,
-                PreventUpscale = settings.PreventUpscale,
-                Fps = settings.Fps,
-                Subtitles = settings.Subtitles,
-                Format = settings.Format,
-                TrimStartSeconds = settings.TrimStartSeconds,
-                TrimEndSeconds = settings.TrimEndSeconds,
-                ExtraArgs = settings.ExtraArgs
-            };
+            var resolved = settings.Clone();
+            resolved.Crf = optResult.ChosenCrf;
+            resolved.QualityMode = QualityMode.Crf;
 
             List<string> args;
             try
             {
                 args = CommandBuilder.BuildArguments(
-                    resolved, item.InputPath, item.OutputPath,
-                    item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage);
+                    resolved, item.InputPath, targetOutputPath,
+                    item.TotalSeconds, item.AudioBitrateKbps, isStillImage: item.IsStillImage,
+                    capabilities: _capabilities, sourceInfo: item.SourceInfo, loudnormStats: loudnormStats);
             }
             catch (ArgumentException ex)
             {
@@ -3171,20 +3835,27 @@ namespace AliHaFFMPEG
                 return (-1, string.Join(Environment.NewLine, probeLines));
             }
 
-            var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, item.OutputPath);
-            UpdateCommandPreview(displayCmd);
-            _currentPass = 1;
-            _totalPasses = 1;
-            var exitCode = await RunFfmpegAsync(args, displayCmd).ConfigureAwait(true);
+            var displayCmd = CommandBuilder.FormatCommandLine(args, item.InputPath, targetOutputPath);
+            if (streamToUiLog)
+            {
+                UpdateCommandPreview(displayCmd);
+            }
+            lock (item.ExecutionLock)
+            {
+                item.CurrentPass = 1;
+                item.TotalPasses = 1;
+            }
+            var exitCode = await RunFfmpegForItemAsync(item, args, displayCmd, streamToUiLog).ConfigureAwait(true);
             var probeHeader = string.Join(Environment.NewLine, probeLines);
-            if (!string.IsNullOrEmpty(probeHeader) && !txtLog.IsDisposed)
+            if (streamToUiLog && !string.IsNullOrEmpty(probeHeader) && !txtLog.IsDisposed)
             {
                 txtLog.Text = probeHeader + Environment.NewLine + Environment.NewLine + txtLog.Text;
             }
             return (exitCode, probeHeader);
         }
 
-        private async Task<int> RunTwoPassAsync(ConversionSettings settings, QueueItem item)
+        private async Task<int> RunTwoPassAsync(
+            ConversionSettings settings, QueueItem item, bool streamToUiLog, string targetOutputPath, LoudnormStats loudnormStats)
         {
             var passLogDir = Path.Combine(Path.GetTempPath(), "aliha_2pass_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(passLogDir);
@@ -3196,34 +3867,48 @@ namespace AliHaFFMPEG
                 try
                 {
                     pass1Args = CommandBuilder.BuildArguments(
-                        settings, item.InputPath, item.OutputPath,
-                        item.TotalSeconds, item.AudioBitrateKbps, pass: 1, passLogFile: passLogPrefix);
+                        settings, item.InputPath, targetOutputPath,
+                        item.TotalSeconds, item.AudioBitrateKbps, pass: 1, passLogFile: passLogPrefix,
+                        capabilities: _capabilities, sourceInfo: item.SourceInfo);
                     pass2Args = CommandBuilder.BuildArguments(
-                        settings, item.InputPath, item.OutputPath,
-                        item.TotalSeconds, item.AudioBitrateKbps, pass: 2, passLogFile: passLogPrefix);
+                        settings, item.InputPath, targetOutputPath,
+                        item.TotalSeconds, item.AudioBitrateKbps, pass: 2, passLogFile: passLogPrefix,
+                        capabilities: _capabilities, sourceInfo: item.SourceInfo, loudnormStats: loudnormStats);
                 }
                 catch (ArgumentException ex)
                 {
-                    lock (_errorTailLock) _errorTail.Clear();
+                    lock (item.ExecutionLock) item.ErrorTail.Clear();
                     item.Error = ex.Message;
                     return -1;
                 }
 
                 var pass1Cmd = CommandBuilder.FormatCommandLine(pass1Args, item.InputPath, null);
-                UpdateCommandPreview(pass1Cmd);
-                _currentPass = 1;
-                _totalPasses = 2;
-                var code1 = await RunFfmpegAsync(pass1Args, pass1Cmd).ConfigureAwait(true);
+                if (streamToUiLog)
+                {
+                    UpdateCommandPreview(pass1Cmd);
+                }
+                lock (item.ExecutionLock)
+                {
+                    item.CurrentPass = 1;
+                    item.TotalPasses = 2;
+                }
+                var code1 = await RunFfmpegForItemAsync(item, pass1Args, pass1Cmd, streamToUiLog).ConfigureAwait(true);
                 if (code1 != 0 || canceled)
                 {
                     return code1;
                 }
 
-                var pass2Cmd = CommandBuilder.FormatCommandLine(pass2Args, item.InputPath, item.OutputPath);
-                UpdateCommandPreview(pass2Cmd);
-                _currentPass = 2;
-                _totalPasses = 2;
-                return await RunFfmpegAsync(pass2Args, pass2Cmd).ConfigureAwait(true);
+                var pass2Cmd = CommandBuilder.FormatCommandLine(pass2Args, item.InputPath, targetOutputPath);
+                if (streamToUiLog)
+                {
+                    UpdateCommandPreview(pass2Cmd);
+                }
+                lock (item.ExecutionLock)
+                {
+                    item.CurrentPass = 2;
+                    item.TotalPasses = 2;
+                }
+                return await RunFfmpegForItemAsync(item, pass2Args, pass2Cmd, streamToUiLog, appendItemErrorLog: true).ConfigureAwait(true);
             }
             finally
             {
@@ -3345,33 +4030,71 @@ namespace AliHaFFMPEG
                 "Overwrite?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
         }
 
-        private async Task<int> RunFfmpegAsync(IList<string> args, string displayCommand)
+        private async Task<int> RunFfmpegForItemAsync(
+            QueueItem item,
+            IList<string> args,
+            string displayCommand,
+            bool streamToUiLog,
+            bool appendItemErrorLog = false)
         {
             if (canceled)
             {
                 return -1;
             }
 
-            lock (_errorTailLock)
+            lock (item.ExecutionLock)
             {
-                _errorTail.Clear();
-                _renderedLogLength = 0;
+                if (!appendItemErrorLog)
+                {
+                    item.ErrorTail.Clear();
+                }
+                else if (item.ErrorTail.Length > 0)
+                {
+                    item.ErrorTail.AppendLine();
+                    item.ErrorTail.AppendLine(CultureInfo.InvariantCulture, $"--- Pass {item.CurrentPass} ---");
+                }
+                item.LastOutputSeconds = 0;
+                item.LastSpeed = 0;
+                item.LastProgressUiUpdate = DateTime.MinValue;
+                item.LastCommandDisplay = displayCommand;
             }
-            lock (_progressLock) { _lastOutputSeconds = 0; _lastSpeed = 0; }
-            _lastProgressUiUpdate = DateTime.MinValue;
-            progressBar1.Value = 0;
+
             _lastRunArgs = displayCommand;
-            if (!txtLog.IsDisposed)
+            if (streamToUiLog)
             {
-                // Keep _renderedLogLength at 0 so the first stderr flush replaces this placeholder cleanly.
-                txtLog.Text = "Running ffmpeg..." + Environment.NewLine;
+                if (!appendItemErrorLog)
+                {
+                    lock (_uiLogLock)
+                    {
+                        _uiLogBuffer.Clear();
+                        _renderedLogLength = 0;
+                    }
+                    if (_activeBatchTotalItems <= 1)
+                    {
+                        progressBar1.Value = 0;
+                    }
+                    if (!txtLog.IsDisposed)
+                    {
+                        // Keep _renderedLogLength at 0 so the first stderr flush replaces this placeholder cleanly.
+                        txtLog.Text = "Running ffmpeg..." + Environment.NewLine;
+                    }
+                }
+                else
+                {
+                    lock (_uiLogLock)
+                    {
+                        if (_uiLogBuffer.Length > 0)
+                        {
+                            _uiLogBuffer.AppendLine();
+                        }
+                    }
+                }
             }
 
             var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
             var stdoutDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var stderrDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var stopSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _runStopSignal = stopSignal;
 
             var startInfo = new ProcessStartInfo
             {
@@ -3409,17 +4132,17 @@ namespace AliHaFFMPEG
                 EnableRaisingEvents = true
             };
 
-            proc.OutputDataReceived += (s, ea) =>
+            proc.OutputDataReceived += (_, ea) =>
             {
                 if (ea.Data == null) { stdoutDone.TrySetResult(true); }
-                else { Process_ProgressDataReceived(s, ea); }
+                else { OnItemProgressDataReceived(item, ea.Data); }
             };
-            proc.ErrorDataReceived += (s, ea) =>
+            proc.ErrorDataReceived += (_, ea) =>
             {
                 if (ea.Data == null) { stderrDone.TrySetResult(true); }
-                else { Process_LogDataReceived(s, ea); }
+                else { OnItemLogDataReceived(item, ea.Data, streamToUiLog); }
             };
-            proc.Exited += (s, ea) =>
+            proc.Exited += (_, _) =>
             {
                 int exitCode;
                 try { exitCode = proc.ExitCode; }
@@ -3427,18 +4150,17 @@ namespace AliHaFFMPEG
                 completion.TrySetResult(exitCode);
             };
 
-            process = proc;
+            item.RegisterActiveProcess(proc, stopSignal);
+
             try
             {
                 proc.Start();
             }
             catch (Exception ex)
             {
-                process = null;
-                _runStopSignal = null;
+                item.UnregisterActiveProcess(proc, stopSignal);
                 try { proc.Dispose(); } catch { }
-                MessageBox.Show("Failed to start ffmpeg: " + ex.Message, "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                item.Error = "Failed to start ffmpeg: " + ex.Message;
                 return -1;
             }
 
@@ -3446,6 +4168,11 @@ namespace AliHaFFMPEG
 
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
+
+            if (canceled)
+            {
+                stopSignal.TrySetResult(true);
+            }
 
             var first = await Task.WhenAny(completion.Task, stopSignal.Task).ConfigureAwait(true);
             if (first == stopSignal.Task && !completion.Task.IsCompleted)
@@ -3475,10 +4202,489 @@ namespace AliHaFFMPEG
             }
 
             var exit = completion.Task.IsCompleted ? await completion.Task.ConfigureAwait(true) : -1;
-            process = null;
-            _runStopSignal = null;
+            item.UnregisterActiveProcess(proc, stopSignal);
             try { proc.Dispose(); } catch { }
-            UpdateLogUi();
+            if (streamToUiLog)
+            {
+                UpdateLogUi();
+            }
+            return exit;
+        }
+
+        private int ResolveChunkWorkerCount(int segmentCount)
+        {
+            var selected = cmbWorkerConcurrency?.SelectedItem as string;
+            if (!string.IsNullOrEmpty(selected) &&
+                int.TryParse(selected, NumberStyles.Integer, CultureInfo.InvariantCulture, out var explicitWorkers) &&
+                explicitWorkers >= 1 && explicitWorkers <= 4)
+            {
+                return Math.Min(explicitWorkers, Math.Max(1, segmentCount));
+            }
+
+            var auto = Math.Clamp(Environment.ProcessorCount / 4, 2, 4);
+            return Math.Min(auto, Math.Max(1, segmentCount));
+        }
+
+        private async Task<(int? ExitCode, string Header)> TryRunChunkedEncodeAsync(
+            ConversionSettings itemSettings,
+            QueueItem item,
+            bool isSingleItemRun,
+            string targetOutputPath)
+        {
+            var logToUi = isSingleItemRun || _activeBatchMaxWorkers <= 1;
+            if (!CommandBuilder.CanUseChunkedEncoding(itemSettings, item.SourceInfo, out var preflightReason))
+            {
+                var skipMsg = $"[Chunked] Skipped ({preflightReason}); using standard single-process encode.";
+                if (logToUi && !txtLog.IsDisposed)
+                {
+                    txtLog.AppendText(skipMsg + Environment.NewLine);
+                }
+                else
+                {
+                    AppendWorkerBatchLog(skipMsg);
+                }
+                return (null, skipMsg);
+            }
+
+            string workDir = null;
+            List<string> srcSegments = null;
+            HashSet<int> completedIndices = null;
+            var resumedCheckpoint = false;
+            var settingsFingerprint = QueueRecoveryManifest.ComputeChunkSettingsFingerprint(itemSettings);
+
+            if (!string.IsNullOrEmpty(item.ChunkWorkDir) &&
+                QueueRecoveryManifest.IsSafeChunkWorkDir(item.ChunkWorkDir) &&
+                Directory.Exists(item.ChunkWorkDir) &&
+                string.Equals(item.ChunkSettingsFingerprint, settingsFingerprint, StringComparison.Ordinal) &&
+                item.SegmentFiles != null &&
+                item.SegmentFiles.Count >= 2 &&
+                item.SegmentFiles.All(seg => QueueRecoveryManifest.IsSafeSegmentFile(item.ChunkWorkDir, seg) && File.Exists(seg)))
+            {
+                workDir = item.ChunkWorkDir;
+                srcSegments = new List<string>(item.SegmentFiles);
+                completedIndices = new HashSet<int>();
+                if (item.CompletedSegmentIndices != null)
+                {
+                    foreach (var idx in item.CompletedSegmentIndices)
+                    {
+                        if (idx >= 0 && idx < srcSegments.Count)
+                        {
+                            var encPath = Path.Combine(workDir, $"enc_{idx:D4}.mkv");
+                            if (File.Exists(encPath) && TryGetFileSize(encPath) > 0)
+                            {
+                                completedIndices.Add(idx);
+                            }
+                        }
+                    }
+                }
+                resumedCheckpoint = true;
+            }
+            else if (!string.IsNullOrEmpty(item.ChunkWorkDir))
+            {
+                // Invalidate mismatched or broken checkpoint so stale chunks are never mixed.
+                TryDeleteSafeChunkDir(item.ChunkWorkDir);
+                item.ClearChunkState();
+            }
+
+            if (!resumedCheckpoint)
+            {
+                IReadOnlyList<double> keyframes;
+                try
+                {
+                    keyframes = await MediaInfoReader
+                        .GetKeyframeTimestampsAsync(_ffprobePath, item.InputPath, _convertCts.Token)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    return (-1, null);
+                }
+                if (canceled || IsDisposed || Disposing)
+                {
+                    return (-1, null);
+                }
+
+                if (!CommandBuilder.CanUseChunkedEncoding(itemSettings, item.SourceInfo, out var kfReason, keyframes.Count))
+                {
+                    var skipMsg = $"[Chunked] Skipped ({kfReason}); using standard single-process encode.";
+                    if (logToUi && !txtLog.IsDisposed)
+                    {
+                        txtLog.AppendText(skipMsg + Environment.NewLine);
+                    }
+                    else
+                    {
+                        AppendWorkerBatchLog(skipMsg);
+                    }
+                    return (null, skipMsg);
+                }
+
+                var duration = item.SourceInfo.DurationSeconds.Value;
+                var desiredChunks = Math.Clamp((int)Math.Round(duration / 20.0), 4, 12);
+                var splitTimes = CommandBuilder.SelectChunkSplitTimes(keyframes, duration, desiredChunks);
+                if (splitTimes.Count == 0)
+                {
+                    var skipMsg = "[Chunked] No interior keyframe split points found; using standard single-process encode.";
+                    return (null, skipMsg);
+                }
+
+                workDir = Path.Combine(Path.GetTempPath(), "aliha_chunks_" + Guid.NewGuid().ToString("N"));
+                ProcessRunner.CaptureResult splitRes;
+                try
+                {
+                    Directory.CreateDirectory(workDir);
+                    var segPattern = Path.Combine(workDir, "src_%04d.mkv");
+                    var splitArgs = CommandBuilder.BuildChunkSplitArguments(item.InputPath, segPattern, splitTimes);
+                    splitRes = await ProcessRunner.CaptureAsync(_ffmpegPath, splitArgs, 180000, _convertCts.Token).ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    TryDeleteSafeChunkDir(workDir);
+                    return (-1, null);
+                }
+                catch (Exception ex)
+                {
+                    TryDeleteSafeChunkDir(workDir);
+                    item.Error = "Chunk split failed: " + ex.Message;
+                    return (-1, null);
+                }
+                if (canceled || IsDisposed || Disposing)
+                {
+                    TryDeleteSafeChunkDir(workDir);
+                    return (-1, null);
+                }
+
+                var generated = Directory.Exists(workDir)
+                    ? Directory.GetFiles(workDir, "src_*.mkv").OrderBy(p => p, StringComparer.OrdinalIgnoreCase).ToList()
+                    : new List<string>();
+                if (splitRes == null || splitRes.ExitCode != 0 || generated.Count < 2)
+                {
+                    TryDeleteSafeChunkDir(workDir);
+                    var skipMsg = "[Chunked] Lossless segment split unsuitable for this source; using standard single-process encode.";
+                    return (null, skipMsg);
+                }
+
+                srcSegments = generated;
+                completedIndices = new HashSet<int>();
+                lock (item.ExecutionLock)
+                {
+                    item.ChunkWorkDir = workDir;
+                    item.ChunkSettingsFingerprint = settingsFingerprint;
+                    item.SegmentFiles = srcSegments;
+                    item.CompletedSegmentIndices = completedIndices;
+                    item.CompletedChunkCount = 0;
+                    item.TotalChunkCount = srcSegments.Count;
+                }
+                RefreshQueueRow(item, itemSettings);
+                SaveQueueState();
+            }
+            else
+            {
+                lock (item.ExecutionLock)
+                {
+                    item.CompletedSegmentIndices = completedIndices;
+                    item.CompletedChunkCount = completedIndices.Count;
+                    item.TotalChunkCount = srcSegments.Count;
+                }
+                RefreshQueueRow(item, itemSettings);
+            }
+
+            var chunkWorkers = ResolveChunkWorkerCount(srcSegments.Count);
+            var startNote = resumedCheckpoint
+                ? $"[Chunked] Resuming {Path.GetFileName(item.InputPath)}: {completedIndices.Count}/{srcSegments.Count} chunks already encoded ({chunkWorkers} workers)."
+                : $"[Chunked] Split {Path.GetFileName(item.InputPath)} into {srcSegments.Count} keyframe-aligned chunks ({chunkWorkers} parallel workers).";
+            AppendWorkerBatchLog(startNote);
+
+            var totalDur = item.TotalSeconds ?? item.SourceInfo?.DurationSeconds ?? 0;
+            lock (item.ExecutionLock)
+            {
+                item.CurrentPass = 1;
+                item.TotalPasses = 1;
+                if (totalDur > 0 && srcSegments.Count > 0)
+                {
+                    item.LastOutputSeconds = totalDur * completedIndices.Count / srcSegments.Count;
+                }
+            }
+            UpdateProgressUi();
+
+            var encodedPaths = new string[srcSegments.Count];
+            for (var i = 0; i < srcSegments.Count; i++)
+            {
+                encodedPaths[i] = Path.Combine(workDir, $"enc_{i:D4}.mkv");
+            }
+
+            var preCompleted = new HashSet<int>(completedIndices);
+            var failedExit = 0;
+            var failLock = new object();
+            using var sem = new SemaphoreSlim(chunkWorkers, chunkWorkers);
+            var chunkTasks = new List<Task>();
+
+            for (var idx = 0; idx < srcSegments.Count; idx++)
+            {
+                if (preCompleted.Contains(idx))
+                {
+                    continue;
+                }
+
+                var segIndex = idx;
+                var segIn = srcSegments[segIndex];
+                var segOut = encodedPaths[segIndex];
+                List<string> encArgs;
+                try
+                {
+                    encArgs = CommandBuilder.BuildChunkEncodeArguments(
+                        itemSettings, segIn, segOut,
+                        segmentDurationSeconds: totalDur > 0 ? totalDur / srcSegments.Count : (double?)null,
+                        capabilities: _capabilities,
+                        sourceInfo: item.SourceInfo);
+                }
+                catch (ArgumentException ex)
+                {
+                    item.Error = ex.Message;
+                    return (-1, startNote);
+                }
+
+                chunkTasks.Add(Task.Run(async () =>
+                {
+                    var acquired = false;
+                    try
+                    {
+                        await sem.WaitAsync(_convertCts.Token).ConfigureAwait(false);
+                        acquired = true;
+                        if (canceled || Volatile.Read(ref failedExit) != 0)
+                        {
+                            return;
+                        }
+
+                        var code = await RunChunkSegmentFfmpegAsync(item, segIndex, encArgs).ConfigureAwait(false);
+                        if (canceled)
+                        {
+                            return;
+                        }
+
+                        if (code != 0 || !File.Exists(segOut) || TryGetFileSize(segOut) <= 0)
+                        {
+                            lock (failLock)
+                            {
+                                if (failedExit == 0)
+                                {
+                                    failedExit = code != 0 ? code : -1;
+                                }
+                            }
+                            return;
+                        }
+
+                        int completedNow;
+                        lock (item.ExecutionLock)
+                        {
+                            completedIndices.Add(segIndex);
+                            completedNow = completedIndices.Count;
+                            item.CompletedChunkCount = completedNow;
+                            if (totalDur > 0)
+                            {
+                                item.LastOutputSeconds = totalDur * completedNow / srcSegments.Count;
+                            }
+                        }
+
+                        InvokeAction(() =>
+                        {
+                            if (!IsDisposed && !Disposing)
+                            {
+                                RefreshQueueRow(item, itemSettings);
+                                UpdateProgressUi();
+                                SaveQueueState();
+                            }
+                        });
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                    finally
+                    {
+                        if (acquired)
+                        {
+                            sem.Release();
+                        }
+                    }
+                }));
+            }
+
+            await Task.WhenAll(chunkTasks).ConfigureAwait(true);
+
+            if (canceled || IsDisposed || Disposing)
+            {
+                SaveQueueState();
+                return (-1, startNote);
+            }
+
+            if (failedExit != 0)
+            {
+                return (failedExit, startNote);
+            }
+
+            List<string> concatArgs;
+            try
+            {
+                var concatListPath = Path.Combine(workDir, "concat.txt");
+                File.WriteAllText(concatListPath, CommandBuilder.FormatConcatListContent(encodedPaths), new UTF8Encoding(false));
+                concatArgs = CommandBuilder.BuildChunkConcatArguments(itemSettings, concatListPath, item.InputPath, targetOutputPath);
+            }
+            catch (Exception ex)
+            {
+                item.Error = "Chunk concat setup failed: " + ex.Message;
+                return (-1, startNote);
+            }
+            var concatCmd = CommandBuilder.FormatCommandLine(concatArgs, item.InputPath, targetOutputPath);
+            if (logToUi)
+            {
+                UpdateCommandPreview(concatCmd);
+            }
+
+            var concatExit = await RunFfmpegForItemAsync(item, concatArgs, concatCmd, streamToUiLog: logToUi, appendItemErrorLog: true).ConfigureAwait(true);
+            if (!canceled && concatExit == 0)
+            {
+                TryDeleteSafeChunkDir(workDir);
+                lock (item.ExecutionLock)
+                {
+                    item.ClearChunkState();
+                }
+            }
+
+            return (concatExit, startNote);
+        }
+
+        private async Task<int> RunChunkSegmentFfmpegAsync(QueueItem item, int segIndex, IList<string> args)
+        {
+            if (canceled)
+            {
+                return -1;
+            }
+
+            var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stderrDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stopSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = _ffmpegPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true
+            };
+
+            var hasOverwrite = false;
+            foreach (var arg in args)
+            {
+                if (string.Equals(arg, "-y", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(arg, "-n", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasOverwrite = true;
+                }
+                startInfo.ArgumentList.Add(arg);
+            }
+            if (!hasOverwrite)
+            {
+                startInfo.ArgumentList.Add("-y");
+            }
+            startInfo.ArgumentList.Add("-nostats");
+
+            var proc = new Process
+            {
+                StartInfo = startInfo,
+                EnableRaisingEvents = true
+            };
+
+            var errBuf = new StringBuilder();
+            proc.ErrorDataReceived += (_, ea) =>
+            {
+                if (ea.Data == null)
+                {
+                    stderrDone.TrySetResult(true);
+                }
+                else
+                {
+                    lock (errBuf)
+                    {
+                        errBuf.AppendLine(ea.Data);
+                        if (errBuf.Length > 8000)
+                        {
+                            errBuf.Remove(0, errBuf.Length - 4000);
+                        }
+                    }
+                }
+            };
+            proc.Exited += (_, _) =>
+            {
+                int exitCode;
+                try { exitCode = proc.ExitCode; }
+                catch { exitCode = -1; }
+                completion.TrySetResult(exitCode);
+            };
+
+            item.RegisterActiveProcess(proc, stopSignal);
+            try
+            {
+                proc.Start();
+            }
+            catch (Exception ex)
+            {
+                item.UnregisterActiveProcess(proc, stopSignal);
+                try { proc.Dispose(); } catch { }
+                lock (item.ExecutionLock)
+                {
+                    item.ErrorTail.AppendLine(CultureInfo.InvariantCulture, $"[Chunk {segIndex}] Failed to start ffmpeg: {ex.Message}");
+                }
+                return -1;
+            }
+
+            try { proc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            proc.BeginErrorReadLine();
+
+            if (canceled)
+            {
+                stopSignal.TrySetResult(true);
+            }
+
+            var first = await Task.WhenAny(completion.Task, stopSignal.Task).ConfigureAwait(false);
+            if (first == stopSignal.Task && !completion.Task.IsCompleted)
+            {
+                try
+                {
+                    proc.StandardInput.WriteLine("q");
+                    proc.StandardInput.Flush();
+                }
+                catch
+                {
+                }
+                if (await Task.WhenAny(completion.Task, Task.Delay(4000)).ConfigureAwait(false) != completion.Task)
+                {
+                    try { proc.Kill(true); } catch { }
+                    await Task.WhenAny(completion.Task, Task.Delay(2500)).ConfigureAwait(false);
+                }
+            }
+
+            if (await Task.WhenAny(stderrDone.Task, Task.Delay(1500)).ConfigureAwait(false) != stderrDone.Task)
+            {
+                try { proc.CancelErrorRead(); } catch { }
+            }
+
+            var exit = completion.Task.IsCompleted ? await completion.Task.ConfigureAwait(false) : -1;
+            item.UnregisterActiveProcess(proc, stopSignal);
+            try { proc.Dispose(); } catch { }
+
+            if (exit != 0)
+            {
+                string errText;
+                lock (errBuf) { errText = errBuf.ToString().Trim(); }
+                if (!string.IsNullOrEmpty(errText))
+                {
+                    lock (item.ExecutionLock)
+                    {
+                        item.ErrorTail.AppendLine(CultureInfo.InvariantCulture, $"--- Chunk {segIndex} (exit {exit}) ---");
+                        item.ErrorTail.AppendLine(errText);
+                    }
+                }
+            }
             return exit;
         }
 
@@ -3486,7 +4692,18 @@ namespace AliHaFFMPEG
         {
             canceled = true;
             try { _convertCts?.Cancel(); } catch { }
-            _runStopSignal?.TrySetResult(true);
+
+            List<QueueItem> activeSnapshot;
+            lock (_workersLock)
+            {
+                activeSnapshot = _activeWorkers.ToList();
+            }
+
+            foreach (var worker in activeSnapshot)
+            {
+                worker.SignalStopAll();
+            }
+
             if (!waitForExitSync && !IsDisposed && !Disposing && btnConvert.IsHandleCreated)
             {
                 btnConvert.Enabled = false;
@@ -3498,57 +4715,61 @@ namespace AliHaFFMPEG
                 return;
             }
 
-            var proc = process;
-            if (proc == null)
+            foreach (var worker in activeSnapshot)
             {
-                return;
-            }
-            try
-            {
-                if (proc.HasExited)
+                foreach (var proc in worker.SnapshotActiveProcesses())
                 {
-                    return;
+                    try
+                    {
+                        if (proc.HasExited)
+                        {
+                            continue;
+                        }
+                        try
+                        {
+                            proc.StandardInput.WriteLine("q");
+                            proc.StandardInput.Flush();
+                        }
+                        catch
+                        {
+                        }
+                        if (!proc.WaitForExit(1500))
+                        {
+                            try { proc.Kill(true); } catch { }
+                            try { proc.WaitForExit(1500); } catch { }
+                        }
+                    }
+                    catch
+                    {
+                    }
                 }
-                try
-                {
-                    proc.StandardInput.WriteLine("q");
-                    proc.StandardInput.Flush();
-                }
-                catch
-                {
-                }
-                if (!proc.WaitForExit(1500))
-                {
-                    try { proc.Kill(true); } catch { }
-                    try { proc.WaitForExit(1500); } catch { }
-                }
-            }
-            catch
-            {
             }
         }
 
-        private void Process_ProgressDataReceived(object sender, DataReceivedEventArgs e)
+        private void OnItemProgressDataReceived(QueueItem item, string data)
         {
-            var parsed = ProgressParser.Parse(e.Data);
+            var parsed = ProgressParser.Parse(data);
             if (!parsed.Updated)
             {
                 return;
             }
 
             var shouldUpdateUi = false;
-            lock (_progressLock)
+            lock (item.ExecutionLock)
             {
                 if (parsed.OutputSeconds.HasValue)
                 {
-                    _lastOutputSeconds = parsed.OutputSeconds.Value;
+                    item.LastOutputSeconds = parsed.OutputSeconds.Value;
                 }
 
                 if (parsed.Speed.HasValue)
                 {
-                    _lastSpeed = parsed.Speed.Value;
+                    item.LastSpeed = parsed.Speed.Value;
                 }
+            }
 
+            lock (_progressLock)
+            {
                 var now = DateTime.UtcNow;
                 if ((now - _lastProgressUiUpdate).TotalMilliseconds >= 100)
                 {
@@ -3563,20 +4784,34 @@ namespace AliHaFFMPEG
             }
         }
 
-        private void Process_LogDataReceived(object sender, DataReceivedEventArgs e)
+        private void OnItemLogDataReceived(QueueItem item, string data, bool streamToUiLog)
         {
-            if (string.IsNullOrEmpty(e.Data))
+            if (string.IsNullOrEmpty(data))
+            {
+                return;
+            }
+
+            lock (item.ExecutionLock)
+            {
+                item.ErrorTail.AppendLine(data);
+                if (item.ErrorTail.Length > 64000)
+                {
+                    item.ErrorTail.Remove(0, item.ErrorTail.Length - 32000);
+                }
+            }
+
+            if (!streamToUiLog)
             {
                 return;
             }
 
             var shouldUpdateUi = false;
-            lock (_errorTailLock)
+            lock (_uiLogLock)
             {
-                _errorTail.AppendLine(e.Data);
-                if (_errorTail.Length > 64000)
+                _uiLogBuffer.AppendLine(data);
+                if (_uiLogBuffer.Length > 64000)
                 {
-                    _errorTail.Remove(0, _errorTail.Length - 32000);
+                    _uiLogBuffer.Remove(0, _uiLogBuffer.Length - 32000);
                     _renderedLogLength = -1;
                 }
 
@@ -3604,9 +4839,9 @@ namespace AliHaFFMPEG
             string append = null;
             string full = null;
             int newRenderedLength;
-            lock (_errorTailLock)
+            lock (_uiLogLock)
             {
-                var len = _errorTail.Length;
+                var len = _uiLogBuffer.Length;
                 if (len == 0)
                 {
                     newRenderedLength = 0;
@@ -3617,12 +4852,12 @@ namespace AliHaFFMPEG
                     {
                         return;
                     }
-                    append = _errorTail.ToString(_renderedLogLength, len - _renderedLogLength);
+                    append = _uiLogBuffer.ToString(_renderedLogLength, len - _renderedLogLength);
                     newRenderedLength = len;
                 }
                 else
                 {
-                    full = _errorTail.ToString();
+                    full = _uiLogBuffer.ToString();
                     newRenderedLength = len;
                 }
                 _renderedLogLength = newRenderedLength;
@@ -3657,34 +4892,99 @@ namespace AliHaFFMPEG
                 return;
             }
 
-            double outSec, speed;
-            double? total;
-            lock (_progressLock)
+            List<QueueItem> activeSnapshot;
+            ConversionSettings singleSettings = null;
+            lock (_workersLock)
             {
-                outSec = _lastOutputSeconds;
-                speed = _lastSpeed;
-                total = _totalDurationSeconds;
+                activeSnapshot = _activeWorkers.ToList();
+                if (activeSnapshot.Count == 1)
+                {
+                    _activeItemSettings.TryGetValue(activeSnapshot[0], out singleSettings);
+                }
             }
 
-            var effectiveTotal = CommandBuilder.GetEffectiveDurationSeconds(_activeConversionSettings, total) ?? 0;
-            var passPrefix = _totalPasses > 1 ? $"Pass {_currentPass}/{_totalPasses}  |  " : string.Empty;
+            if (activeSnapshot.Count == 0)
+            {
+                return;
+            }
 
-            var timeText = TimeParser.FormatDuration(outSec);
-            if (effectiveTotal > 0)
+            if (_activeBatchTotalItems <= 1)
             {
-                var totalText = TimeParser.FormatDuration(effectiveTotal);
-                var percent = Math.Min(100.0, 100.0 * outSec / effectiveTotal);
-                progressBar1.Value = (int)Math.Min(100, Math.Max(0, Math.Round(percent)));
-                var etaText = speed > 0.01
-                    ? TimeParser.FormatDuration((effectiveTotal - outSec) / speed)
-                    : "--:--:--";
-                lblProgress.Text =
-                    $"{passPrefix}{percent:0}%  ({timeText} / {totalText})   speed: {speed:0.0#}x   ETA: {etaText}";
+                var w = activeSnapshot[0];
+                double outSec, speed;
+                int currentPass, totalPasses;
+                lock (w.ExecutionLock)
+                {
+                    outSec = w.LastOutputSeconds;
+                    speed = w.LastSpeed;
+                    currentPass = w.CurrentPass;
+                    totalPasses = w.TotalPasses;
+                }
+
+                var effectiveTotal = CommandBuilder.GetEffectiveDurationSeconds(singleSettings, w.TotalSeconds ?? _totalDurationSeconds) ?? 0;
+                var passPrefix = totalPasses > 1 ? $"Pass {currentPass}/{totalPasses}  |  " : string.Empty;
+
+                var timeText = TimeParser.FormatDuration(outSec);
+                if (effectiveTotal > 0)
+                {
+                    var totalText = TimeParser.FormatDuration(effectiveTotal);
+                    var percent = Math.Min(100.0, 100.0 * outSec / effectiveTotal);
+                    progressBar1.Value = (int)Math.Min(100, Math.Max(0, Math.Round(percent)));
+                    var etaText = speed > 0.01
+                        ? TimeParser.FormatDuration((effectiveTotal - outSec) / speed)
+                        : "--:--:--";
+                    lblProgress.Text =
+                        $"{passPrefix}{percent:0}%  ({timeText} / {totalText})   speed: {speed:0.0#}x   ETA: {etaText}";
+                }
+                else
+                {
+                    lblProgress.Text = $"{passPrefix}time= {timeText}" + (speed > 0 ? $"   speed: {speed:0.0#}x" : string.Empty);
+                }
+                return;
             }
-            else
+
+            double activeFractionSum = 0;
+            var activeLabels = new List<string>(3);
+            foreach (var w in activeSnapshot)
             {
-                lblProgress.Text = $"{passPrefix}time= {timeText}" + (speed > 0 ? $"   speed: {speed:0.0#}x" : string.Empty);
+                ConversionSettings wSettings;
+                lock (_workersLock)
+                {
+                    _activeItemSettings.TryGetValue(w, out wSettings);
+                }
+
+                double outSec, speed;
+                lock (w.ExecutionLock)
+                {
+                    outSec = w.LastOutputSeconds;
+                    speed = w.LastSpeed;
+                }
+
+                var effTotal = CommandBuilder.GetEffectiveDurationSeconds(wSettings, w.TotalSeconds) ?? 0;
+                var frac = effTotal > 0 ? Math.Clamp(outSec / effTotal, 0.0, 0.99) : 0.15;
+                activeFractionSum += frac;
+
+                if (activeLabels.Count < 3)
+                {
+                    var name = Path.GetFileName(w.InputPath) ?? "file";
+                    if (name.Length > 20)
+                    {
+                        name = name.Substring(0, 17) + "...";
+                    }
+                    var pctText = effTotal > 0
+                        ? string.Create(CultureInfo.InvariantCulture, $"{Math.Round(frac * 100.0):0}%")
+                        : TimeParser.FormatDuration(outSec);
+                    var spdText = speed > 0 ? string.Create(CultureInfo.InvariantCulture, $" {speed:0.0#}x") : string.Empty;
+                    activeLabels.Add($"{name} {pctText}{spdText}");
+                }
             }
+
+            var totalBatch = Math.Max(1, _activeBatchTotalItems);
+            var overallFrac = Math.Clamp((_activeBatchFinishedCount + activeFractionSum) / totalBatch, 0.0, 0.99);
+            var overallPct = (int)Math.Round(overallFrac * 100.0);
+            progressBar1.Value = Math.Clamp(overallPct, 0, 100);
+            lblProgress.Text =
+                $"Workers {activeSnapshot.Count}/{_activeBatchMaxWorkers} | {_activeBatchFinishedCount}/{totalBatch} done ({overallPct}%): {string.Join(", ", activeLabels)}";
         }
 
         private void WriteLogFile(QueueItem item, int exitCode, string extraHeader = null)
@@ -3704,21 +5004,19 @@ namespace AliHaFFMPEG
                 {
                     safeName = safeName.Substring(0, 80);
                 }
-                var logPath = Path.Combine(logDir, $"{stamp}_{safeName}.log");
-                var suffix = 1;
-                while (File.Exists(logPath))
-                {
-                    logPath = Path.Combine(logDir, $"{stamp}_{safeName}_{suffix}.log");
-                    suffix++;
-                }
 
                 string tail;
-                lock (_errorTailLock) tail = _errorTail.ToString();
+                string cmd;
+                lock (item.ExecutionLock)
+                {
+                    tail = item.ErrorTail.ToString();
+                    cmd = item.LastCommandDisplay;
+                }
 
                 var sb = new StringBuilder();
                 sb.AppendLine("Input:    " + item.InputPath);
                 sb.AppendLine("Output:   " + item.OutputPath);
-                sb.AppendLine("Command:  ffmpeg " + (_lastRunArgs ?? "<see Command & Log tab>"));
+                sb.AppendLine("Command:  ffmpeg " + (cmd ?? _lastRunArgs ?? "<see Command & Log tab>"));
                 sb.AppendLine("ExitCode: " + exitCode);
                 if (!string.IsNullOrEmpty(item.ResultSummary))
                 {
@@ -3733,16 +5031,27 @@ namespace AliHaFFMPEG
                 }
                 sb.AppendLine(tail);
 
-                File.WriteAllText(logPath, sb.ToString());
-                _lastLogFile = logPath;
-
-                // Keep newest 100 logs to prevent unbounded disk buildup.
-                var oldLogs = Directory.GetFiles(logDir, "*.log")
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .Skip(100);
-                foreach (var oldLog in oldLogs)
+                lock (_logFileLock)
                 {
-                    try { File.Delete(oldLog); } catch { }
+                    var logPath = Path.Combine(logDir, $"{stamp}_{safeName}.log");
+                    var suffix = 1;
+                    while (File.Exists(logPath))
+                    {
+                        logPath = Path.Combine(logDir, $"{stamp}_{safeName}_{suffix}.log");
+                        suffix++;
+                    }
+
+                    File.WriteAllText(logPath, sb.ToString());
+                    _lastLogFile = logPath;
+
+                    // Keep newest 100 logs to prevent unbounded disk buildup.
+                    var oldLogs = Directory.GetFiles(logDir, "*.log")
+                        .OrderByDescending(File.GetLastWriteTimeUtc)
+                        .Skip(100);
+                    foreach (var oldLog in oldLogs)
+                    {
+                        try { File.Delete(oldLog); } catch { }
+                    }
                 }
             }
             catch
@@ -3810,6 +5119,7 @@ namespace AliHaFFMPEG
 
             if (reset > 0)
             {
+                SaveQueueState();
                 lblProgress.Text = $"{reset} item(s) reset to Pending - press Convert.";
             }
         }
@@ -3848,6 +5158,11 @@ namespace AliHaFFMPEG
             public bool NotifyWhenDone { get; set; }
             public string UpdateRepository { get; set; }
             public bool? PreventUpscale { get; set; }
+            public string WorkerConcurrency { get; set; }
+            public string HardwarePipeline { get; set; }
+            public string HdrMode { get; set; }
+            public bool? KeepOriginalIfLarger { get; set; }
+            public bool? ChunkedParallel { get; set; }
         }
 
         private void LoadUiSettings()
@@ -3873,6 +5188,38 @@ namespace AliHaFFMPEG
                 {
                     _applyingPreset = true;
                     try { chkPreventUpscale.Checked = s.PreventUpscale.Value; }
+                    finally { _applyingPreset = false; }
+                }
+                if (!string.IsNullOrWhiteSpace(s.WorkerConcurrency))
+                {
+                    var wIdx = cmbWorkerConcurrency.FindStringExact(s.WorkerConcurrency.Trim());
+                    cmbWorkerConcurrency.SelectedIndex = wIdx >= 0 ? wIdx : 0;
+                }
+                if (!string.IsNullOrWhiteSpace(s.HardwarePipeline))
+                {
+                    cmbHwPipeline.SelectedIndex = string.Equals(s.HardwarePipeline.Trim(), "ForceCpu", StringComparison.OrdinalIgnoreCase)
+                        ? 1
+                        : 0;
+                }
+                if (!string.IsNullOrWhiteSpace(s.HdrMode))
+                {
+                    _applyingPreset = true;
+                    try
+                    {
+                        chkHdrToneMap.Checked = !string.Equals(s.HdrMode.Trim(), "DisableToneMapping", StringComparison.OrdinalIgnoreCase);
+                    }
+                    finally { _applyingPreset = false; }
+                }
+                if (s.KeepOriginalIfLarger.HasValue)
+                {
+                    _applyingPreset = true;
+                    try { chkKeepOriginalIfLarger.Checked = s.KeepOriginalIfLarger.Value; }
+                    finally { _applyingPreset = false; }
+                }
+                if (s.ChunkedParallel.HasValue)
+                {
+                    _applyingPreset = true;
+                    try { chkChunkedParallel.Checked = s.ChunkedParallel.Value; }
                     finally { _applyingPreset = false; }
                 }
 
@@ -3920,13 +5267,324 @@ namespace AliHaFFMPEG
                     ShutdownWhenDone = chkShutdown.Checked,
                     NotifyWhenDone = chkNotify.Checked,
                     UpdateRepository = repo,
-                    PreventUpscale = chkPreventUpscale.Checked
+                    PreventUpscale = chkPreventUpscale.Checked,
+                    WorkerConcurrency = cmbWorkerConcurrency.SelectedItem as string ?? "Auto",
+                    HardwarePipeline = cmbHwPipeline.SelectedIndex == 1 ? "ForceCpu" : "Auto",
+                    HdrMode = chkHdrToneMap.Checked ? "Auto" : "DisableToneMapping",
+                    KeepOriginalIfLarger = chkKeepOriginalIfLarger.Checked,
+                    ChunkedParallel = chkChunkedParallel.Checked
                 };
                 AppUpdater.WriteFileAtomically(Path.Combine(PresetsDir, "settings.json"), JsonSerializer.Serialize(s, JsonWriteOptions));
             }
             catch
             {
                 // settings are optional
+            }
+        }
+
+        #endregion
+
+        #region Persistent Queue State & Recovery
+
+        private void SaveQueueState()
+        {
+            if (!_uiSettingsLoaded || _suppressQueueStateSave || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            try
+            {
+                var manifest = new QueueRecoveryManifest
+                {
+                    Version = QueueRecoveryManifest.CurrentVersion,
+                    UpdatedUtc = DateTime.UtcNow
+                };
+
+                var chunkDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var item in _queue)
+                {
+                    if (string.IsNullOrWhiteSpace(item?.InputPath))
+                    {
+                        continue;
+                    }
+
+                    ChunkCheckpointState checkpoint = null;
+                    lock (item.ExecutionLock)
+                    {
+                        if (!string.IsNullOrEmpty(item.ChunkWorkDir) &&
+                            QueueRecoveryManifest.IsSafeChunkWorkDir(item.ChunkWorkDir))
+                        {
+                            chunkDirs.Add(Path.GetFullPath(item.ChunkWorkDir));
+                            checkpoint = new ChunkCheckpointState
+                            {
+                                WorkDir = Path.GetFullPath(item.ChunkWorkDir),
+                                SettingsFingerprint = item.ChunkSettingsFingerprint,
+                                TotalSegments = item.TotalChunkCount,
+                                CompletedSegmentIndices = item.CompletedSegmentIndices != null
+                                    ? item.CompletedSegmentIndices.OrderBy(i => i).ToList()
+                                    : new List<int>(),
+                                SegmentFiles = item.SegmentFiles != null
+                                    ? new List<string>(item.SegmentFiles)
+                                    : new List<string>()
+                            };
+                        }
+                    }
+
+                    manifest.Items.Add(new QueueRecoveryItem
+                    {
+                        InputPath = item.InputPath,
+                        OutputPath = item.OutputPath,
+                        Status = item.Status.ToString(),
+                        OverrideLabel = item.OverrideLabel,
+                        OverrideSummaryTooltip = item.OverrideSummaryTooltip,
+                        OverrideSettings = item.OverrideSettings?.Clone(),
+                        InputSizeBytes = item.InputSizeBytes,
+                        OutputSizeBytes = item.OutputSizeBytes,
+                        ResultSummary = item.ResultSummary,
+                        Error = item.Error,
+                        ChunkCheckpoint = checkpoint
+                    });
+                }
+
+                manifest.ChunkTempDirs.AddRange(chunkDirs);
+
+                if (manifest.HasUnfinishedWork())
+                {
+                    Directory.CreateDirectory(PresetsDir);
+                    AppUpdater.WriteFileAtomically(QueueStatePath, manifest.Serialize());
+                }
+                else
+                {
+                    TryDeleteTempFile(QueueStatePath);
+                    if (!converting)
+                    {
+                        foreach (var dir in chunkDirs)
+                        {
+                            TryDeleteSafeChunkDir(dir);
+                        }
+                        foreach (var q in _queue)
+                        {
+                            lock (q.ExecutionLock)
+                            {
+                                q.ClearChunkState();
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // queue checkpointing is best-effort
+            }
+        }
+
+        private QueueRecoveryManifest PrepareQueueRecoveryOnStartup()
+        {
+            try
+            {
+                if (!File.Exists(QueueStatePath))
+                {
+                    return null;
+                }
+
+                var raw = File.ReadAllText(QueueStatePath);
+                var manifest = QueueRecoveryManifest.TryDeserialize(raw);
+                if (manifest == null)
+                {
+                    TryDeleteTempFile(QueueStatePath);
+                    return null;
+                }
+
+                if (!manifest.HasUnfinishedWork())
+                {
+                    TryDeleteTempFile(QueueStatePath);
+                    foreach (var dir in manifest.GetAllSafeChunkDirs())
+                    {
+                        TryDeleteSafeChunkDir(dir);
+                    }
+                    return null;
+                }
+
+                if (string.Equals(Environment.GetEnvironmentVariable("ALIHA_SKIP_QUEUE_RESTORE"), "1", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                return manifest;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void PromptQueueRecoveryOnStartup(QueueRecoveryManifest manifest)
+        {
+            try
+            {
+                if (manifest == null || IsDisposed || Disposing || _closingConfirmed)
+                {
+                    return;
+                }
+
+                var unfinished = manifest.CountUnfinishedItems();
+                var answer = MessageBox.Show(
+                    this,
+                    $"Unfinished queue found ({unfinished} unfinished item(s) out of {manifest.Items.Count}).\n\nRestore previous queue and resume progress?\n\nClick Yes to Restore, or No to Discard and remove temporary chunk files.",
+                    "Restore unfinished queue",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+
+                if (answer == DialogResult.Yes)
+                {
+                    RestoreQueueFromManifest(manifest);
+                }
+                else
+                {
+                    TryDeleteTempFile(QueueStatePath);
+                    foreach (var dir in manifest.GetAllSafeChunkDirs())
+                    {
+                        TryDeleteSafeChunkDir(dir);
+                    }
+                    lblProgress.Text = "Discarded previous queue.";
+                }
+            }
+            finally
+            {
+                _suppressQueueStateSave = false;
+                SaveQueueState();
+            }
+        }
+
+        private void RestoreQueueFromManifest(QueueRecoveryManifest manifest)
+        {
+            var activeSettings = GetEstimateSettings();
+            var existingPending = new HashSet<string>(
+                _queue.Select(q => q.InputPath), StringComparer.OrdinalIgnoreCase);
+
+            var restored = 0;
+            string firstExistingPath = null;
+            foreach (var entry in manifest.Items)
+            {
+                if (string.IsNullOrWhiteSpace(entry?.InputPath) || !existingPending.Add(entry.InputPath))
+                {
+                    continue;
+                }
+
+                var parsedStatus = Enum.TryParse<QueueStatus>(entry.Status, ignoreCase: true, out var st)
+                    ? st
+                    : QueueStatus.Pending;
+
+                if (parsedStatus == QueueStatus.Converting ||
+                    (parsedStatus == QueueStatus.Canceled &&
+                     entry.ChunkCheckpoint != null &&
+                     entry.ChunkCheckpoint.TotalSegments > 0))
+                {
+                    parsedStatus = QueueStatus.Pending;
+                }
+
+                var item = new QueueItem
+                {
+                    InputPath = entry.InputPath,
+                    OutputPath = entry.OutputPath,
+                    Status = parsedStatus,
+                    OverrideSettings = entry.OverrideSettings?.Clone(),
+                    OverrideLabel = entry.OverrideLabel,
+                    OverrideSummaryTooltip = entry.OverrideSummaryTooltip,
+                    InputSizeBytes = entry.InputSizeBytes,
+                    OutputSizeBytes = entry.OutputSizeBytes,
+                    ResultSummary = entry.ResultSummary,
+                    Error = entry.Error
+                };
+
+                if (entry.ChunkCheckpoint != null &&
+                    QueueRecoveryManifest.IsSafeChunkWorkDir(entry.ChunkCheckpoint.WorkDir) &&
+                    Directory.Exists(entry.ChunkCheckpoint.WorkDir) &&
+                    !string.IsNullOrWhiteSpace(entry.ChunkCheckpoint.SettingsFingerprint) &&
+                    entry.ChunkCheckpoint.SegmentFiles != null &&
+                    entry.ChunkCheckpoint.SegmentFiles.Count >= 2 &&
+                    entry.ChunkCheckpoint.SegmentFiles.All(seg =>
+                        QueueRecoveryManifest.IsSafeSegmentFile(entry.ChunkCheckpoint.WorkDir, seg) && File.Exists(seg)))
+                {
+                    var validDone = new HashSet<int>();
+                    if (entry.ChunkCheckpoint.CompletedSegmentIndices != null)
+                    {
+                        foreach (var idx in entry.ChunkCheckpoint.CompletedSegmentIndices)
+                        {
+                            if (idx >= 0 && idx < entry.ChunkCheckpoint.SegmentFiles.Count)
+                            {
+                                var encFile = Path.Combine(entry.ChunkCheckpoint.WorkDir, $"enc_{idx:D4}.mkv");
+                                if (File.Exists(encFile) && TryGetFileSize(encFile) > 0)
+                                {
+                                    validDone.Add(idx);
+                                }
+                            }
+                        }
+                    }
+
+                    item.ChunkWorkDir = entry.ChunkCheckpoint.WorkDir;
+                    item.ChunkSettingsFingerprint = entry.ChunkCheckpoint.SettingsFingerprint;
+                    item.SegmentFiles = new List<string>(entry.ChunkCheckpoint.SegmentFiles);
+                    item.CompletedSegmentIndices = validDone;
+                    item.CompletedChunkCount = validDone.Count;
+                    item.TotalChunkCount = item.SegmentFiles.Count;
+                }
+
+                if (item.Status == QueueStatus.Pending && !File.Exists(item.InputPath))
+                {
+                    item.Status = QueueStatus.Failed;
+                    item.Error = "Source file missing";
+                }
+                else if (firstExistingPath == null && File.Exists(item.InputPath))
+                {
+                    firstExistingPath = item.InputPath;
+                }
+
+                _queue.Add(item);
+                var lvi = new ListViewItem(Path.GetFileName(item.InputPath)) { Tag = item };
+                lvi.SubItems.Add(FormatQueueSizeCell(item, item.OverrideSettings ?? activeSettings));
+                lvi.SubItems.Add(string.Empty);
+                lstQueue.Items.Add(lvi);
+                RefreshQueueRow(item, activeSettings);
+                restored++;
+
+                if (item.Status == QueueStatus.Pending && !string.IsNullOrEmpty(_ffprobePath))
+                {
+                    _queueProbeBacklog.Enqueue(item);
+                }
+            }
+
+            if (firstExistingPath != null && string.IsNullOrEmpty(txtFilePath.Text))
+            {
+                txtFilePath.Text = firstExistingPath;
+            }
+
+            UpdateQueueEmptyState();
+            UpdateSmartActionStates();
+            if (_queueProbeBacklog.Count > 0 && !_queueProbeRunning && !string.IsNullOrEmpty(_ffprobePath))
+            {
+                _ = RunQueueProbeLoopAsync();
+            }
+            lblProgress.Text = $"Restored {restored} item(s) from previous queue.";
+        }
+
+        private static void TryDeleteSafeChunkDir(string dirPath)
+        {
+            if (!QueueRecoveryManifest.IsSafeChunkWorkDir(dirPath))
+            {
+                return;
+            }
+
+            try
+            {
+                if (Directory.Exists(dirPath))
+                {
+                    Directory.Delete(dirPath, recursive: true);
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -3952,6 +5610,7 @@ namespace AliHaFFMPEG
             {
                 _closingConfirmed = true;
             }
+            SaveQueueState();
             SaveUiSettings();
             _mediaInfoTimer?.Stop();
             try { _formCts.Cancel(); } catch { }

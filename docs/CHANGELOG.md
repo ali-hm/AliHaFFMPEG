@@ -2,6 +2,30 @@
 
 All notable user- and operator-facing changes to `AliHaFFMPEG` are recorded in this file, organized by calendar month (`YYYY-MM`).
 
+## [2026-12]
+
+### Added
+
+- **High-performance multi-worker batch conversion and probe acceleration (`CommandBuilder`, `QualityOptimizer`, `MainForm`, `ConversionItem`):**
+  - Bounded parallel conversion workers configured in `General` (`cmbWorkerConcurrency`: `Auto` workload-aware 1-3 slots or explicit `1-4`) with isolated per-item progress/log buffers, automatic concurrency step-down and single retry on GPU session-limit errors, and clean multi-worker cancellation (`Stop`).
+  - Parallel background `ffprobe` queue inspection (`SemaphoreSlim(4)`) and accelerated Smart Analysis / `Auto Optimal` probing (parallel lossless slice extraction, overlapped encoding + metric scoring lanes, pre-scaled references, and multi-threaded/subsampled `libvmaf`).
+- **Zero-copy hardware decode/scale pipeline and upgraded GPU rate control (`EncoderCatalog`, `CommandBuilder`, `CompatibilityChecker`, `MainForm`):**
+  - Probed `EncoderCapabilities` snapshot (encoders, filters, hwaccels, `libvmaf` threading, working GPUs) enabling end-to-end VRAM decode and scaling (`-hwaccel cuda`/`scale_cuda`, `-hwaccel qsv`/`scale_qsv`, `-hwaccel d3d11va`/`vpp_amf`) with explicit `General` CPU override (`cmbHwPipeline`) and automatic single-retry CPU fallback on runtime GPU decode errors.
+  - Upgraded GPU rate control: NVENC `-rc vbr -multipass fullres` (Bitrate/Target Size), AMD AMF `-rc qvbr -qvbr_quality_level -quality -preanalysis 1` (`-vbaq 1` / `-pa_paq_mode 1`), and Intel QSV `-extbrc 1 -look_ahead_depth 40 -adaptive_i 1 -adaptive_b 1` (with `-look_ahead 1` on `h264_qsv` only).
+- **HDR preservation, automatic SDR tone-mapping, perceptual 10-bit defaults, bloat guard, two-pass loudness, and next-gen codecs (`MediaInfoReader`, `BuiltInPresets`, `CommandBuilder`, `EncoderCatalog`, `QualityOptimizer`, `CompatibilityChecker`, `MainForm`):**
+  - Automatic 10-bit HDR metadata preservation (`bt2020`, `smpte2084`/`arib-std-b67`, `bt2020nc`) on 10-bit capable codecs and automatic `zscale`/`tonemap=hable` (`libplacebo` fallback) HDR-to-SDR conversion for 8-bit outputs, toggleable via `Auto tone-map HDR to SDR` in `General`.
+  - Upgraded HEVC/AV1 compression presets and `Balanced` Smart Analysis candidates to 10-bit (`yuv420p10le`) and SVT-AV1 perceptual defaults (`-svtav1-params tune=0:scd=1` with safe flag merging), leaving legacy 8-bit compatibility presets intact.
+  - Opt-in staged `Keep original if output is larger` guard in `General` (staging via `.aliha_tmp_*`, discarding bloated full-length video re-encodes and marking `Kept original`, while bypassing trims, audio-only, and GIF jobs) and measured two-pass EBU R128 loudness normalization (`2-pass loudness normalization` checkbox in `Audio`).
+  - Support for `libvvenc` (H.266 / VVC software encoder with `-qp` / `-qpa 1`) and Windows Media Foundation hardware fallback encoders (`h264_mf`, `hevc_mf`, `av1_mf`).
+- **Single-file keyframe-aligned chunked parallel encoding and atomic queue crash recovery (`CommandBuilder`, `MediaInfoReader`, `QueueRecoveryManifest`, `ConversionItem`, `MainForm`):**
+  - Opt-in `Chunked parallel encoding (60s+ software video)` toggle in `General` that probes keyframes via `ffprobe`, losslessly splits long software encodes (`libsvtav1`, `libx265`, `libvpx-vp9`, `libaom-av1`, `libvvenc`) into keyframe-aligned chunks, encodes chunks concurrently across workers, and losslessly concatenates video with synchronized audio/subtitles, falling back cleanly when unsuitable.
+  - Atomic `queue-state.json` queue and chunk checkpoint persistence in `PresetsDir` (`AppUpdater.WriteFileAtomically`) with startup `Restore` / `Discard` recovery prompt (handling missing source files cleanly without crashing and deleting temporary `aliha_chunks_*` directories on completion, `Discard`, or `Clear Queue`).
+
+### Fixed
+
+- `EncoderCatalog.ParseFilterList` filter detection on modern FFmpeg 7/8+ builds whose `ffmpeg -filters` output uses 2-character capability flag columns (`TS`) instead of 3 characters (`TSC`).
+- Preserved prior pass and `[Chunked]` header lines in the `Command & Log` output view when running multi-stage conversions (`appendItemErrorLog`).
+
 ## [2026-11]
 
 ### Added

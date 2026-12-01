@@ -29,6 +29,7 @@ namespace AliHaFFMPEG
         private readonly IReadOnlyCollection<string> _availableEncoders;
         private readonly IReadOnlyCollection<string> _workingHardwareEncoders;
         private readonly bool _useVmaf;
+        private readonly bool _supportsVmafThreads;
 
         private CancellationTokenSource _cts;
         private Task _activeTask;
@@ -54,6 +55,19 @@ namespace AliHaFFMPEG
             IReadOnlyCollection<string> availableEncoders,
             IReadOnlyCollection<string> workingHardwareEncoders,
             bool useVmaf)
+            : this(ffmpegPath, ffprobePath, targetItems, baseSettings, availableEncoders, workingHardwareEncoders, useVmaf, supportsVmafThreads: true)
+        {
+        }
+
+        public SmartAnalysisForm(
+            string ffmpegPath,
+            string ffprobePath,
+            IReadOnlyList<QueueItem> targetItems,
+            ConversionSettings baseSettings,
+            IReadOnlyCollection<string> availableEncoders,
+            IReadOnlyCollection<string> workingHardwareEncoders,
+            bool useVmaf,
+            bool supportsVmafThreads)
         {
             _ffmpegPath = ffmpegPath;
             _ffprobePath = ffprobePath;
@@ -62,6 +76,7 @@ namespace AliHaFFMPEG
             _availableEncoders = availableEncoders;
             _workingHardwareEncoders = workingHardwareEncoders;
             _useVmaf = useVmaf;
+            _supportsVmafThreads = supportsVmafThreads;
 
             InitializeComponent();
             AppIcon.Apply(this);
@@ -334,6 +349,7 @@ namespace AliHaFFMPEG
                     _availableEncoders,
                     _workingHardwareEncoders,
                     _useVmaf,
+                    _supportsVmafThreads,
                     progress,
                     logProgress: null,
                     _cts.Token);

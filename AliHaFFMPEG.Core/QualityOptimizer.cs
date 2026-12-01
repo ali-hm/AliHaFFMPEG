@@ -159,9 +159,10 @@ namespace AliHaFFMPEG.Core
             }
 
             if (videoCodec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
-                videoCodec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase))
+                videoCodec.Equals("libaom-av1", StringComparison.OrdinalIgnoreCase) ||
+                videoCodec.Equals("libvvenc", StringComparison.OrdinalIgnoreCase))
             {
-                return (20, 50);
+                return videoCodec.Equals("libvvenc", StringComparison.OrdinalIgnoreCase) ? (18, 42) : (20, 50);
             }
 
             if (videoCodec.Equals("libvpx-vp9", StringComparison.OrdinalIgnoreCase) ||
@@ -252,9 +253,39 @@ namespace AliHaFFMPEG.Core
 
         public static List<string> BuildMetricCompareArgs(string encodedSlicePath, string referenceSlicePath, bool useVmaf)
         {
-            var filter = useVmaf
-                ? "[1:v][0:v]scale2ref=flags=bicubic[ref][dist];[dist]setpts=PTS-STARTPTS[d];[ref]setpts=PTS-STARTPTS[r];[d][r]libvmaf"
-                : "[1:v][0:v]scale2ref=flags=bicubic[ref][dist];[dist]setpts=PTS-STARTPTS[d];[ref]setpts=PTS-STARTPTS[r];[d][r]ssim";
+            return BuildMetricCompareArgs(encodedSlicePath, referenceSlicePath, useVmaf, vmafThreads: null, vmafSubsample: null, skipScale2Ref: false);
+        }
+
+        public static List<string> BuildMetricCompareArgs(
+            string encodedSlicePath,
+            string referenceSlicePath,
+            bool useVmaf,
+            int? vmafThreads = null,
+            int? vmafSubsample = null,
+            bool skipScale2Ref = false)
+        {
+            string metricFilter;
+            if (useVmaf)
+            {
+                var vmafOpts = new List<string>(2);
+                if (vmafThreads.HasValue && vmafThreads.Value > 0)
+                {
+                    vmafOpts.Add(string.Create(CultureInfo.InvariantCulture, $"n_threads={vmafThreads.Value}"));
+                }
+                if (vmafSubsample.HasValue && vmafSubsample.Value > 1)
+                {
+                    vmafOpts.Add(string.Create(CultureInfo.InvariantCulture, $"n_subsample={vmafSubsample.Value}"));
+                }
+                metricFilter = vmafOpts.Count > 0 ? "libvmaf=" + string.Join(":", vmafOpts) : "libvmaf";
+            }
+            else
+            {
+                metricFilter = "ssim";
+            }
+
+            var filter = skipScale2Ref
+                ? $"[0:v]setpts=PTS-STARTPTS[d];[1:v]setpts=PTS-STARTPTS[r];[d][r]{metricFilter}"
+                : $"[1:v][0:v]scale2ref=flags=bicubic[ref][dist];[dist]setpts=PTS-STARTPTS[d];[ref]setpts=PTS-STARTPTS[r];[d][r]{metricFilter}";
 
             return new List<string>
             {
@@ -310,12 +341,35 @@ namespace AliHaFFMPEG.Core
             return kept.Count == 0 ? null : CommandBuilder.FormatCommandLine(kept);
         }
 
+        public static Task<OptimalQualityResult> FindOptimalCrfAsync(
+            string ffmpegPath,
+            ConversionSettings settings,
+            string inputPath,
+            MediaInfo mediaInfo,
+            bool useVmaf,
+            IProgress<string> logProgress,
+            IProgress<(int Step, int TotalSteps, int CandidateCrf)> statusProgress,
+            CancellationToken ct = default)
+        {
+            return FindOptimalCrfAsync(
+                ffmpegPath,
+                settings,
+                inputPath,
+                mediaInfo,
+                useVmaf,
+                supportsVmafThreads: true,
+                logProgress,
+                statusProgress,
+                ct);
+        }
+
         public static async Task<OptimalQualityResult> FindOptimalCrfAsync(
             string ffmpegPath,
             ConversionSettings settings,
             string inputPath,
             MediaInfo mediaInfo,
             bool useVmaf,
+            bool supportsVmafThreads,
             IProgress<string> logProgress,
             IProgress<(int Step, int TotalSteps, int CandidateCrf)> statusProgress,
             CancellationToken ct = default)
@@ -344,40 +398,30 @@ namespace AliHaFFMPEG.Core
             {
                 logProgress?.Report($"[Auto Optimal] Metric: {metricName} >= {FormatScore(threshold, useVmaf)}, slices: {offsets.Count}");
 
-                var refSlices = new List<(string Path, double Duration)>(offsets.Count);
-                for (var s = 0; s < offsets.Count; s++)
+                var refSlices = await ExtractReferenceSlicesAsync(
+                    ffmpegPath,
+                    tempDir,
+                    "opt",
+                    inputPath,
+                    offsets,
+                    settings.ScaleHeight,
+                    settings.PreventUpscale,
+                    ct).ConfigureAwait(false);
+                if (refSlices == null || refSlices.Count == 0)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var refPath = Path.Combine(tempDir, $"ref_{s}.mkv");
-                    var (startSec, durSec) = offsets[s];
-                    var extractArgs = new List<string>
+                    var fallbackCrf = CommandBuilder.GetDefaultAutoOptimalCrf(codec);
+                    logProgress?.Report($"[Auto Optimal] Sample extraction failed; falling back to default CRF {fallbackCrf}.");
+                    return new OptimalQualityResult
                     {
-                        "-y", "-hide_banner", "-loglevel", "error",
-                        "-ss", TimeParser.FormatSeconds(startSec),
-                        "-i", inputPath,
-                        "-t", TimeParser.FormatSeconds(durSec),
-                        "-map", "0:V:0",
-                        "-c:v", "ffv1",
-                        "-an", "-sn",
-                        refPath
+                        ChosenCrf = fallbackCrf,
+                        MetricName = metricName,
+                        AchievedScore = 0,
+                        MetTarget = false
                     };
-                    var extractRes = await ProcessRunner.CaptureAsync(ffmpegPath, extractArgs, 60000, ct).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                    if (extractRes == null || extractRes.ExitCode != 0 || !File.Exists(refPath) || new FileInfo(refPath).Length == 0)
-                    {
-                        var fallbackCrf = CommandBuilder.GetDefaultAutoOptimalCrf(codec);
-                        logProgress?.Report($"[Auto Optimal] Sample extraction failed; falling back to default CRF {fallbackCrf}.");
-                        return new OptimalQualityResult
-                        {
-                            ChosenCrf = fallbackCrf,
-                            MetricName = metricName,
-                            AchievedScore = 0,
-                            MetTarget = false
-                        };
-                    }
-                    refSlices.Add((refPath, durSec));
                 }
 
+                var vmafThreads = useVmaf && supportsVmafThreads ? Math.Clamp(Environment.ProcessorCount, 1, 16) : (int?)null;
+                var probeCapabilities = new EncoderCapabilities(availableEncoders: new[] { codec });
                 var probeSettingsBase = new ConversionSettings
                 {
                     VideoCodec = codec,
@@ -388,8 +432,11 @@ namespace AliHaFFMPEG.Core
                     PixFormat = settings.PixFormat,
                     Profile = settings.Profile,
                     Level = settings.Level,
-                    ScaleHeight = settings.ScaleHeight,
-                    PreventUpscale = settings.PreventUpscale,
+                    // Reference slices are CPU-decoded lossless files (utvideo/ffv1); keep probe decode on CPU.
+                    HardwarePipeline = HardwarePipelineMode.ForceCpu,
+                    // Slices are already scaled during extraction when ScaleHeight is set.
+                    ScaleHeight = null,
+                    PreventUpscale = false,
                     Fps = settings.Fps,
                     Subtitles = "drop",
                     Format = "mkv",
@@ -402,6 +449,8 @@ namespace AliHaFFMPEG.Core
                 OptimalProbeTrial bestPassing = null;
                 OptimalProbeTrial highestQualityTried = null;
                 var totalSliceSeconds = refSlices.Sum(r => r.Duration);
+                var preScaledMatch = string.IsNullOrWhiteSpace(probeSettingsBase.ScaleHeight) &&
+                                     !HasAnyVideoFilter(probeSettingsBase.ExtraArgs);
 
                 for (var step = 1; step <= MaxProbeIterations && low <= high; step++)
                 {
@@ -412,38 +461,50 @@ namespace AliHaFFMPEG.Core
                     double scoreSum = 0;
                     long totalEncodedBytes = 0;
                     var scoredCount = 0;
-
-                    for (var s = 0; s < refSlices.Count; s++)
+                    using var metricPool = new SemaphoreSlim(2, 2);
+                    var metricTasks = new List<Task<double?>>(refSlices.Count);
+                    try
                     {
-                        ct.ThrowIfCancellationRequested();
-                        var encPath = Path.Combine(tempDir, $"enc_{step}_{s}.mkv");
-                        probeSettingsBase.Crf = candidate;
-                        var encArgs = new List<string> { "-y", "-hide_banner", "-loglevel", "error" };
-                        encArgs.AddRange(CommandBuilder.BuildArguments(probeSettingsBase, refSlices[s].Path, encPath));
-                        var encRes = await ProcessRunner.CaptureAsync(ffmpegPath, encArgs, 120000, ct).ConfigureAwait(false);
-                        ct.ThrowIfCancellationRequested();
-                        if (encRes == null || encRes.ExitCode != 0 || !File.Exists(encPath))
+                        for (var s = 0; s < refSlices.Count; s++)
                         {
-                            continue;
+                            ct.ThrowIfCancellationRequested();
+                            var encPath = Path.Combine(tempDir, $"enc_{step}_{s}.mkv");
+                            probeSettingsBase.Crf = candidate;
+                            var encArgs = new List<string> { "-y", "-hide_banner", "-loglevel", "error" };
+                            encArgs.AddRange(CommandBuilder.BuildArguments(
+                                probeSettingsBase, refSlices[s].Path, encPath, capabilities: probeCapabilities));
+                            var encRes = await ProcessRunner.CaptureAsync(ffmpegPath, encArgs, 120000, ct).ConfigureAwait(false);
+                            ct.ThrowIfCancellationRequested();
+                            if (encRes == null || encRes.ExitCode != 0 || !File.Exists(encPath))
+                            {
+                                try { File.Delete(encPath); } catch { }
+                                continue;
+                            }
+
+                            totalEncodedBytes += new FileInfo(encPath).Length;
+                            var refPath = refSlices[s].Path;
+                            metricTasks.Add(ScoreSliceAsync(ffmpegPath, encPath, refPath, useVmaf, vmafThreads, vmafSubsample: null, preScaledMatch, metricPool, ct));
                         }
 
-                        totalEncodedBytes += new FileInfo(encPath).Length;
-                        var metricArgs = BuildMetricCompareArgs(encPath, refSlices[s].Path, useVmaf);
-                        var metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, metricArgs, 60000, ct).ConfigureAwait(false);
-                        ct.ThrowIfCancellationRequested();
-                        try { File.Delete(encPath); } catch { }
-
-                        if (metricRes == null || metricRes.ExitCode != 0)
+                        if (metricTasks.Count > 0)
                         {
-                            continue;
+                            var scores = await Task.WhenAll(metricTasks).ConfigureAwait(false);
+                            foreach (var score in scores)
+                            {
+                                if (score.HasValue)
+                                {
+                                    scoreSum += score.Value;
+                                    scoredCount++;
+                                }
+                            }
                         }
-
-                        var combined = (metricRes.Stderr ?? string.Empty) + "\n" + (metricRes.Stdout ?? string.Empty);
-                        var score = useVmaf ? ParseVmafScore(combined) : ParseSsimScore(combined);
-                        if (score.HasValue)
+                    }
+                    finally
+                    {
+                        // Drain any in-flight scoring tasks before disposing metricPool or deleting tempDir.
+                        if (metricTasks.Count > 0)
                         {
-                            scoreSum += score.Value;
-                            scoredCount++;
+                            try { await Task.WhenAll(metricTasks).ConfigureAwait(false); } catch { }
                         }
                     }
 
@@ -863,6 +924,36 @@ namespace AliHaFFMPEG.Core
             return PruneDominatedCandidates(aggregated, useVmaf, referenceTotalSourceBytes);
         }
 
+        public static Task<SmartBatchAnalysisResult> AnalyzeBatchOptionsAsync(
+            string ffmpegPath,
+            string ffprobePath,
+            IReadOnlyList<SmartAnalysisInput> inputs,
+            ConversionSettings baseSettings,
+            AnalysisDepth depth,
+            SmartBatchMode mode,
+            IReadOnlyCollection<string> availableEncoders,
+            IReadOnlyCollection<string> workingHardwareEncoders,
+            bool useVmaf,
+            IProgress<SmartAnalysisProgress> progress = null,
+            IProgress<string> logProgress = null,
+            CancellationToken ct = default)
+        {
+            return AnalyzeBatchOptionsAsync(
+                ffmpegPath,
+                ffprobePath,
+                inputs,
+                baseSettings,
+                depth,
+                mode,
+                availableEncoders,
+                workingHardwareEncoders,
+                useVmaf,
+                supportsVmafThreads: true,
+                progress,
+                logProgress,
+                ct);
+        }
+
         public static async Task<SmartBatchAnalysisResult> AnalyzeBatchOptionsAsync(
             string ffmpegPath,
             string ffprobePath,
@@ -873,6 +964,7 @@ namespace AliHaFFMPEG.Core
             IReadOnlyCollection<string> availableEncoders,
             IReadOnlyCollection<string> workingHardwareEncoders,
             bool useVmaf,
+            bool supportsVmafThreads,
             IProgress<SmartAnalysisProgress> progress = null,
             IProgress<string> logProgress = null,
             CancellationToken ct = default)
@@ -989,6 +1081,7 @@ namespace AliHaFFMPEG.Core
                         encoderSet,
                         hwList,
                         useVmaf,
+                        supportsVmafThreads,
                         progress,
                         logProgress,
                         ct).ConfigureAwait(false);
@@ -1050,6 +1143,7 @@ namespace AliHaFFMPEG.Core
             HashSet<string> availableEncoders,
             List<string> workingHwEncoders,
             bool useVmaf,
+            bool supportsVmafThreads,
             IProgress<SmartAnalysisProgress> progress,
             IProgress<string> logProgress,
             CancellationToken ct)
@@ -1062,30 +1156,26 @@ namespace AliHaFFMPEG.Core
                                     ?? DefaultSliceDurationSeconds;
             var offsets = ComputeSampleOffsets(effectiveStart, effectiveDuration);
 
-            var refSlices = new List<(string Path, double Duration)>(offsets.Count);
-            for (var s = 0; s < offsets.Count; s++)
+            var vmafThreads = useVmaf && supportsVmafThreads ? Math.Clamp(Math.Max(1, Environment.ProcessorCount / 2), 1, 8) : (int?)null;
+            var vmafSubsample = !useVmaf ? (int?)null : depth switch
             {
-                ct.ThrowIfCancellationRequested();
-                var refPath = Path.Combine(tempDir, $"ref_{sampledFileIdx}_{s}.mkv");
-                var (startSec, durSec) = offsets[s];
-                var extractArgs = new List<string>
-                {
-                    "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", TimeParser.FormatSeconds(startSec),
-                    "-i", input.InputPath,
-                    "-t", TimeParser.FormatSeconds(durSec),
-                    "-map", "0:V:0",
-                    "-c:v", "ffv1",
-                    "-an", "-sn",
-                    refPath
-                };
-                var extractRes = await ProcessRunner.CaptureAsync(ffmpegPath, extractArgs, 60000, ct).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-                if (extractRes == null || extractRes.ExitCode != 0 || !File.Exists(refPath) || new FileInfo(refPath).Length == 0)
-                {
-                    return CreateSkippedResult(input, fileName, metricName, "Sample extraction failed.", info);
-                }
-                refSlices.Add((refPath, durSec));
+                AnalysisDepth.Quick => 3,
+                AnalysisDepth.Balanced => 2,
+                _ => 1
+            };
+
+            var nativeSlices = await ExtractReferenceSlicesAsync(
+                ffmpegPath,
+                tempDir,
+                $"f{sampledFileIdx}_nat",
+                input.InputPath,
+                offsets,
+                baseSettings.ScaleHeight,
+                baseSettings.PreventUpscale,
+                ct).ConfigureAwait(false);
+            if (nativeSlices == null || nativeSlices.Count == 0)
+            {
+                return CreateSkippedResult(input, fileName, metricName, "Sample extraction failed.", info);
             }
 
             var plans = BuildCandidatePlans(baseSettings, info, depth, availableEncoders, workingHwEncoders);
@@ -1094,124 +1184,229 @@ namespace AliHaFFMPEG.Core
                 return CreateSkippedResult(input, fileName, metricName, "No compatible encoders available.", info);
             }
 
-            var totalSliceSeconds = refSlices.Sum(r => r.Duration);
-            var rawCandidates = new List<SmartAnalysisCandidate>(plans.Count);
+            // Cache one pre-scaled reference slice set per distinct candidate downscale height (e.g., 1080p)
+            // so metric compare skips per-candidate scale2ref work when resolutions match.
+            var sliceSetsByHeight = new Dictionary<string, List<(string Path, double Duration)>>(StringComparer.OrdinalIgnoreCase)
+            {
+                [string.Empty] = nativeSlices
+            };
+            foreach (var scaleH in plans.Select(p => p.Settings.ScaleHeight?.Trim() ?? string.Empty).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (string.IsNullOrEmpty(scaleH) || sliceSetsByHeight.ContainsKey(scaleH))
+                {
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(baseSettings.ScaleHeight) &&
+                    string.Equals(scaleH, baseSettings.ScaleHeight.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    sliceSetsByHeight[scaleH] = nativeSlices;
+                    continue;
+                }
+                var scaled = await ExtractReferenceSlicesAsync(
+                    ffmpegPath,
+                    tempDir,
+                    $"f{sampledFileIdx}_h{scaleH}",
+                    input.InputPath,
+                    offsets,
+                    scaleH,
+                    preventUpscale: true,
+                    ct).ConfigureAwait(false);
+                if (scaled != null && scaled.Count == offsets.Count)
+                {
+                    sliceSetsByHeight[scaleH] = scaled;
+                }
+            }
+
+            var rawCandidates = new SmartAnalysisCandidate[plans.Count];
+            var candidateTasks = new List<Task>(plans.Count);
+            var probeCapabilities = new EncoderCapabilities(availableEncoders, workingHardwareEncoders: workingHwEncoders);
+            using var cpuEncodeLane = new SemaphoreSlim(1, 1);
+            using var gpuEncodeLane = new SemaphoreSlim(1, 1);
+            using var metricLane = new SemaphoreSlim(2, 2);
+            var completedCount = 0;
+            var progressLock = new object();
+            var maxReportedPercent = ComputePercent(sampledFileIdx, totalSampledFiles, 0, plans.Count);
+
+            void ReportMonotonic(int candidateIndex, string stageLabel, int doneForPct)
+            {
+                if (progress == null)
+                {
+                    return;
+                }
+                lock (progressLock)
+                {
+                    var pct = ComputePercent(sampledFileIdx, totalSampledFiles, doneForPct, plans.Count);
+                    if (pct > maxReportedPercent)
+                    {
+                        maxReportedPercent = pct;
+                    }
+                    progress.Report(new SmartAnalysisProgress
+                    {
+                        CurrentFileIndex = sampledFileIdx + 1,
+                        TotalFiles = totalSampledFiles,
+                        CurrentFileName = fileName,
+                        CurrentCandidateIndex = candidateIndex,
+                        TotalCandidates = plans.Count,
+                        StageLabel = stageLabel,
+                        PercentComplete = maxReportedPercent
+                    });
+                }
+            }
 
             for (var pIdx = 0; pIdx < plans.Count; pIdx++)
             {
-                ct.ThrowIfCancellationRequested();
-                var plan = plans[pIdx];
-                progress?.Report(new SmartAnalysisProgress
+                var idx = pIdx;
+                var plan = plans[idx];
+                var scaleKey = plan.Settings.ScaleHeight?.Trim() ?? string.Empty;
+                var hasPreScaled = sliceSetsByHeight.TryGetValue(scaleKey, out var planSlices);
+                if (!hasPreScaled)
                 {
-                    CurrentFileIndex = sampledFileIdx + 1,
-                    TotalFiles = totalSampledFiles,
-                    CurrentFileName = fileName,
-                    CurrentCandidateIndex = pIdx + 1,
-                    TotalCandidates = plans.Count,
-                    StageLabel = $"Probing {plan.Summary}...",
-                    PercentComplete = ComputePercent(sampledFileIdx, totalSampledFiles, pIdx, plans.Count)
-                });
+                    planSlices = nativeSlices;
+                }
 
-                var probeSettings = plan.Settings.Clone();
-                probeSettings.TrimStartSeconds = null;
-                probeSettings.TrimEndSeconds = null;
-                probeSettings.Subtitles = "drop";
-                probeSettings.Format = "mkv";
-                probeSettings.ExtraArgs = BuildProbeExtraArgs(plan.Settings.ExtraArgs);
+                var isGpu = CommandBuilder.IsHardwareEncoder(plan.Settings.VideoCodec);
+                var lane = isGpu ? gpuEncodeLane : cpuEncodeLane;
 
-                double scoreSum = 0;
-                long totalEncodedBytes = 0;
-                var scoredCount = 0;
-                var encodeStopwatch = Stopwatch.StartNew();
-
-                for (var s = 0; s < refSlices.Count; s++)
+                candidateTasks.Add(Task.Run(async () =>
                 {
                     ct.ThrowIfCancellationRequested();
-                    var encPath = Path.Combine(tempDir, $"enc_{sampledFileIdx}_{pIdx}_{s}.mkv");
-                    var encArgs = new List<string> { "-y", "-hide_banner", "-loglevel", "error" };
-                    encArgs.AddRange(CommandBuilder.BuildArguments(probeSettings, refSlices[s].Path, encPath));
-                    var encRes = await ProcessRunner.CaptureAsync(ffmpegPath, encArgs, 120000, ct).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                    if (encRes == null || encRes.ExitCode != 0 || !File.Exists(encPath))
+                    var probeSettings = plan.Settings.Clone();
+                    probeSettings.TrimStartSeconds = null;
+                    probeSettings.TrimEndSeconds = null;
+                    probeSettings.Subtitles = "drop";
+                    probeSettings.Format = "mkv";
+                    probeSettings.HardwarePipeline = HardwarePipelineMode.ForceCpu;
+                    probeSettings.ExtraArgs = BuildProbeExtraArgs(plan.Settings.ExtraArgs);
+                    if (hasPreScaled)
                     {
-                        try { File.Delete(encPath); } catch { }
-                        continue;
+                        probeSettings.ScaleHeight = null;
+                        probeSettings.PreventUpscale = false;
                     }
 
-                    totalEncodedBytes += new FileInfo(encPath).Length;
-                    encodeStopwatch.Stop();
+                    long totalEncodedBytes = 0;
+                    var encodeStopwatch = new Stopwatch();
+                    var scoreTasks = new List<Task<double?>>(planSlices.Count);
 
-                    var metricArgs = BuildMetricCompareArgs(encPath, refSlices[s].Path, useVmaf);
-                    var metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, metricArgs, 60000, ct).ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-                    try { File.Delete(encPath); } catch { }
-
-                    if (metricRes != null && metricRes.ExitCode == 0)
+                    await lane.WaitAsync(ct).ConfigureAwait(false);
+                    try
                     {
-                        var combined = (metricRes.Stderr ?? string.Empty) + "\n" + (metricRes.Stdout ?? string.Empty);
-                        var score = useVmaf ? ParseVmafScore(combined) : ParseSsimScore(combined);
-                        if (score.HasValue)
+                        var doneNow = Interlocked.CompareExchange(ref completedCount, 0, 0);
+                        ReportMonotonic(Math.Min(plans.Count, doneNow + 1), $"Probing {plan.Summary}...", doneNow);
+
+                        var slicePathsToScore = new List<(string EncPath, string RefPath)>(planSlices.Count);
+                        encodeStopwatch.Start();
+                        for (var s = 0; s < planSlices.Count; s++)
                         {
-                            scoreSum += score.Value;
-                            scoredCount++;
+                            ct.ThrowIfCancellationRequested();
+                            var encPath = Path.Combine(tempDir, $"enc_{sampledFileIdx}_{idx}_{s}.mkv");
+                            var encArgs = new List<string> { "-y", "-hide_banner", "-loglevel", "error" };
+                            encArgs.AddRange(CommandBuilder.BuildArguments(
+                                probeSettings, planSlices[s].Path, encPath, capabilities: probeCapabilities));
+                            var encRes = await ProcessRunner.CaptureAsync(ffmpegPath, encArgs, 120000, ct).ConfigureAwait(false);
+                            ct.ThrowIfCancellationRequested();
+                            if (encRes == null || encRes.ExitCode != 0 || !File.Exists(encPath))
+                            {
+                                try { File.Delete(encPath); } catch { }
+                                continue;
+                            }
+
+                            totalEncodedBytes += new FileInfo(encPath).Length;
+                            slicePathsToScore.Add((encPath, planSlices[s].Path));
+                        }
+                        encodeStopwatch.Stop();
+
+                        if (slicePathsToScore.Count == planSlices.Count)
+                        {
+                            var skipScale = !HasAnyVideoFilter(probeSettings.ExtraArgs);
+                            foreach (var pair in slicePathsToScore)
+                            {
+                                scoreTasks.Add(ScoreSliceAsync(
+                                    ffmpegPath,
+                                    pair.EncPath,
+                                    pair.RefPath,
+                                    useVmaf,
+                                    vmafThreads,
+                                    vmafSubsample,
+                                    skipScale,
+                                    metricLane,
+                                    ct));
+                            }
+                        }
+                        else
+                        {
+                            foreach (var pair in slicePathsToScore)
+                            {
+                                try { File.Delete(pair.EncPath); } catch { }
+                            }
                         }
                     }
-
-                    if (s < refSlices.Count - 1)
+                    finally
                     {
-                        encodeStopwatch.Start();
+                        lane.Release();
                     }
-                }
 
-                if (encodeStopwatch.IsRunning)
-                {
-                    encodeStopwatch.Stop();
-                }
+                    if (scoreTasks.Count != planSlices.Count || totalEncodedBytes <= 0)
+                    {
+                        var doneAfterSkip = Interlocked.Increment(ref completedCount);
+                        ReportMonotonic(doneAfterSkip, $"Probed {doneAfterSkip}/{plans.Count} candidates...", doneAfterSkip);
+                        return;
+                    }
 
-                if (scoredCount != refSlices.Count || totalEncodedBytes <= 0 || totalSliceSeconds <= 0)
-                {
-                    continue;
-                }
+                    var scores = await Task.WhenAll(scoreTasks).ConfigureAwait(false);
+                    var validScores = scores.Where(s => s.HasValue).Select(s => s.Value).ToList();
+                    var planSliceSeconds = planSlices.Sum(r => r.Duration);
+                    if (validScores.Count != planSlices.Count || planSliceSeconds <= 0)
+                    {
+                        Interlocked.Increment(ref completedCount);
+                        return;
+                    }
 
-                var encodeElapsedSeconds = Math.Max(0.05, encodeStopwatch.Elapsed.TotalSeconds);
-                var speedRatio = totalSliceSeconds / encodeElapsedSeconds;
-                var estimatedEncodeSeconds = effectiveDuration / speedRatio;
-                var sampleVideoKbps = (totalEncodedBytes * 8.0 / totalSliceSeconds) / 1000.0;
-                var totalBits = (sampleVideoKbps + plan.PlannedAudioKbps) * 1000.0 * effectiveDuration * 1.015;
-                if (!double.IsFinite(totalBits) || totalBits <= 0)
-                {
-                    continue;
-                }
+                    var avgScore = validScores.Average();
+                    var encodeElapsedSeconds = Math.Max(0.05, encodeStopwatch.Elapsed.TotalSeconds);
+                    var speedRatio = planSliceSeconds / encodeElapsedSeconds;
+                    var estimatedEncodeSeconds = effectiveDuration / speedRatio;
+                    var sampleVideoKbps = (totalEncodedBytes * 8.0 / planSliceSeconds) / 1000.0;
+                    var totalBits = (sampleVideoKbps + plan.PlannedAudioKbps) * 1000.0 * effectiveDuration * 1.015;
+                    if (!double.IsFinite(totalBits) || totalBits <= 0)
+                    {
+                        Interlocked.Increment(ref completedCount);
+                        return;
+                    }
 
-                var estimatedBytes = Math.Max(1024L, (long)Math.Round(totalBits / 8.0));
-                var avgScore = scoreSum / scoredCount;
+                    var estimatedBytes = Math.Max(1024L, (long)Math.Round(totalBits / 8.0));
+                    rawCandidates[idx] = new SmartAnalysisCandidate
+                    {
+                        Id = plan.Id,
+                        ArchetypeKey = plan.ArchetypeKey,
+                        ShortTag = plan.ShortTag,
+                        Summary = plan.Summary,
+                        Settings = plan.Settings,
+                        MetricName = metricName,
+                        QualityScore = avgScore,
+                        SampleVideoBitrateKbps = sampleVideoKbps,
+                        EstimatedOutputBytes = estimatedBytes,
+                        SpeedRatio = speedRatio,
+                        EstimatedEncodeSeconds = estimatedEncodeSeconds
+                    };
 
-                rawCandidates.Add(new SmartAnalysisCandidate
-                {
-                    Id = plan.Id,
-                    ArchetypeKey = plan.ArchetypeKey,
-                    ShortTag = plan.ShortTag,
-                    Summary = plan.Summary,
-                    Settings = plan.Settings,
-                    MetricName = metricName,
-                    QualityScore = avgScore,
-                    SampleVideoBitrateKbps = sampleVideoKbps,
-                    EstimatedOutputBytes = estimatedBytes,
-                    SpeedRatio = speedRatio,
-                    EstimatedEncodeSeconds = estimatedEncodeSeconds
-                });
+                    logProgress?.Report(string.Create(CultureInfo.InvariantCulture,
+                        $"[Smart Analyze] {fileName}: {plan.Summary} -> {MediaInfoReader.FormatFileSize(estimatedBytes)}, {metricName} {FormatScore(avgScore, useVmaf)}, ~{TimeParser.FormatDuration(estimatedEncodeSeconds)}"));
 
-                logProgress?.Report(string.Create(CultureInfo.InvariantCulture,
-                    $"[Smart Analyze] {fileName}: {plan.Summary} -> {MediaInfoReader.FormatFileSize(estimatedBytes)}, {metricName} {FormatScore(avgScore, useVmaf)}, ~{TimeParser.FormatDuration(estimatedEncodeSeconds)}"));
+                    var finishedNow = Interlocked.Increment(ref completedCount);
+                    ReportMonotonic(finishedNow, $"Probed {finishedNow}/{plans.Count} candidates...", finishedNow);
+                }, ct));
             }
 
-            if (rawCandidates.Count == 0)
+            await Task.WhenAll(candidateTasks).ConfigureAwait(false);
+
+            var collectedCandidates = rawCandidates.Where(c => c != null).ToList();
+            if (collectedCandidates.Count == 0)
             {
                 return CreateSkippedResult(input, fileName, metricName, "All encoder probes failed.", info);
             }
 
             var sourceBytes = input.InputSizeBytes ?? info.FileSizeBytes;
-            var pruned = PruneDominatedCandidates(rawCandidates, useVmaf, sourceBytes);
+            var pruned = PruneDominatedCandidates(collectedCandidates, useVmaf, sourceBytes);
             var alreadyCompact = EvaluateAlreadyCompact(pruned, sourceBytes, useVmaf);
 
             return new SmartFileAnalysisResult
@@ -1229,6 +1424,125 @@ namespace AliHaFFMPEG.Core
                 Options = pruned,
                 SelectedCandidateIndex = pruned.Count > 0 ? 0 : -1
             };
+        }
+
+        private static async Task<List<(string Path, double Duration)>> ExtractReferenceSlicesAsync(
+            string ffmpegPath,
+            string tempDir,
+            string prefix,
+            string inputPath,
+            IReadOnlyList<(double StartSeconds, double DurationSeconds)> offsets,
+            string scaleHeight,
+            bool preventUpscale,
+            CancellationToken ct)
+        {
+            var extracted = new (string Path, double Duration)?[offsets.Count];
+            using var gate = new SemaphoreSlim(Math.Min(3, Math.Max(1, offsets.Count)));
+            var tasks = Enumerable.Range(0, offsets.Count).Select(async s =>
+            {
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var refPath = Path.Combine(tempDir, $"ref_{prefix}_{s}.mkv");
+                    var (startSec, durSec) = offsets[s];
+                    var extractArgs = new List<string>
+                    {
+                        "-y", "-hide_banner", "-loglevel", "error",
+                        "-ss", TimeParser.FormatSeconds(startSec),
+                        "-i", inputPath,
+                        "-t", TimeParser.FormatSeconds(durSec),
+                        "-map", "0:V:0"
+                    };
+                    if (!string.IsNullOrWhiteSpace(scaleHeight))
+                    {
+                        var h = scaleHeight.Trim();
+                        extractArgs.Add("-vf");
+                        extractArgs.Add(preventUpscale ? $"scale=-2:'min({h},ih)':flags=lanczos" : "scale=-2:" + h);
+                    }
+                    extractArgs.Add("-c:v");
+                    extractArgs.Add("utvideo");
+                    extractArgs.Add("-an");
+                    extractArgs.Add("-sn");
+                    extractArgs.Add(refPath);
+
+                    var extractRes = await ProcessRunner.CaptureAsync(ffmpegPath, extractArgs, 60000, ct).ConfigureAwait(false);
+                    ct.ThrowIfCancellationRequested();
+                    if (extractRes == null || extractRes.ExitCode != 0 || !File.Exists(refPath) || new FileInfo(refPath).Length == 0)
+                    {
+                        // Fall back to ffv1 if utvideo rejects 10-bit or exotic input pixel formats.
+                        try { File.Delete(refPath); } catch { }
+                        var ffv1Args = new List<string>(extractArgs);
+                        var codecIdx = ffv1Args.IndexOf("utvideo");
+                        if (codecIdx >= 0)
+                        {
+                            ffv1Args[codecIdx] = "ffv1";
+                        }
+                        extractRes = await ProcessRunner.CaptureAsync(ffmpegPath, ffv1Args, 60000, ct).ConfigureAwait(false);
+                        ct.ThrowIfCancellationRequested();
+                        if (extractRes == null || extractRes.ExitCode != 0 || !File.Exists(refPath) || new FileInfo(refPath).Length == 0)
+                        {
+                            return;
+                        }
+                    }
+                    extracted[s] = (refPath, durSec);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }).ToArray();
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            if (extracted.Any(x => !x.HasValue))
+            {
+                return null;
+            }
+            return extracted.Select(x => x.Value).ToList();
+        }
+
+        private static async Task<double?> ScoreSliceAsync(
+            string ffmpegPath,
+            string encPath,
+            string refPath,
+            bool useVmaf,
+            int? vmafThreads,
+            int? vmafSubsample,
+            bool skipScale2Ref,
+            SemaphoreSlim metricPool,
+            CancellationToken ct)
+        {
+            await metricPool.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                var metricArgs = BuildMetricCompareArgs(encPath, refPath, useVmaf, vmafThreads, vmafSubsample, skipScale2Ref);
+                var metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, metricArgs, 60000, ct).ConfigureAwait(false);
+                if (useVmaf && (metricRes == null || metricRes.ExitCode != 0) && (vmafThreads.HasValue || vmafSubsample.HasValue || skipScale2Ref))
+                {
+                    var fallbackArgs = BuildMetricCompareArgs(encPath, refPath, useVmaf: true);
+                    metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, fallbackArgs, 60000, ct).ConfigureAwait(false);
+                }
+                else if (!useVmaf && skipScale2Ref && (metricRes == null || metricRes.ExitCode != 0))
+                {
+                    var fallbackArgs = BuildMetricCompareArgs(encPath, refPath, useVmaf: false);
+                    metricRes = await ProcessRunner.CaptureAsync(ffmpegPath, fallbackArgs, 60000, ct).ConfigureAwait(false);
+                }
+
+                ct.ThrowIfCancellationRequested();
+                if (metricRes == null || metricRes.ExitCode != 0)
+                {
+                    return null;
+                }
+
+                var combined = (metricRes.Stderr ?? string.Empty) + "\n" + (metricRes.Stdout ?? string.Empty);
+                return useVmaf ? ParseVmafScore(combined) : ParseSsimScore(combined);
+            }
+            finally
+            {
+                try { File.Delete(encPath); } catch { }
+                metricPool.Release();
+            }
         }
 
         internal static bool EvaluateAlreadyCompact(
@@ -1371,13 +1685,13 @@ namespace AliHaFFMPEG.Core
             AddPlan("libx264", "x264", "mp4", 22, "h264-bal", "medium");
             AddPlan("libx264", "x264", "mp4", 26, "h264-cmp", "medium");
 
-            AddPlan("libx265", "x265", "mp4", 21, "x265-high", swPreset);
-            AddPlan("libx265", "x265", "mp4", 25, "x265-bal", swPreset);
-            AddPlan("libx265", "x265", "mp4", 29, "x265-cmp", "medium");
+            AddPlan("libx265", "x265", "mp4", 21, "x265-high", swPreset, pixFormat: "yuv420p10le");
+            AddPlan("libx265", "x265", "mp4", 25, "x265-bal", swPreset, pixFormat: "yuv420p10le");
+            AddPlan("libx265", "x265", "mp4", 29, "x265-cmp", "medium", pixFormat: "yuv420p10le");
 
-            AddPlan("libsvtav1", "SVT-AV1", "mkv", 28, "av1-high", swPreset);
-            AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-bal", swPreset);
-            AddPlan("libsvtav1", "SVT-AV1", "mkv", 38, "av1-cmp", "medium");
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 28, "av1-high", swPreset, pixFormat: "yuv420p10le");
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-bal", swPreset, pixFormat: "yuv420p10le");
+            AddPlan("libsvtav1", "SVT-AV1", "mkv", 38, "av1-cmp", "medium", pixFormat: "yuv420p10le");
 
             AddPlan("libvpx-vp9", "VP9", "webm", 29, "vp9-bal", "faster");
             AddPlan("libvpx-vp9", "VP9", "webm", 35, "vp9-cmp", "faster");
@@ -1396,17 +1710,14 @@ namespace AliHaFFMPEG.Core
                     (int.TryParse(baseSettings.ScaleHeight.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var baseH) && baseH > 1080);
                 if (info?.Height > 1080 && baseScaleTooHighOrEmpty)
                 {
-                    AddPlan("libx265", "x265", "mp4", 25, "x265-1080p", "medium", scaleHeight: "1080");
-                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-1080p", "medium", scaleHeight: "1080");
+                    AddPlan("libx265", "x265", "mp4", 25, "x265-1080p", "medium", pixFormat: "yuv420p10le", scaleHeight: "1080");
+                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-1080p", "medium", pixFormat: "yuv420p10le", scaleHeight: "1080");
                 }
-
-                AddPlan("libx265", "x265", "mp4", 25, "x265-10bit", "medium", pixFormat: "yuv420p10le");
-                AddPlan("libsvtav1", "SVT-AV1", "mkv", 33, "av1-10bit", "medium", pixFormat: "yuv420p10le");
 
                 if (!HasAnyVideoFilter(baseSettings.ExtraArgs))
                 {
-                    AddPlan("libx265", "x265", "mp4", 26, "x265-denoise", "medium", addDenoise: true);
-                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 34, "av1-denoise", "medium", addDenoise: true);
+                    AddPlan("libx265", "x265", "mp4", 26, "x265-denoise", "medium", pixFormat: "yuv420p10le", addDenoise: true);
+                    AddPlan("libsvtav1", "SVT-AV1", "mkv", 34, "av1-denoise", "medium", pixFormat: "yuv420p10le", addDenoise: true);
                 }
             }
 
@@ -1583,8 +1894,8 @@ namespace AliHaFFMPEG.Core
             }
 
             var order = preferHighEfficiency
-                ? new[] { "av1_nvenc", "hevc_nvenc", "av1_qsv", "hevc_qsv", "av1_amf", "hevc_amf", "h264_nvenc", "h264_qsv", "h264_amf" }
-                : new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf" };
+                ? new[] { "av1_nvenc", "hevc_nvenc", "av1_qsv", "hevc_qsv", "av1_amf", "hevc_amf", "h264_nvenc", "h264_qsv", "h264_amf", "av1_mf", "hevc_mf", "h264_mf" }
+                : new[] { "h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_qsv", "hevc_qsv", "av1_qsv", "h264_amf", "hevc_amf", "av1_amf", "h264_mf", "hevc_mf", "av1_mf" };
 
             return order.FirstOrDefault(preferred =>
                 workingHwEncoders.Contains(preferred, StringComparer.OrdinalIgnoreCase));

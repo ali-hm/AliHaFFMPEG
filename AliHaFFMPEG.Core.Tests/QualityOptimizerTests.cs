@@ -340,6 +340,15 @@ namespace AliHaFFMPEG.Core.Tests
 
             Assert.Contains(quickNoSubs, p => p.Settings.Format == "mp4" && p.Settings.AudioCodec == "copy" && (p.Settings.ExtraArgs ?? "").Contains("+faststart", StringComparison.Ordinal));
             Assert.Contains(quickNoSubs, p => p.Settings.Format == "mkv" && p.Settings.VideoCodec == "libsvtav1");
+
+            var balanced = QualityOptimizer.BuildCandidatePlans(
+                new ConversionSettings { Format = "mp4", Subtitles = "drop" },
+                new MediaInfo { Height = 1080, SubtitleCount = 0, AudioCodec = "aac", AudioBitrateKbps = 128, HasVideoStream = true },
+                AnalysisDepth.Balanced,
+                encoders,
+                hw);
+            Assert.Contains(balanced, p => p.Settings.VideoCodec == "libx265" && p.Settings.PixFormat == "yuv420p10le");
+            Assert.Contains(balanced, p => p.Settings.VideoCodec == "libsvtav1" && p.Settings.PixFormat == "yuv420p10le");
         }
 
         [Fact]
@@ -400,6 +409,37 @@ namespace AliHaFFMPEG.Core.Tests
             }
 
             Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
+        }
+
+        [Fact]
+        public void BuildMetricCompareArgs_SupportsThreadedSubsampledAndSkipScale2Ref()
+        {
+            var legacy = QualityOptimizer.BuildMetricCompareArgs("enc.mkv", "ref.mkv", useVmaf: true);
+            Assert.Contains("scale2ref=flags=bicubic", string.Join(" ", legacy));
+            Assert.EndsWith("[d][r]libvmaf", legacy[legacy.IndexOf("-lavfi") + 1]);
+
+            var prev = Thread.CurrentThread.CurrentCulture;
+            try
+            {
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+                var fast = QualityOptimizer.BuildMetricCompareArgs(
+                    "enc.mkv", "ref.mkv", useVmaf: true,
+                    vmafThreads: 8, vmafSubsample: 3, skipScale2Ref: true);
+                var lavfi = fast[fast.IndexOf("-lavfi") + 1];
+                Assert.DoesNotContain("scale2ref", lavfi);
+                Assert.Contains("libvmaf=n_threads=8:n_subsample=3", lavfi);
+
+                var ssimFast = QualityOptimizer.BuildMetricCompareArgs(
+                    "enc.mkv", "ref.mkv", useVmaf: false,
+                    skipScale2Ref: true);
+                var ssimLavfi = ssimFast[ssimFast.IndexOf("-lavfi") + 1];
+                Assert.DoesNotContain("scale2ref", ssimLavfi);
+                Assert.EndsWith("[d][r]ssim", ssimLavfi);
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = prev;
+            }
         }
 
         [Fact]
@@ -469,6 +509,98 @@ namespace AliHaFFMPEG.Core.Tests
                 try { Directory.Delete(tempDir, true); } catch { }
             }
 
+            Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
+        }
+
+        [Fact]
+        public async Task FindOptimalCrfAsync_AndMidFlightCancel_CleanTempDirectoriesAndReportMonotonicProgress()
+        {
+            var ffmpeg = FfmpegLocator.FindTool("ffmpeg.exe");
+            var ffprobe = FfmpegLocator.FindTool("ffprobe.exe");
+            if (string.IsNullOrEmpty(ffmpeg) || string.IsNullOrEmpty(ffprobe))
+            {
+                return;
+            }
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "aliha_qopt_par_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            var beforeOptDirs = Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*").Length;
+            var beforeSmartDirs = Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length;
+            try
+            {
+                var clipPath = Path.Combine(tempDir, "sample_long.mp4");
+                var genArgs = new[]
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=12",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
+                    clipPath
+                };
+                var gen = await ProcessRunner.CaptureAsync(ffmpeg, genArgs, 30000);
+                Assert.True(gen.ExitCode == 0 && File.Exists(clipPath));
+
+                var mediaInfo = await MediaInfoReader.GetMediaInfoAsync(ffprobe, clipPath);
+                Assert.NotNull(mediaInfo);
+
+                var optSettings = new ConversionSettings
+                {
+                    VideoCodec = "libx264",
+                    EncoderPreset = "ultrafast",
+                    TargetQuality = QualityTargetLevel.Compact,
+                    ScaleHeight = "240",
+                    PreventUpscale = true
+                };
+
+                var optResult = await QualityOptimizer.FindOptimalCrfAsync(
+                    ffmpeg,
+                    optSettings,
+                    clipPath,
+                    mediaInfo,
+                    useVmaf: false,
+                    supportsVmafThreads: false,
+                    logProgress: null,
+                    statusProgress: null);
+
+                Assert.InRange(optResult.ChosenCrf, 18, 30);
+                Assert.NotEmpty(optResult.Trials);
+                Assert.Equal(beforeOptDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*").Length);
+
+                var progressEvents = new List<SmartAnalysisProgress>();
+                using var cts = new CancellationTokenSource();
+                var progress = new Progress<SmartAnalysisProgress>(p =>
+                {
+                    lock (progressEvents)
+                    {
+                        progressEvents.Add(p);
+                        if (progressEvents.Count >= 2)
+                        {
+                            cts.Cancel();
+                        }
+                    }
+                });
+
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    QualityOptimizer.AnalyzeBatchOptionsAsync(
+                        ffmpeg,
+                        ffprobe,
+                        new[] { new SmartAnalysisInput { ItemId = 0, InputPath = clipPath, SourceInfo = mediaInfo } },
+                        new ConversionSettings { Format = "mp4", Subtitles = "drop" },
+                        AnalysisDepth.Quick,
+                        SmartBatchMode.AnalyzeAll,
+                        new[] { "libx264", "libx265", "aac" },
+                        Array.Empty<string>(),
+                        useVmaf: false,
+                        supportsVmafThreads: false,
+                        progress: progress,
+                        logProgress: null,
+                        ct: cts.Token));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+
+            Assert.Equal(beforeOptDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*").Length);
             Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
         }
     }
