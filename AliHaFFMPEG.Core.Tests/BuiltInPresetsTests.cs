@@ -105,6 +105,20 @@ namespace AliHaFFMPEG.Core.Tests
         }
 
         [Fact]
+        public void Phase4Presets_EnablePerceptualHevcAndAv1VarianceBoost()
+        {
+            var hevc = BuiltInPresets.All["Compact universal (HEVC 1080p)"];
+            Assert.True(hevc.PerceptualHevc);
+            Assert.Equal("yuv420p10le", hevc.PixFormat);
+
+            var av1 = BuiltInPresets.All["Smallest size (AV1 10-bit + Opus)"];
+            Assert.Contains("enable-variance-boost=1", av1.ExtraArgs ?? string.Empty, StringComparison.Ordinal);
+
+            var autoOpt = BuiltInPresets.All["Auto Optimal (smallest good quality)"];
+            Assert.Contains("enable-variance-boost=1", autoOpt.ExtraArgs ?? string.Empty, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void Describe_ListsTheImportantSettings()
         {
             var summary = BuiltInPresets.Describe(BuiltInPresets.All["Old TV / USB player (H.264 High 4.1)"]);

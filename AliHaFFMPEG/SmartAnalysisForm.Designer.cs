@@ -28,6 +28,9 @@ namespace AliHaFFMPEG
             tlpSetup = new System.Windows.Forms.TableLayoutPanel();
             lblDepth = new System.Windows.Forms.Label();
             cmbDepth = new ModernComboBox();
+            lblMetric = new System.Windows.Forms.Label();
+            cmbPerceptualMetric = new ModernComboBox();
+            chkSameContainer = new ModernCheckBox();
             lblBatchStrategy = new System.Windows.Forms.Label();
             cmbBatchStrategy = new ModernComboBox();
             btnStartAnalyze = new ModernButton();
@@ -99,13 +102,51 @@ namespace AliHaFFMPEG
             cmbDepth.Size = new System.Drawing.Size(218, 23);
             cmbDepth.TabIndex = 1;
             // 
+            // lblMetric
+            // 
+            lblMetric.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblMetric.AutoSize = true;
+            lblMetric.Margin = new System.Windows.Forms.Padding(0, 4, 8, 4);
+            lblMetric.Name = "lblMetric";
+            lblMetric.TabIndex = 2;
+            lblMetric.Text = "Metric";
+            // 
+            // cmbPerceptualMetric
+            // 
+            cmbPerceptualMetric.AccessibleName = "Perceptual quality metric";
+            cmbPerceptualMetric.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            cmbPerceptualMetric.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbPerceptualMetric.FormattingEnabled = true;
+            cmbPerceptualMetric.Items.AddRange(new object[]
+            {
+                "Auto (XPSNR Quick / VMAF)",
+                "XPSNR (Fast SIMD)",
+                "VMAF (Perceptual)",
+                "SSIM (Fast Fallback)"
+            });
+            cmbPerceptualMetric.Margin = new System.Windows.Forms.Padding(0, 2, 12, 2);
+            cmbPerceptualMetric.Name = "cmbPerceptualMetric";
+            cmbPerceptualMetric.Size = new System.Drawing.Size(210, 23);
+            cmbPerceptualMetric.TabIndex = 3;
+            // 
+            // chkSameContainer
+            // 
+            chkSameContainer.AccessibleName = "Keep same container format as source file";
+            chkSameContainer.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkSameContainer.AutoSize = true;
+            chkSameContainer.Margin = new System.Windows.Forms.Padding(0, 4, 16, 2);
+            chkSameContainer.Name = "chkSameContainer";
+            chkSameContainer.TabIndex = 4;
+            chkSameContainer.Text = "Keep same container";
+            chkSameContainer.UseVisualStyleBackColor = true;
+            // 
             // lblBatchStrategy
             // 
             lblBatchStrategy.Anchor = System.Windows.Forms.AnchorStyles.Left;
             lblBatchStrategy.AutoSize = true;
             lblBatchStrategy.Margin = new System.Windows.Forms.Padding(0, 4, 8, 4);
             lblBatchStrategy.Name = "lblBatchStrategy";
-            lblBatchStrategy.TabIndex = 2;
+            lblBatchStrategy.TabIndex = 5;
             lblBatchStrategy.Text = "Batch Mode";
             // 
             // cmbBatchStrategy
@@ -117,7 +158,7 @@ namespace AliHaFFMPEG
             cmbBatchStrategy.Margin = new System.Windows.Forms.Padding(0, 2, 12, 2);
             cmbBatchStrategy.Name = "cmbBatchStrategy";
             cmbBatchStrategy.Size = new System.Drawing.Size(296, 23);
-            cmbBatchStrategy.TabIndex = 3;
+            cmbBatchStrategy.TabIndex = 6;
             // 
             // btnStartAnalyze
             // 
@@ -127,7 +168,7 @@ namespace AliHaFFMPEG
             btnStartAnalyze.Margin = new System.Windows.Forms.Padding(0);
             btnStartAnalyze.Name = "btnStartAnalyze";
             btnStartAnalyze.Size = new System.Drawing.Size(142, 28);
-            btnStartAnalyze.TabIndex = 4;
+            btnStartAnalyze.TabIndex = 7;
             btnStartAnalyze.Text = "&Start Analysis";
             btnStartAnalyze.UseVisualStyleBackColor = true;
             btnStartAnalyze.Click += btnStartAnalyze_Click;
@@ -145,12 +186,18 @@ namespace AliHaFFMPEG
             tlpSetup.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpSetup.Controls.Add(lblDepth, 0, 0);
             tlpSetup.Controls.Add(cmbDepth, 1, 0);
-            tlpSetup.Controls.Add(lblBatchStrategy, 2, 0);
-            tlpSetup.Controls.Add(cmbBatchStrategy, 3, 0);
+            tlpSetup.Controls.Add(lblMetric, 2, 0);
+            tlpSetup.Controls.Add(cmbPerceptualMetric, 3, 0);
             tlpSetup.Controls.Add(btnStartAnalyze, 5, 0);
+            tlpSetup.Controls.Add(chkSameContainer, 0, 1);
+            tlpSetup.SetColumnSpan(chkSameContainer, 2);
+            tlpSetup.Controls.Add(lblBatchStrategy, 2, 1);
+            tlpSetup.Controls.Add(cmbBatchStrategy, 3, 1);
+            tlpSetup.SetColumnSpan(cmbBatchStrategy, 2);
             tlpSetup.Dock = System.Windows.Forms.DockStyle.Fill;
             tlpSetup.Name = "tlpSetup";
-            tlpSetup.RowCount = 1;
+            tlpSetup.RowCount = 2;
+            tlpSetup.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpSetup.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpSetup.TabIndex = 0;
             // 
@@ -252,7 +299,7 @@ namespace AliHaFFMPEG
             // colQuality
             // 
             colQuality.Text = "Quality";
-            colQuality.Width = 92;
+            colQuality.Width = 114;
             // 
             // colEstTime
             // 
@@ -340,7 +387,7 @@ namespace AliHaFFMPEG
             // colOptQuality
             // 
             colOptQuality.Text = "Quality";
-            colOptQuality.Width = 98;
+            colOptQuality.Width = 118;
             // 
             // colOptTime
             // 
@@ -508,6 +555,9 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.TableLayoutPanel tlpSetup;
         private System.Windows.Forms.Label lblDepth;
         private ModernComboBox cmbDepth;
+        private System.Windows.Forms.Label lblMetric;
+        private ModernComboBox cmbPerceptualMetric;
+        private ModernCheckBox chkSameContainer;
         private System.Windows.Forms.Label lblBatchStrategy;
         private ModernComboBox cmbBatchStrategy;
         private ModernButton btnStartAnalyze;

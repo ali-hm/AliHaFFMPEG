@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -18,6 +19,9 @@ namespace AliHaFFMPEG
         private readonly string _repository;
         private readonly Action _onToolsChanged;
         private readonly Func<bool> _isConversionRunning;
+        private readonly EncoderCapabilities _capabilities;
+        private readonly Dictionary<RigayaVendor, string> _configuredRigayaPaths = new Dictionary<RigayaVendor, string>();
+        private readonly Action<RigayaVendor, string> _onRigayaPathChanged;
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
 
         private UpdateInfo _update;
@@ -31,7 +35,10 @@ namespace AliHaFFMPEG
             string installDirectory,
             string repository,
             Action onToolsChanged = null,
-            Func<bool> isConversionRunning = null)
+            Func<bool> isConversionRunning = null,
+            EncoderCapabilities capabilities = null,
+            IReadOnlyDictionary<RigayaVendor, string> configuredRigayaPaths = null,
+            Action<RigayaVendor, string> onRigayaPathChanged = null)
         {
             InitializeComponent();
             AppIcon.Apply(this);
@@ -42,6 +49,18 @@ namespace AliHaFFMPEG
                 : UpdateChecker.DefaultRepository;
             _onToolsChanged = onToolsChanged;
             _isConversionRunning = isConversionRunning;
+            _capabilities = capabilities;
+            if (configuredRigayaPaths != null)
+            {
+                foreach (var kvp in configuredRigayaPaths)
+                {
+                    if (!string.IsNullOrWhiteSpace(kvp.Value))
+                    {
+                        _configuredRigayaPaths[kvp.Key] = kvp.Value;
+                    }
+                }
+            }
+            _onRigayaPathChanged = onRigayaPathChanged;
 
             lblFfmpeg.TextChanged += OnStackedTextChanged;
             lblStatus.TextChanged += OnStackedTextChanged;
@@ -73,6 +92,10 @@ namespace AliHaFFMPEG
             lblDescription.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
             lblFfmpeg.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextMuted;
             lblStatus.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblRigayaHeader.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            lblRigayaNvEncStatus.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblRigayaQsvEncStatus.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
+            lblRigayaVceEncStatus.ForeColor = highContrast ? SystemColors.ControlText : WorkbenchTheme.TextSecondary;
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -133,6 +156,10 @@ namespace AliHaFFMPEG
                 y += btnDownloadFfmpeg.Height + gap8;
                 btnExplorerMenu.Top = y;
                 y += btnExplorerMenu.Height + gap8;
+                lblRigayaHeader.Top = y;
+                y += lblRigayaHeader.Height + gap4;
+                tlpRigaya.Top = y;
+                y += tlpRigaya.Height + gap8;
                 progressBar1.Top = y;
                 y += progressBar1.Height + gap8;
                 btnClose.Top = y;
@@ -157,6 +184,7 @@ namespace AliHaFFMPEG
             lnkGithub.AccessibleName = lnkGithub.Text;
             lblStatus.Text = "Ready.";
             RefreshExplorerMenuState(updateStatusIfNeedsRepair: true);
+            RefreshRigayaStatus();
             ApplyThemeColors();
             StackAboutContent();
 
@@ -222,6 +250,7 @@ namespace AliHaFFMPEG
             btnDownloadFfmpeg.Enabled = enabled;
             btnExplorerMenu.Enabled = enabled;
             btnInstallUpdate.Enabled = enabled && _update != null && !string.IsNullOrEmpty(_update.AssetUrl);
+            UpdateRigayaButtonStates(enabled);
         }
 
         private Task CheckForUpdatesAsync(bool silent)
@@ -708,6 +737,211 @@ namespace AliHaFFMPEG
         private void btnClose_Click(object sender, EventArgs e)
         {
             Close();
+        }
+
+        private void RefreshRigayaStatus()
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            UpdateVendorRow(RigayaVendor.NvEncC, lblRigayaNvEncStatus);
+            UpdateVendorRow(RigayaVendor.QsvEncC, lblRigayaQsvEncStatus);
+            UpdateVendorRow(RigayaVendor.VCEEncC, lblRigayaVceEncStatus);
+            UpdateRigayaButtonStates(!_busy);
+            StackAboutContent();
+
+            void UpdateVendorRow(RigayaVendor vendor, Label statusLabel)
+            {
+                _configuredRigayaPaths.TryGetValue(vendor, out var configuredPath);
+                var resolvedPath = NativeGpuBackend.FindInstalledExecutable(vendor, configuredPath, MainForm.PresetsDir);
+                var hwPresent = NativeGpuBackend.IsVendorHardwarePresent(vendor, _capabilities);
+                var displayName = NativeGpuBackend.GetDisplayName(vendor);
+                var managedDir = NativeGpuBackend.GetManagedToolDirectory(vendor, MainForm.PresetsDir);
+
+                if (!string.IsNullOrEmpty(resolvedPath))
+                {
+                    string origin;
+                    if (!string.IsNullOrWhiteSpace(configuredPath) &&
+                        string.Equals(Path.GetFullPath(configuredPath.Trim()), resolvedPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        origin = "custom";
+                    }
+                    else if (!string.IsNullOrEmpty(managedDir) &&
+                             resolvedPath.StartsWith(managedDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        origin = "managed";
+                    }
+                    else
+                    {
+                        origin = "PATH";
+                    }
+                    statusLabel.Text = $"{displayName}: Ready ({origin})";
+                }
+                else
+                {
+                    statusLabel.Text = hwPresent
+                        ? $"{displayName}: Not installed (GPU ready)"
+                        : $"{displayName}: Not installed (no confirmed GPU)";
+                }
+            }
+        }
+
+        private void UpdateRigayaButtonStates(bool actionEnabled)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            ApplyRowButtons(RigayaVendor.NvEncC, btnBrowseNvEnc, btnClearNvEnc, btnDownloadNvEnc);
+            ApplyRowButtons(RigayaVendor.QsvEncC, btnBrowseQsvEnc, btnClearQsvEnc, btnDownloadQsvEnc);
+            ApplyRowButtons(RigayaVendor.VCEEncC, btnBrowseVceEnc, btnClearVceEnc, btnDownloadVceEnc);
+
+            void ApplyRowButtons(RigayaVendor vendor, Button browse, Button clear, Button download)
+            {
+                _configuredRigayaPaths.TryGetValue(vendor, out var configuredPath);
+                browse.Enabled = actionEnabled;
+                clear.Enabled = actionEnabled && !string.IsNullOrWhiteSpace(configuredPath);
+                download.Enabled = actionEnabled && NativeGpuBackend.IsVendorHardwarePresent(vendor, _capabilities);
+            }
+        }
+
+        private void BrowseRigayaTool(RigayaVendor vendor)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            var exeName = NativeGpuBackend.GetExecutableName(vendor);
+            using var dialog = new OpenFileDialog
+            {
+                Title = "Select " + exeName,
+                Filter = exeName + "|" + exeName + "|Executables (*.exe)|*.exe",
+                CheckFileExists = true,
+                Multiselect = false
+            };
+
+            if (dialog.ShowDialog(this) != DialogResult.OK)
+            {
+                return;
+            }
+
+            var selected = dialog.FileName;
+            if (!NativeGpuBackend.IsSafeConfiguredExecutablePath(selected))
+            {
+                MessageBox.Show(
+                    "Please choose an existing .exe using a full local drive path without traversal segments.",
+                    "Invalid Executable Path", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var fullPath = Path.GetFullPath(selected);
+            _configuredRigayaPaths[vendor] = fullPath;
+            ToolsChanged = true;
+            _onRigayaPathChanged?.Invoke(vendor, fullPath);
+            lblStatus.Text = NativeGpuBackend.GetDisplayName(vendor) + " configured: " + fullPath;
+            RefreshRigayaStatus();
+        }
+
+        private void ClearRigayaTool(RigayaVendor vendor)
+        {
+            if (_busy)
+            {
+                return;
+            }
+
+            _configuredRigayaPaths.Remove(vendor);
+            ToolsChanged = true;
+            _onRigayaPathChanged?.Invoke(vendor, null);
+            lblStatus.Text = "Cleared custom path for " + NativeGpuBackend.GetDisplayName(vendor) + ".";
+            RefreshRigayaStatus();
+        }
+
+        private async Task DownloadRigayaToolAsync(RigayaVendor vendor)
+        {
+            if (_busy || !NativeGpuBackend.IsVendorHardwarePresent(vendor, _capabilities))
+            {
+                return;
+            }
+            if (_isConversionRunning != null && _isConversionRunning())
+            {
+                MessageBox.Show(
+                    "Wait for the active conversion to finish (or click Stop) before downloading Turbo GPU tools.",
+                    "Conversion in progress", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            var displayName = NativeGpuBackend.GetDisplayName(vendor);
+            var presetsDir = MainForm.PresetsDir;
+            try { Directory.CreateDirectory(presetsDir); } catch { }
+            if (!AppUpdater.CanWriteToInstallDirectory(presetsDir))
+            {
+                lblStatus.Text = "Cannot write to " + presetsDir + " to install " + displayName + ".";
+                return;
+            }
+
+            if (MessageBox.Show(
+                    $"Download the latest official {displayName} x64 release from GitHub with SHA-256 verification and install it into:\n\n" +
+                    Path.Combine(presetsDir, "tools") + "\n\nContinue?",
+                    "Download " + displayName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            _busy = true;
+            SetActionButtonsEnabled(false);
+            try
+            {
+                var progress = new Progress<int>(p =>
+                {
+                    if (!IsDisposed && !Disposing)
+                    {
+                        progressBar1.Value = Math.Min(100, Math.Max(0, p));
+                    }
+                });
+                lblStatus.Text = $"Downloading and verifying {displayName} from GitHub...";
+                StackAboutContent();
+
+                var installedPath = await NativeGpuBackend
+                    .DownloadAndInstallAsync(vendor, presetsDir, progress, _cts.Token)
+                    .ConfigureAwait(true);
+
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
+
+                _configuredRigayaPaths.Remove(vendor);
+                ToolsChanged = true;
+                _onRigayaPathChanged?.Invoke(vendor, null);
+
+                lblStatus.Text = $"Installed {displayName} into {installedPath}";
+                RefreshRigayaStatus();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    lblStatus.Text = displayName + " download failed: " + ex.Message;
+                    StackAboutContent();
+                }
+            }
+            finally
+            {
+                _busy = false;
+                if (!IsDisposed && !Disposing)
+                {
+                    progressBar1.Value = 0;
+                    SetActionButtonsEnabled(true);
+                    RefreshRigayaStatus();
+                }
+            }
         }
     }
 }

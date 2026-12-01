@@ -199,8 +199,48 @@ namespace AliHaFFMPEG.Core
                 s.PreventUpscale ? "1" : "0",
                 s.Fps ?? string.Empty,
                 s.HdrMode.ToString(),
+                s.GpuQuality.ToString(),
+                s.GpuSplitEncode ? "1" : "0",
+                s.GpuDeinterlace ? "1" : "0",
+                s.PerceptualHevc ? "1" : "0",
+                s.Av1FastDecode ? "1" : "0",
+                s.TargetQuality.ToString(),
+                s.PerceptualMetric.ToString(),
+                s.HardwarePipeline.ToString(),
+                s.ChunkingMode.ToString(),
                 s.ExtraArgs ?? string.Empty);
         }
+
+        /// <summary>Validates that direct-seek chunk spans form a dense 0..N-1 sequence with valid finite durations.</summary>
+        public static bool IsValidChunkSpans(IReadOnlyList<ChunkTimeSpan> spans)
+        {
+            if (spans == null || spans.Count < 2)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < spans.Count; i++)
+            {
+                var sp = spans[i];
+                if (sp == null ||
+                    sp.Index != i ||
+                    !double.IsFinite(sp.StartSeconds) || sp.StartSeconds < 0 ||
+                    !double.IsFinite(sp.DurationSeconds) || sp.DurationSeconds <= 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+
+    public sealed class ChunkTimeSpan
+    {
+        public int Index { get; set; }
+        public double StartSeconds { get; set; }
+        public double DurationSeconds { get; set; }
+        public int? SelectedCrf { get; set; }
     }
 
     public sealed class QueueRecoveryItem
@@ -223,7 +263,11 @@ namespace AliHaFFMPEG.Core
         public string WorkDir { get; set; }
         public string SettingsFingerprint { get; set; }
         public int TotalSegments { get; set; }
+        public bool UseDirectSeek { get; set; }
+        public string ChunkingMode { get; set; }
         public List<int> CompletedSegmentIndices { get; set; } = new List<int>();
         public List<string> SegmentFiles { get; set; } = new List<string>();
+        public List<ChunkTimeSpan> ChunkSpans { get; set; } = new List<ChunkTimeSpan>();
+        public Dictionary<int, int> PerSceneCrf { get; set; } = new Dictionary<int, int>();
     }
 }

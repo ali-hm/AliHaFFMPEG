@@ -550,5 +550,46 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.DoesNotContain("-preset", hevcMf);
             Assert.DoesNotContain("-tune", hevcMf);
         }
+
+        [Fact]
+        public void BuildArguments_VulkanWithUserFilterComplex_OmitsCompetingHwUploadVf()
+        {
+            var caps = new EncoderCapabilities(
+                availableEncoders: new[] { "av1_vulkan" },
+                workingHardwareEncoders: new[] { "av1_vulkan" },
+                availableHwAccels: new[] { "vulkan" });
+            var args = CommandBuilder.BuildArguments(
+                new ConversionSettings
+                {
+                    VideoCodec = "av1_vulkan",
+                    Format = "mkv",
+                    ExtraArgs = "-filter_complex \"[0:v]scale=640:360,format=nv12,hwupload[out]\" -map [out]"
+                },
+                "in.mkv", "out.mkv", capabilities: caps);
+
+            Assert.Contains("-filter_complex", args);
+            Assert.DoesNotContain("-vf", args);
+        }
+
+        [Fact]
+        public void BuildChunkConcatArguments_ScalesPreReservedMoovSizeWithTotalDuration()
+        {
+            var longConcat = CommandBuilder.BuildChunkConcatArguments(
+                new ConversionSettings
+                {
+                    VideoCodec = "hevc_nvenc",
+                    Format = "mp4",
+                    Mp4FastStart = Mp4FastStartMode.PreReservedFastStart
+                },
+                "concat.txt",
+                "in.mkv",
+                "out.mp4",
+                totalDurationSeconds: 7200.0);
+
+            var idx = longConcat.IndexOf("-moov_size");
+            Assert.True(idx >= 0 && idx + 1 < longConcat.Count);
+            var moovBytes = long.Parse(longConcat[idx + 1], System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(moovBytes >= 500_000, $"Expected scaled moov_size >= 500KB for 2h concat, got {moovBytes}.");
+        }
     }
 }

@@ -38,9 +38,48 @@ namespace AliHaFFMPEG.Core
         DisableToneMapping = 1
     }
 
+    public enum GpuQualityProfile
+    {
+        Standard = 0,
+        UltraHighQuality = 1,
+        UltraHighQualityTemporal = 2
+    }
+
+    public enum PerceptualMetricMode
+    {
+        Auto = 0,
+        Xpsnr = 1,
+        Vmaf = 2,
+        Ssim = 3
+    }
+
+    public enum Mp4FastStartMode
+    {
+        WebFastStart = 0,
+        PreReservedFastStart = 1,
+        Fragmented = 2,
+        LocalStandard = 3
+    }
+
+    public enum ChunkingMode
+    {
+        Off = 0,
+        FastKeyframe = 1,
+        SceneCut = 2,
+        SceneCutTargetQuality = 3
+    }
+
+    public enum TurboGpuBackendMode
+    {
+        Off = 0,
+        AutoWhenInstalled = 1
+    }
+
     /// <summary>UI-independent description of one conversion. Built by the form, consumed by CommandBuilder.</summary>
     public class ConversionSettings
     {
+        private ChunkingMode _chunkingMode = ChunkingMode.Off;
+
         public string VideoCodec { get; set; }          // null = default, "copy", libx264, h264_nvenc, ...
         public int? Crf { get; set; }
         public QualityMode QualityMode { get; set; } = QualityMode.Crf;
@@ -66,7 +105,29 @@ namespace AliHaFFMPEG.Core
         public HardwarePipelineMode HardwarePipeline { get; set; } = HardwarePipelineMode.Auto;
         public HdrHandlingMode HdrMode { get; set; } = HdrHandlingMode.Auto;
         public bool TwoPassLoudnorm { get; set; }
-        public bool ChunkedParallel { get; set; }
+        public GpuQualityProfile GpuQuality { get; set; } = GpuQualityProfile.Standard;
+        public bool GpuSplitEncode { get; set; }
+        public bool GpuDeinterlace { get; set; }
+        public bool PerceptualHevc { get; set; }
+        public bool Av1FastDecode { get; set; }
+        public Mp4FastStartMode Mp4FastStart { get; set; } = Mp4FastStartMode.WebFastStart;
+        public PerceptualMetricMode PerceptualMetric { get; set; } = PerceptualMetricMode.Auto;
+        public TurboGpuBackendMode TurboGpuBackend { get; set; } = TurboGpuBackendMode.Off;
+        public bool UseMultiGpuVendorFeature { get; set; }
+
+        public ChunkingMode ChunkingMode
+        {
+            get => _chunkingMode;
+            set => _chunkingMode = value;
+        }
+
+        public bool ChunkedParallel
+        {
+            get => _chunkingMode != ChunkingMode.Off;
+            set => _chunkingMode = value
+                ? (_chunkingMode == ChunkingMode.Off ? ChunkingMode.FastKeyframe : _chunkingMode)
+                : ChunkingMode.Off;
+        }
 
         public ConversionSettings Clone()
         {

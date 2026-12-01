@@ -718,7 +718,7 @@ namespace AliHaFFMPEG.Core
         /// Extracts archive entries with zip-slip, entry-count, and streamed decompressed-byte caps
         /// (never trusting header lengths). Returns an error message, or null on success.
         /// </summary>
-        private static string ExtractArchiveSafely(string archivePath, string extractRoot, long maxTotalBytes)
+        internal static string ExtractArchiveSafely(string archivePath, string extractRoot, long maxTotalBytes)
         {
             try
             {

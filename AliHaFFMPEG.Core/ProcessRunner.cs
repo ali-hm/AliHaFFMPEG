@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -14,6 +16,79 @@ namespace AliHaFFMPEG.Core
     public static class ProcessRunner
     {
         private const int MaxCaptureChars = 2 * 1024 * 1024;
+        private static readonly ConcurrentDictionary<Process, byte> ActiveCaptureProcesses = new ConcurrentDictionary<Process, byte>();
+        private const int ProcessPowerThrottling = 4;
+        private const uint ProcessPowerThrottlingCurrentVersion = 1;
+        private const uint ProcessPowerThrottlingExecutionSpeed = 0x1;
+
+        private static volatile bool _backgroundModeDefault;
+
+        /// <summary>Controls default scheduling policy for CaptureAsync probe/analysis workers.</summary>
+        public static bool BackgroundModeDefault
+        {
+            get => _backgroundModeDefault;
+            set => _backgroundModeDefault = value;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_POWER_THROTTLING_STATE
+        {
+            public uint Version;
+            public uint ControlMask;
+            public uint StateMask;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetProcessInformation(
+            IntPtr hProcess,
+            int processInformationClass,
+            ref PROCESS_POWER_THROTTLING_STATE processInformation,
+            uint processInformationSize);
+
+        /// <summary>
+        /// Sets process priority and disables Windows 11+ EcoQoS efficiency-core throttling for
+        /// active conversions so hidden workers keep full P-core throughput unless backgroundMode is requested.
+        /// </summary>
+        public static void ApplyExecutionScheduling(Process process, bool backgroundMode)
+        {
+            if (process == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (process.HasExited)
+                {
+                    return;
+                }
+
+                process.PriorityClass = backgroundMode
+                    ? ProcessPriorityClass.BelowNormal
+                    : ProcessPriorityClass.Normal;
+
+                if (!backgroundMode &&
+                    OperatingSystem.IsWindows() &&
+                    Environment.OSVersion.Version.Build >= 22000)
+                {
+                    var state = new PROCESS_POWER_THROTTLING_STATE
+                    {
+                        Version = ProcessPowerThrottlingCurrentVersion,
+                        ControlMask = ProcessPowerThrottlingExecutionSpeed,
+                        StateMask = 0
+                    };
+                    SetProcessInformation(
+                        process.Handle,
+                        ProcessPowerThrottling,
+                        ref state,
+                        (uint)Marshal.SizeOf<PROCESS_POWER_THROTTLING_STATE>());
+                }
+            }
+            catch
+            {
+                // Ignore exited processes, restricted handles, or OS builds lacking ProcessPowerThrottling.
+            }
+        }
 
         public sealed class CaptureResult
         {
@@ -116,6 +191,8 @@ namespace AliHaFFMPEG.Core
                 {
                     return null;
                 }
+                ActiveCaptureProcesses.TryAdd(process, 0);
+                ApplyExecutionScheduling(process, _backgroundModeDefault);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
 
@@ -157,8 +234,30 @@ namespace AliHaFFMPEG.Core
             }
             finally
             {
-                try { if (process != null && !process.HasExited) { try { process.Kill(true); } catch { } } } catch { }
-                process?.Dispose();
+                if (process != null)
+                {
+                    ActiveCaptureProcesses.TryRemove(process, out _);
+                    try { if (!process.HasExited) { try { process.Kill(true); } catch { } } } catch { }
+                    process.Dispose();
+                }
+            }
+        }
+
+        /// <summary>Synchronously terminates any live child processes started by CaptureAsync.</summary>
+        public static void KillActiveCaptureProcesses()
+        {
+            foreach (var proc in ActiveCaptureProcesses.Keys)
+            {
+                try
+                {
+                    if (!proc.HasExited)
+                    {
+                        proc.Kill(true);
+                    }
+                }
+                catch
+                {
+                }
             }
         }
 

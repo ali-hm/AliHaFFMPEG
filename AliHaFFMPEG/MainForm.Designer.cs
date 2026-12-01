@@ -53,8 +53,13 @@ namespace AliHaFFMPEG
             label25 = new System.Windows.Forms.Label();
             label26 = new System.Windows.Forms.Label();
             labelTargetQuality = new System.Windows.Forms.Label();
+            lblGpuQuality = new System.Windows.Forms.Label();
             lblWorkerConcurrency = new System.Windows.Forms.Label();
             lblHwPipeline = new System.Windows.Forms.Label();
+            lblChunkingMode = new System.Windows.Forms.Label();
+            lblMp4FastStart = new System.Windows.Forms.Label();
+            lblPerceptualMetric = new System.Windows.Forms.Label();
+            lblTurboGpuBackend = new System.Windows.Forms.Label();
             lblSidebarTitle = new System.Windows.Forms.Label();
             lblPresetModified = new System.Windows.Forms.Label();
             lblInspectorTitle = new System.Windows.Forms.Label();
@@ -89,8 +94,15 @@ namespace AliHaFFMPEG
             cmbOutputName = new ModernComboBox();
             cmbQualityMode = new ModernComboBox();
             cmbTargetQuality = new ModernComboBox();
+            cmbGpuQuality = new ModernComboBox();
             cmbWorkerConcurrency = new ModernComboBox();
+            btnBenchmarkWorkers = new ModernButton();
             cmbHwPipeline = new ModernComboBox();
+            cmbChunkingMode = new ModernComboBox();
+            cmbMp4FastStart = new ModernComboBox();
+            cmbPerceptualMetric = new ModernComboBox();
+            cmbTurboGpuBackend = new ModernComboBox();
+            btnTurboGpuSetup = new ModernButton();
             txtPresetFilter = new ModernTextBox();
             lstBuiltInPresets = new ModernListBox();
             txtFilePath = new ModernTextBox();
@@ -134,8 +146,13 @@ namespace AliHaFFMPEG
             chkTwoPass = new ModernCheckBox();
             chkHdrToneMap = new ModernCheckBox();
             chkKeepOriginalIfLarger = new ModernCheckBox();
-            chkChunkedParallel = new ModernCheckBox();
+            chkBackgroundMode = new ModernCheckBox();
+            chkGpuSplitEncode = new ModernCheckBox();
+            chkGpuDeinterlace = new ModernCheckBox();
+            chkPerceptualHevc = new ModernCheckBox();
+            chkAv1FastDecode = new ModernCheckBox();
             chkTwoPassLoudnorm = new ModernCheckBox();
+            chkMultiGpuVendor = new ModernCheckBox();
             chkShutdown = new ModernCheckBox();
             chkNotify = new ModernCheckBox();
             progressBar1 = new ModernProgressBar();
@@ -169,9 +186,12 @@ namespace AliHaFFMPEG
             pnlInspectorFooter = new System.Windows.Forms.Panel();
             tlpInspectorFooter = new System.Windows.Forms.TableLayoutPanel();
             tlpGeneralGrid = new System.Windows.Forms.TableLayoutPanel();
+            tlpWorkerRow = new System.Windows.Forms.TableLayoutPanel();
+            tlpTurboGpuRow = new System.Windows.Forms.TableLayoutPanel();
             tlpVideoGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpVideoBitrate = new System.Windows.Forms.TableLayoutPanel();
             tlpScaleOptions = new System.Windows.Forms.TableLayoutPanel();
+            tlpGpuFlags = new System.Windows.Forms.TableLayoutPanel();
             tlpProfileLevel = new System.Windows.Forms.TableLayoutPanel();
             tlpAudioGrid = new System.Windows.Forms.TableLayoutPanel();
             tlpSubtitleGrid = new System.Windows.Forms.TableLayoutPanel();
@@ -203,9 +223,12 @@ namespace AliHaFFMPEG
             pnlInspectorFooter.SuspendLayout();
             tlpInspectorFooter.SuspendLayout();
             tlpGeneralGrid.SuspendLayout();
+            tlpWorkerRow.SuspendLayout();
+            tlpTurboGpuRow.SuspendLayout();
             tlpVideoGrid.SuspendLayout();
             tlpVideoBitrate.SuspendLayout();
             tlpScaleOptions.SuspendLayout();
+            tlpGpuFlags.SuspendLayout();
             tlpProfileLevel.SuspendLayout();
             tlpAudioGrid.SuspendLayout();
             tlpSubtitleGrid.SuspendLayout();
@@ -880,6 +903,86 @@ namespace AliHaFFMPEG
             cmbTargetQuality.Name = "cmbTargetQuality";
             cmbTargetQuality.TabIndex = 23;
             // 
+            // lblGpuQuality
+            // 
+            lblGpuQuality.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblGpuQuality.AutoSize = true;
+            lblGpuQuality.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblGpuQuality.Name = "lblGpuQuality";
+            lblGpuQuality.TabIndex = 24;
+            lblGpuQuality.Text = "GPU Tuning";
+            // 
+            // cmbGpuQuality
+            // 
+            cmbGpuQuality.AccessibleName = "GPU quality tuning profile";
+            cmbGpuQuality.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbGpuQuality.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbGpuQuality.FormattingEnabled = true;
+            cmbGpuQuality.Items.AddRange(new object[] { "Standard", "Ultra High Quality (NVENC)", "UHQ + Temporal Filter (NVENC)" });
+            cmbGpuQuality.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
+            cmbGpuQuality.Name = "cmbGpuQuality";
+            cmbGpuQuality.TabIndex = 25;
+            // 
+            // chkGpuSplitEncode
+            // 
+            chkGpuSplitEncode.AccessibleName = "Enable multi-engine split encoding on NVENC";
+            chkGpuSplitEncode.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkGpuSplitEncode.AutoSize = true;
+            chkGpuSplitEncode.Margin = new System.Windows.Forms.Padding(0, 3, 12, 1);
+            chkGpuSplitEncode.Name = "chkGpuSplitEncode";
+            chkGpuSplitEncode.TabIndex = 0;
+            chkGpuSplitEncode.Text = "Split encode (NVENC)";
+            chkGpuSplitEncode.UseVisualStyleBackColor = true;
+            // 
+            // chkGpuDeinterlace
+            // 
+            chkGpuDeinterlace.AccessibleName = "Enable hardware-accelerated deinterlacing";
+            chkGpuDeinterlace.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkGpuDeinterlace.AutoSize = true;
+            chkGpuDeinterlace.Margin = new System.Windows.Forms.Padding(0, 3, 0, 1);
+            chkGpuDeinterlace.Name = "chkGpuDeinterlace";
+            chkGpuDeinterlace.TabIndex = 1;
+            chkGpuDeinterlace.Text = "GPU deinterlace";
+            chkGpuDeinterlace.UseVisualStyleBackColor = true;
+            // 
+            // tlpGpuFlags
+            // 
+            tlpGpuFlags.AutoSize = true;
+            tlpGpuFlags.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpGpuFlags.ColumnCount = 2;
+            tlpGpuFlags.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpGpuFlags.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpGpuFlags.Controls.Add(chkGpuSplitEncode, 0, 0);
+            tlpGpuFlags.Controls.Add(chkGpuDeinterlace, 1, 0);
+            tlpGpuFlags.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpGpuFlags.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
+            tlpGpuFlags.Name = "tlpGpuFlags";
+            tlpGpuFlags.RowCount = 1;
+            tlpGpuFlags.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGpuFlags.TabIndex = 26;
+            // 
+            // chkPerceptualHevc
+            // 
+            chkPerceptualHevc.AccessibleName = "Enable 10-bit perceptual HEVC tuning for libx265";
+            chkPerceptualHevc.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkPerceptualHevc.AutoSize = true;
+            chkPerceptualHevc.Margin = new System.Windows.Forms.Padding(0, 3, 16, 1);
+            chkPerceptualHevc.Name = "chkPerceptualHevc";
+            chkPerceptualHevc.TabIndex = 27;
+            chkPerceptualHevc.Text = "Perceptual HEVC (10-bit + AQ3)";
+            chkPerceptualHevc.UseVisualStyleBackColor = true;
+            // 
+            // chkAv1FastDecode
+            // 
+            chkAv1FastDecode.AccessibleName = "Enable AV1 fast decode mode for lower playback CPU usage";
+            chkAv1FastDecode.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkAv1FastDecode.AutoSize = true;
+            chkAv1FastDecode.Margin = new System.Windows.Forms.Padding(0, 3, 0, 1);
+            chkAv1FastDecode.Name = "chkAv1FastDecode";
+            chkAv1FastDecode.TabIndex = 28;
+            chkAv1FastDecode.Text = "AV1 fast decode (low-power devices)";
+            chkAv1FastDecode.UseVisualStyleBackColor = true;
+            // 
             // chkPreventUpscale
             // 
             chkPreventUpscale.AccessibleName = "Never upscale smaller videos";
@@ -928,16 +1031,156 @@ namespace AliHaFFMPEG
             chkKeepOriginalIfLarger.Text = "Keep original if output is larger";
             chkKeepOriginalIfLarger.UseVisualStyleBackColor = true;
             // 
-            // chkChunkedParallel
+            // lblChunkingMode
             // 
-            chkChunkedParallel.AccessibleName = "Chunked parallel encoding for long videos";
-            chkChunkedParallel.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            chkChunkedParallel.AutoSize = true;
-            chkChunkedParallel.Margin = new System.Windows.Forms.Padding(0, 4, 0, 2);
-            chkChunkedParallel.Name = "chkChunkedParallel";
-            chkChunkedParallel.TabIndex = 14;
-            chkChunkedParallel.Text = "Chunked parallel encoding (60s+ software video)";
-            chkChunkedParallel.UseVisualStyleBackColor = true;
+            lblChunkingMode.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblChunkingMode.AutoSize = true;
+            lblChunkingMode.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblChunkingMode.Name = "lblChunkingMode";
+            lblChunkingMode.TabIndex = 14;
+            lblChunkingMode.Text = "Chunk Mode";
+            // 
+            // cmbChunkingMode
+            // 
+            cmbChunkingMode.AccessibleName = "Chunked parallel encoding strategy";
+            cmbChunkingMode.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbChunkingMode.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbChunkingMode.FormattingEnabled = true;
+            cmbChunkingMode.Items.AddRange(new object[]
+            {
+                "Off",
+                "Fast Keyframe (60s+)",
+                "Scene-Cut (60s+)",
+                "Scene-Cut + Target Quality"
+            });
+            cmbChunkingMode.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbChunkingMode.Name = "cmbChunkingMode";
+            cmbChunkingMode.TabIndex = 15;
+            // 
+            // chkBackgroundMode
+            // 
+            chkBackgroundMode.AccessibleName = "Background low-heat CPU scheduling mode";
+            chkBackgroundMode.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkBackgroundMode.AutoSize = true;
+            chkBackgroundMode.Margin = new System.Windows.Forms.Padding(0, 4, 0, 2);
+            chkBackgroundMode.Name = "chkBackgroundMode";
+            chkBackgroundMode.TabIndex = 16;
+            chkBackgroundMode.Text = "Background mode (low heat / reduced priority)";
+            chkBackgroundMode.UseVisualStyleBackColor = true;
+            // 
+            // lblMp4FastStart
+            // 
+            lblMp4FastStart.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblMp4FastStart.AutoSize = true;
+            lblMp4FastStart.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblMp4FastStart.Name = "lblMp4FastStart";
+            lblMp4FastStart.TabIndex = 17;
+            lblMp4FastStart.Text = "MP4 Layout";
+            // 
+            // cmbMp4FastStart
+            // 
+            cmbMp4FastStart.AccessibleName = "MP4 and MOV finalization layout";
+            cmbMp4FastStart.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbMp4FastStart.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbMp4FastStart.FormattingEnabled = true;
+            cmbMp4FastStart.Items.AddRange(new object[]
+            {
+                "Web FastStart (+faststart)",
+                "Pre-reserved FastStart (no rewrite)",
+                "Fragmented MP4 (zero rewrite)",
+                "Local Standard (no rewrite)"
+            });
+            cmbMp4FastStart.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
+            cmbMp4FastStart.Name = "cmbMp4FastStart";
+            cmbMp4FastStart.TabIndex = 17;
+            // 
+            // lblPerceptualMetric
+            // 
+            lblPerceptualMetric.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblPerceptualMetric.AutoSize = true;
+            lblPerceptualMetric.Margin = new System.Windows.Forms.Padding(0, 4, 8, 2);
+            lblPerceptualMetric.Name = "lblPerceptualMetric";
+            lblPerceptualMetric.TabIndex = 18;
+            lblPerceptualMetric.Text = "Quality Metric";
+            // 
+            // cmbPerceptualMetric
+            // 
+            cmbPerceptualMetric.AccessibleName = "Default perceptual quality metric";
+            cmbPerceptualMetric.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbPerceptualMetric.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbPerceptualMetric.FormattingEnabled = true;
+            cmbPerceptualMetric.Items.AddRange(new object[]
+            {
+                "Auto (XPSNR Quick / VMAF)",
+                "XPSNR (Fast SIMD)",
+                "VMAF (Perceptual)",
+                "SSIM (Fast Fallback)"
+            });
+            cmbPerceptualMetric.Margin = new System.Windows.Forms.Padding(0, 1, 0, 1);
+            cmbPerceptualMetric.Name = "cmbPerceptualMetric";
+            cmbPerceptualMetric.TabIndex = 19;
+            // 
+            // lblTurboGpuBackend
+            // 
+            lblTurboGpuBackend.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblTurboGpuBackend.AutoSize = true;
+            lblTurboGpuBackend.Margin = new System.Windows.Forms.Padding(0, 3, 8, 1);
+            lblTurboGpuBackend.Name = "lblTurboGpuBackend";
+            lblTurboGpuBackend.TabIndex = 20;
+            lblTurboGpuBackend.Text = "Turbo GPU";
+            // 
+            // cmbTurboGpuBackend
+            // 
+            cmbTurboGpuBackend.AccessibleName = "Optional Rigaya Turbo GPU backend";
+            cmbTurboGpuBackend.Dock = System.Windows.Forms.DockStyle.Fill;
+            cmbTurboGpuBackend.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            cmbTurboGpuBackend.FormattingEnabled = true;
+            cmbTurboGpuBackend.Items.AddRange(new object[]
+            {
+                "Off (FFmpeg default)",
+                "Auto when installed (Rigaya)"
+            });
+            cmbTurboGpuBackend.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            cmbTurboGpuBackend.Name = "cmbTurboGpuBackend";
+            cmbTurboGpuBackend.TabIndex = 0;
+            // 
+            // btnTurboGpuSetup
+            // 
+            btnTurboGpuSetup.AccessibleName = "Configure optional Rigaya Turbo GPU tools";
+            btnTurboGpuSetup.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnTurboGpuSetup.Margin = new System.Windows.Forms.Padding(0);
+            btnTurboGpuSetup.Name = "btnTurboGpuSetup";
+            btnTurboGpuSetup.Size = new System.Drawing.Size(76, 23);
+            btnTurboGpuSetup.TabIndex = 1;
+            btnTurboGpuSetup.Text = "Setup...";
+            btnTurboGpuSetup.UseVisualStyleBackColor = true;
+            // 
+            // tlpTurboGpuRow
+            // 
+            tlpTurboGpuRow.AutoSize = true;
+            tlpTurboGpuRow.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpTurboGpuRow.ColumnCount = 2;
+            tlpTurboGpuRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpTurboGpuRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpTurboGpuRow.Controls.Add(cmbTurboGpuBackend, 0, 0);
+            tlpTurboGpuRow.Controls.Add(btnTurboGpuSetup, 1, 0);
+            tlpTurboGpuRow.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpTurboGpuRow.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
+            tlpTurboGpuRow.Name = "tlpTurboGpuRow";
+            tlpTurboGpuRow.RowCount = 1;
+            tlpTurboGpuRow.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpTurboGpuRow.TabIndex = 21;
+            // 
+            // chkMultiGpuVendor
+            // 
+            chkMultiGpuVendor.AccessibleName = "Enable vendor multi-GPU feature for Rigaya backends";
+            chkMultiGpuVendor.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            chkMultiGpuVendor.AutoSize = true;
+            chkMultiGpuVendor.Margin = new System.Windows.Forms.Padding(0, 2, 0, 1);
+            chkMultiGpuVendor.Name = "chkMultiGpuVendor";
+            chkMultiGpuVendor.TabIndex = 22;
+            chkMultiGpuVendor.Text = "Multi-GPU vendor mode (Parallel/Hyper/SAV)";
+            chkMultiGpuVendor.UseVisualStyleBackColor = true;
             // 
             // chkTwoPassLoudnorm
             // 
@@ -1111,9 +1354,36 @@ namespace AliHaFFMPEG
             cmbWorkerConcurrency.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
             cmbWorkerConcurrency.FormattingEnabled = true;
             cmbWorkerConcurrency.Items.AddRange(new object[] { "Auto", "1", "2", "3", "4" });
-            cmbWorkerConcurrency.Margin = new System.Windows.Forms.Padding(0, 2, 16, 2);
+            cmbWorkerConcurrency.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
             cmbWorkerConcurrency.Name = "cmbWorkerConcurrency";
-            cmbWorkerConcurrency.TabIndex = 9;
+            cmbWorkerConcurrency.TabIndex = 0;
+            // 
+            // btnBenchmarkWorkers
+            // 
+            btnBenchmarkWorkers.AccessibleName = "Benchmark optimal parallel worker count";
+            btnBenchmarkWorkers.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnBenchmarkWorkers.Margin = new System.Windows.Forms.Padding(0);
+            btnBenchmarkWorkers.Name = "btnBenchmarkWorkers";
+            btnBenchmarkWorkers.Size = new System.Drawing.Size(92, 23);
+            btnBenchmarkWorkers.TabIndex = 1;
+            btnBenchmarkWorkers.Text = "Benchmark...";
+            btnBenchmarkWorkers.UseVisualStyleBackColor = true;
+            // 
+            // tlpWorkerRow
+            // 
+            tlpWorkerRow.AutoSize = true;
+            tlpWorkerRow.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpWorkerRow.ColumnCount = 2;
+            tlpWorkerRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpWorkerRow.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpWorkerRow.Controls.Add(cmbWorkerConcurrency, 0, 0);
+            tlpWorkerRow.Controls.Add(btnBenchmarkWorkers, 1, 0);
+            tlpWorkerRow.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpWorkerRow.Margin = new System.Windows.Forms.Padding(0, 1, 16, 1);
+            tlpWorkerRow.Name = "tlpWorkerRow";
+            tlpWorkerRow.RowCount = 1;
+            tlpWorkerRow.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpWorkerRow.TabIndex = 9;
             // 
             // lblHwPipeline
             // 
@@ -1466,10 +1736,22 @@ namespace AliHaFFMPEG
             txtTrimEnd.TextChanged += SettingChanged;
             txtExtraArgs.TextChanged += SettingChanged;
             cmbWorkerConcurrency.SelectedIndexChanged += cmbWorkerConcurrency_SelectedIndexChanged;
+            btnBenchmarkWorkers.Click += btnBenchmarkWorkers_Click;
             cmbHwPipeline.SelectedIndexChanged += cmbHwPipeline_SelectedIndexChanged;
             chkHdrToneMap.CheckedChanged += chkHdrToneMap_CheckedChanged;
             chkKeepOriginalIfLarger.CheckedChanged += chkKeepOriginalIfLarger_CheckedChanged;
-            chkChunkedParallel.CheckedChanged += chkChunkedParallel_CheckedChanged;
+            cmbChunkingMode.SelectedIndexChanged += cmbChunkingMode_SelectedIndexChanged;
+            chkBackgroundMode.CheckedChanged += chkBackgroundMode_CheckedChanged;
+            cmbGpuQuality.SelectedIndexChanged += cmbGpuQuality_SelectedIndexChanged;
+            chkGpuSplitEncode.CheckedChanged += chkGpuSplitEncode_CheckedChanged;
+            chkGpuDeinterlace.CheckedChanged += chkGpuDeinterlace_CheckedChanged;
+            chkPerceptualHevc.CheckedChanged += chkPerceptualHevc_CheckedChanged;
+            chkAv1FastDecode.CheckedChanged += chkAv1FastDecode_CheckedChanged;
+            cmbMp4FastStart.SelectedIndexChanged += cmbMp4FastStart_SelectedIndexChanged;
+            cmbPerceptualMetric.SelectedIndexChanged += cmbPerceptualMetric_SelectedIndexChanged;
+            cmbTurboGpuBackend.SelectedIndexChanged += cmbTurboGpuBackend_SelectedIndexChanged;
+            btnTurboGpuSetup.Click += btnTurboGpuSetup_Click;
+            chkMultiGpuVendor.CheckedChanged += chkMultiGpuVendor_CheckedChanged;
             chkTwoPassLoudnorm.CheckedChanged += SettingChanged;
             btnFlagFaststart.Click += (_, _) => ToggleQuickFlag("-movflags +faststart");
             btnFlagNoAudio.Click += (_, _) => ToggleQuickFlag("-an");
@@ -1758,9 +2040,19 @@ namespace AliHaFFMPEG
             tlpVideoGrid.Controls.Add(cmbTune, 1, 5);
             tlpVideoGrid.Controls.Add(labelTargetQuality, 2, 5);
             tlpVideoGrid.Controls.Add(cmbTargetQuality, 3, 5);
+            tlpVideoGrid.Controls.Add(lblGpuQuality, 0, 6);
+            tlpVideoGrid.Controls.Add(cmbGpuQuality, 1, 6);
+            tlpVideoGrid.Controls.Add(tlpGpuFlags, 2, 6);
+            tlpVideoGrid.SetColumnSpan(tlpGpuFlags, 2);
+            tlpVideoGrid.Controls.Add(chkPerceptualHevc, 0, 7);
+            tlpVideoGrid.SetColumnSpan(chkPerceptualHevc, 2);
+            tlpVideoGrid.Controls.Add(chkAv1FastDecode, 2, 7);
+            tlpVideoGrid.SetColumnSpan(chkAv1FastDecode, 2);
             tlpVideoGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpVideoGrid.Name = "tlpVideoGrid";
-            tlpVideoGrid.RowCount = 6;
+            tlpVideoGrid.RowCount = 8;
+            tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpVideoGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
@@ -1787,18 +2079,30 @@ namespace AliHaFFMPEG
             tlpGeneralGrid.Controls.Add(label19, 2, 1);
             tlpGeneralGrid.Controls.Add(txtTrimEnd, 3, 1);
             tlpGeneralGrid.Controls.Add(lblWorkerConcurrency, 0, 2);
-            tlpGeneralGrid.Controls.Add(cmbWorkerConcurrency, 1, 2);
+            tlpGeneralGrid.Controls.Add(tlpWorkerRow, 1, 2);
             tlpGeneralGrid.Controls.Add(lblHwPipeline, 2, 2);
             tlpGeneralGrid.Controls.Add(cmbHwPipeline, 3, 2);
             tlpGeneralGrid.Controls.Add(chkHdrToneMap, 0, 3);
             tlpGeneralGrid.SetColumnSpan(chkHdrToneMap, 2);
             tlpGeneralGrid.Controls.Add(chkKeepOriginalIfLarger, 2, 3);
             tlpGeneralGrid.SetColumnSpan(chkKeepOriginalIfLarger, 2);
-            tlpGeneralGrid.Controls.Add(chkChunkedParallel, 0, 4);
-            tlpGeneralGrid.SetColumnSpan(chkChunkedParallel, 4);
+            tlpGeneralGrid.Controls.Add(lblChunkingMode, 0, 4);
+            tlpGeneralGrid.Controls.Add(cmbChunkingMode, 1, 4);
+            tlpGeneralGrid.Controls.Add(chkBackgroundMode, 2, 4);
+            tlpGeneralGrid.SetColumnSpan(chkBackgroundMode, 2);
+            tlpGeneralGrid.Controls.Add(lblMp4FastStart, 0, 5);
+            tlpGeneralGrid.Controls.Add(cmbMp4FastStart, 1, 5);
+            tlpGeneralGrid.Controls.Add(lblPerceptualMetric, 2, 5);
+            tlpGeneralGrid.Controls.Add(cmbPerceptualMetric, 3, 5);
+            tlpGeneralGrid.Controls.Add(lblTurboGpuBackend, 0, 6);
+            tlpGeneralGrid.Controls.Add(tlpTurboGpuRow, 1, 6);
+            tlpGeneralGrid.Controls.Add(chkMultiGpuVendor, 2, 6);
+            tlpGeneralGrid.SetColumnSpan(chkMultiGpuVendor, 2);
             tlpGeneralGrid.Dock = System.Windows.Forms.DockStyle.Top;
             tlpGeneralGrid.Name = "tlpGeneralGrid";
-            tlpGeneralGrid.RowCount = 5;
+            tlpGeneralGrid.RowCount = 7;
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpGeneralGrid.RowStyles.Add(new System.Windows.Forms.RowStyle());
@@ -1936,7 +2240,7 @@ namespace AliHaFFMPEG
             tabGeneral.AutoScroll = true;
             tabGeneral.Controls.Add(tlpGeneralGrid);
             tabGeneral.Name = "tabGeneral";
-            tabGeneral.Padding = new System.Windows.Forms.Padding(10, 8, 10, 8);
+            tabGeneral.Padding = new System.Windows.Forms.Padding(10, 4, 10, 4);
             tabGeneral.TabIndex = 0;
             tabGeneral.Text = "General";
             // 
@@ -2142,10 +2446,16 @@ namespace AliHaFFMPEG
             tlpProfileLevel.PerformLayout();
             tlpScaleOptions.ResumeLayout(false);
             tlpScaleOptions.PerformLayout();
+            tlpGpuFlags.ResumeLayout(false);
+            tlpGpuFlags.PerformLayout();
             tlpVideoBitrate.ResumeLayout(false);
             tlpVideoBitrate.PerformLayout();
             tlpVideoGrid.ResumeLayout(false);
             tlpVideoGrid.PerformLayout();
+            tlpWorkerRow.ResumeLayout(false);
+            tlpWorkerRow.PerformLayout();
+            tlpTurboGpuRow.ResumeLayout(false);
+            tlpTurboGpuRow.PerformLayout();
             tlpGeneralGrid.ResumeLayout(false);
             tlpGeneralGrid.PerformLayout();
             tlpInspectorFooter.ResumeLayout(false);
@@ -2231,8 +2541,13 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.Label label25;
         private System.Windows.Forms.Label label26;
         private System.Windows.Forms.Label labelTargetQuality;
+        private System.Windows.Forms.Label lblGpuQuality;
         private System.Windows.Forms.Label lblWorkerConcurrency;
         private System.Windows.Forms.Label lblHwPipeline;
+        private System.Windows.Forms.Label lblChunkingMode;
+        private System.Windows.Forms.Label lblMp4FastStart;
+        private System.Windows.Forms.Label lblPerceptualMetric;
+        private System.Windows.Forms.Label lblTurboGpuBackend;
         private System.Windows.Forms.Label lblSidebarTitle;
         private System.Windows.Forms.Label lblPresetModified;
         private System.Windows.Forms.Label lblInspectorTitle;
@@ -2268,8 +2583,17 @@ namespace AliHaFFMPEG
         private ModernComboBox cmbOutputName;
         private ModernComboBox cmbQualityMode;
         private ModernComboBox cmbTargetQuality;
+        private ModernComboBox cmbGpuQuality;
         private ModernComboBox cmbWorkerConcurrency;
+        private ModernButton btnBenchmarkWorkers;
+        private System.Windows.Forms.TableLayoutPanel tlpWorkerRow;
         private ModernComboBox cmbHwPipeline;
+        private ModernComboBox cmbChunkingMode;
+        private ModernComboBox cmbMp4FastStart;
+        private ModernComboBox cmbPerceptualMetric;
+        private ModernComboBox cmbTurboGpuBackend;
+        private ModernButton btnTurboGpuSetup;
+        private System.Windows.Forms.TableLayoutPanel tlpTurboGpuRow;
         private ModernTextBox txtPresetFilter;
         private ModernListBox lstBuiltInPresets;
         private ModernTextBox txtFilePath;
@@ -2313,8 +2637,13 @@ namespace AliHaFFMPEG
         private ModernCheckBox chkTwoPass;
         private ModernCheckBox chkHdrToneMap;
         private ModernCheckBox chkKeepOriginalIfLarger;
-        private ModernCheckBox chkChunkedParallel;
+        private ModernCheckBox chkBackgroundMode;
+        private ModernCheckBox chkGpuSplitEncode;
+        private ModernCheckBox chkGpuDeinterlace;
+        private ModernCheckBox chkPerceptualHevc;
+        private ModernCheckBox chkAv1FastDecode;
         private ModernCheckBox chkTwoPassLoudnorm;
+        private ModernCheckBox chkMultiGpuVendor;
         private ModernCheckBox chkShutdown;
         private ModernCheckBox chkNotify;
         private ModernProgressBar progressBar1;
@@ -2351,6 +2680,7 @@ namespace AliHaFFMPEG
         private System.Windows.Forms.TableLayoutPanel tlpVideoGrid;
         private System.Windows.Forms.TableLayoutPanel tlpVideoBitrate;
         private System.Windows.Forms.TableLayoutPanel tlpScaleOptions;
+        private System.Windows.Forms.TableLayoutPanel tlpGpuFlags;
         private System.Windows.Forms.TableLayoutPanel tlpProfileLevel;
         private System.Windows.Forms.TableLayoutPanel tlpAudioGrid;
         private System.Windows.Forms.TableLayoutPanel tlpSubtitleGrid;

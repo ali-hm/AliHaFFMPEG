@@ -300,5 +300,28 @@ namespace AliHaFFMPEG.Core.Tests
             Assert.Equal(new[] { 0.0, 2.0, 4.5, 8.25 }, times);
             Assert.Empty(MediaInfoReader.ParseKeyframeTimestamps(""));
         }
+
+        [Fact]
+        public void ParsePacketKeyframeTimestamps_FiltersKFlagsAndSortsOutOfOrderPackets()
+        {
+            const string csv = "0.000000,K__\n0.041667,___\n4.000000,K_D\n2.000000,K__\nN/A,K__\n2.000000,K__\n6.500000,k__\n";
+            var times = MediaInfoReader.ParsePacketKeyframeTimestamps(csv);
+            Assert.Equal(new[] { 0.0, 2.0, 4.0, 6.5 }, times);
+            Assert.Empty(MediaInfoReader.ParsePacketKeyframeTimestamps("0.041667,___\n"));
+        }
+
+        [Fact]
+        public void ParseSceneCutTimestamps_ParsesScdTimeAndDeduplicatesSorted()
+        {
+            const string stderr =
+                "[Parsed_scdet_1 @ 000001] lavfi.scd.score: 18.4, lavfi.scd.time: 12.500\n" +
+                "[Parsed_scdet_1 @ 000001] lavfi.scd.score: 21.1, lavfi.scd.time: 31.25\n" +
+                "[Parsed_scdet_1 @ 000001] lavfi.scd.score: 12.0, lavfi.scd.time: 12.500\n" +
+                "[Parsed_scdet_1 @ 000001] lavfi.scd.score: 14.0, lavfi.scd.time: 0\n" +
+                "lavfi.scd.time: 48\n";
+            var cuts = MediaInfoReader.ParseSceneCutTimestamps(stderr);
+            Assert.Equal(new[] { 12.5, 31.25, 48.0 }, cuts);
+            Assert.Empty(MediaInfoReader.ParseSceneCutTimestamps("no cuts"));
+        }
     }
 }

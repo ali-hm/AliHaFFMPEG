@@ -38,7 +38,10 @@ namespace AliHaFFMPEG
         public string StagedTempPath { get; set; }
         public string ChunkWorkDir { get; set; }
         public string ChunkSettingsFingerprint { get; set; }
+        public bool UseDirectSeekChunks { get; set; }
         public List<string> SegmentFiles { get; set; }
+        public List<Core.ChunkTimeSpan> ChunkSpans { get; set; }
+        public Dictionary<int, int> PerSceneCrf { get; set; }
         public HashSet<int> CompletedSegmentIndices { get; set; }
         public int CompletedChunkCount { get; set; }
         public int TotalChunkCount { get; set; }
@@ -120,7 +123,10 @@ namespace AliHaFFMPEG
         {
             ChunkWorkDir = null;
             ChunkSettingsFingerprint = null;
+            UseDirectSeekChunks = false;
             SegmentFiles = null;
+            ChunkSpans = null;
+            PerSceneCrf = null;
             CompletedSegmentIndices = null;
             CompletedChunkCount = 0;
             TotalChunkCount = 0;

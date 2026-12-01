@@ -33,7 +33,7 @@ namespace AliHaFFMPEG.Core
                 AudioBitrate = "96k",
                 Subs = "copy",
                 Format = "mkv",
-                ExtraArgs = "-svtav1-params tune=0:scd=1"
+                ExtraArgs = "-svtav1-params tune=0:scd=1:enable-variance-boost=1"
             },
             ["Compact universal (HEVC 1080p)"] = new MyPreset
             {
@@ -41,6 +41,7 @@ namespace AliHaFFMPEG.Core
                 CRF = 25,
                 Preset = "slow",
                 PixFormat = "yuv420p10le",
+                PerceptualHevc = true,
                 Scale = "1080",
                 PreventUpscale = true,
                 AudioCodec = "aac",
@@ -61,7 +62,7 @@ namespace AliHaFFMPEG.Core
                 AudioBitrate = "96k",
                 Subs = "copy",
                 Format = "mkv",
-                ExtraArgs = "-svtav1-params tune=0:scd=1"
+                ExtraArgs = "-svtav1-params tune=0:scd=1:enable-variance-boost=1"
             },
             ["Half the size (H.265 / x265)"] = new MyPreset
             {

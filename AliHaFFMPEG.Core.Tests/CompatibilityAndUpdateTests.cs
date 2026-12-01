@@ -390,5 +390,43 @@ namespace AliHaFFMPEG.Core.Tests
                 new ConversionSettings { ExtraArgs = "-af loudnorm positional_output.mkv" }, "mkv");
             Assert.Contains(warnings, w => w.Contains("positional_output.mkv"));
         }
+
+        [Fact]
+        public void GetOptimizationHints_RespectsDetectedRigayaToolsForTurboGpu()
+        {
+            var settings = new ConversionSettings
+            {
+                TurboGpuBackend = TurboGpuBackendMode.AutoWhenInstalled,
+                VideoCodec = "hevc_nvenc",
+                Format = "mp4"
+            };
+
+            var missingCaps = new EncoderCapabilities(
+                availableEncoders: new[] { "hevc_nvenc" },
+                workingHardwareEncoders: new[] { "hevc_nvenc" });
+            var hintsMissing = CompatibilityChecker.GetOptimizationHints(settings, "mp4", mediaInfo: null, missingCaps);
+            Assert.Contains(hintsMissing, h => h.Contains("Turbo GPU note", StringComparison.Ordinal));
+
+            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aliha_compat_rigaya_" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(tempDir);
+            var exeStub = System.IO.Path.Combine(tempDir, "NVEncC64.exe");
+            System.IO.File.WriteAllText(exeStub, "stub");
+            try
+            {
+                var readyCaps = new EncoderCapabilities(
+                    availableEncoders: new[] { "hevc_nvenc" },
+                    workingHardwareEncoders: new[] { "hevc_nvenc" },
+                    detectedRigayaTools: new System.Collections.Generic.Dictionary<RigayaVendor, string>
+                    {
+                        [RigayaVendor.NvEncC] = exeStub
+                    });
+                var hintsReady = CompatibilityChecker.GetOptimizationHints(settings, "mp4", mediaInfo: null, readyCaps);
+                Assert.DoesNotContain(hintsReady, h => h.Contains("Turbo GPU note", StringComparison.Ordinal));
+            }
+            finally
+            {
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+        }
     }
 }

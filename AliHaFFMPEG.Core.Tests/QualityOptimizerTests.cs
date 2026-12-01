@@ -415,8 +415,11 @@ namespace AliHaFFMPEG.Core.Tests
         public void BuildMetricCompareArgs_SupportsThreadedSubsampledAndSkipScale2Ref()
         {
             var legacy = QualityOptimizer.BuildMetricCompareArgs("enc.mkv", "ref.mkv", useVmaf: true);
-            Assert.Contains("scale2ref=flags=bicubic", string.Join(" ", legacy));
-            Assert.EndsWith("[d][r]libvmaf", legacy[legacy.IndexOf("-lavfi") + 1]);
+            var legacyLavfi = legacy[legacy.IndexOf("-lavfi") + 1];
+            Assert.Contains("-an -sn -dn", string.Join(" ", legacy));
+            Assert.DoesNotContain("scale2ref", legacyLavfi);
+            Assert.Contains("[0:v][1:v]scale=rw:rh:flags=bicubic[d]", legacyLavfi);
+            Assert.EndsWith("[ds][r]libvmaf", legacyLavfi);
 
             var prev = Thread.CurrentThread.CurrentCulture;
             try
@@ -602,6 +605,116 @@ namespace AliHaFFMPEG.Core.Tests
 
             Assert.Equal(beforeOptDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_opt_*").Length);
             Assert.Equal(beforeSmartDirs, Directory.GetDirectories(Path.GetTempPath(), "aliha_smart_*").Length);
+        }
+
+        [Fact]
+        public void Phase4_XpsnrParsing_OddVmafSubsample_4kVmafModel_AndMetricFallback()
+        {
+            // XPSNR parses 4:1:1 weighted Y/U/V score or (minimum: XX.XX) fallback (locale-invariant)
+            const string xpsnrLog = "[Parsed_xpsnr_0 @ 000001] XPSNR  y: 44.123  u: 46.500  v: 43.250  (minimum: 43.250)";
+            Assert.Equal((4.0 * 44.123 + 46.500 + 43.250) / 6.0, QualityOptimizer.ParseXpsnrScore(xpsnrLog).Value, 3);
+            Assert.Equal(41.80, QualityOptimizer.ParseXpsnrScore("XPSNR (minimum: 41.80)").Value, 2);
+            Assert.Equal(60.0, QualityOptimizer.ParseXpsnrScore("XPSNR  y: inf  u: inf  v: inf  (minimum: inf)").Value, 2);
+            Assert.Null(QualityOptimizer.ParseXpsnrScore("no xpsnr metrics here"));
+
+            // Odd VMAF subsample enforcement (Quick=5, Balanced=3, Thorough=1; even subsamples bump to odd)
+            Assert.Equal(5, QualityOptimizer.ResolveVmafSubsample(AnalysisDepth.Quick));
+            Assert.Equal(3, QualityOptimizer.ResolveVmafSubsample(AnalysisDepth.Balanced));
+            Assert.Equal(1, QualityOptimizer.ResolveVmafSubsample(AnalysisDepth.Thorough));
+
+            var vmaf4k = QualityOptimizer.BuildMetricCompareArgs(
+                "enc.mkv", "ref.mkv",
+                PerceptualMetricMode.Vmaf,
+                vmafThreads: 4,
+                vmafSubsample: 2,
+                skipScale: true,
+                sourceHeight: 2160);
+            var lavfi4k = vmaf4k[vmaf4k.IndexOf("-lavfi") + 1];
+            Assert.Contains("n_subsample=3", lavfi4k);
+            Assert.Contains("model=version=vmaf_4k_v0.6.1", lavfi4k);
+
+            var xpsnrArgs = QualityOptimizer.BuildMetricCompareArgs(
+                "enc.mkv", "ref.mkv",
+                PerceptualMetricMode.Xpsnr,
+                skipScale: true,
+                sourceHeight: 1080);
+            var lavfiXpsnr = xpsnrArgs[xpsnrArgs.IndexOf("-lavfi") + 1];
+            Assert.Contains("[d][r]xpsnr", lavfiXpsnr);
+
+            // Auto metric fallback chain: Quick -> XPSNR -> VMAF -> SSIM; Balanced/AutoOptimal -> VMAF -> XPSNR -> SSIM
+            var fullCaps = new EncoderCapabilities(availableFilters: new[] { "xpsnr", "libvmaf", "ssim" });
+            Assert.Equal(PerceptualMetricMode.Xpsnr, QualityOptimizer.ResolveEffectiveMetric(PerceptualMetricMode.Auto, AnalysisDepth.Quick, fullCaps));
+            Assert.Equal(PerceptualMetricMode.Vmaf, QualityOptimizer.ResolveEffectiveMetric(PerceptualMetricMode.Auto, AnalysisDepth.Balanced, fullCaps));
+            Assert.Equal(PerceptualMetricMode.Vmaf, QualityOptimizer.ResolveEffectiveMetric(PerceptualMetricMode.Auto, depth: null, fullCaps));
+
+            var noVmafCaps = new EncoderCapabilities(availableFilters: new[] { "xpsnr", "ssim" });
+            Assert.Equal(PerceptualMetricMode.Xpsnr, QualityOptimizer.ResolveEffectiveMetric(PerceptualMetricMode.Vmaf, AnalysisDepth.Balanced, noVmafCaps));
+            var ssimOnlyCaps = new EncoderCapabilities(availableFilters: new[] { "ssim" });
+            Assert.Equal(PerceptualMetricMode.Ssim, QualityOptimizer.ResolveEffectiveMetric(PerceptualMetricMode.Auto, AnalysisDepth.Quick, ssimOnlyCaps));
+
+            // KeepSameContainer behavior: supported containers stay fixed, unsupported codecs pruned, subtitles adapted
+            Assert.Equal("mp4", QualityOptimizer.TryResolveSourceContainer(@"C:\clips\movie.MP4", null));
+            Assert.Equal("mkv", QualityOptimizer.TryResolveSourceContainer(@"C:\clips\movie.mkv", null));
+            Assert.Null(QualityOptimizer.TryResolveSourceContainer(@"C:\clips\legacy.avi", null));
+            Assert.True(QualityOptimizer.IsCodecCompatibleWithContainer("libx265", "mp4"));
+            Assert.False(QualityOptimizer.IsCodecCompatibleWithContainer("libvpx-vp9", "mp4"));
+
+            var mp4FixedPlans = QualityOptimizer.BuildCandidatePlans(
+                new ConversionSettings { Format = "mkv", Subtitles = "copy" },
+                new MediaInfo { Width = 1920, Height = 1080, HasVideoStream = true, SubtitleCount = 1 },
+                AnalysisDepth.Balanced,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "libx264", "libx265", "libsvtav1", "libvpx-vp9", "aac", "libopus" },
+                new List<string>(),
+                forcedContainer: "mp4");
+            Assert.NotEmpty(mp4FixedPlans);
+            Assert.All(mp4FixedPlans, p =>
+            {
+                Assert.Equal("mp4", p.Settings.Format);
+                Assert.NotEqual("libvpx-vp9", p.Settings.VideoCodec);
+                Assert.Equal("mov_text", p.Settings.Subtitles);
+            });
+
+            // Candidate pruning removes strictly dominated candidates (both worse quality AND larger size)
+            var candidates = new List<SmartAnalysisCandidate>
+            {
+                new SmartAnalysisCandidate { RoleLabel = "A", QualityScore = 95.0, EstimatedOutputBytes = 10_000_000, EstimatedEncodeSeconds = 10 },
+                new SmartAnalysisCandidate { RoleLabel = "Dominated", QualityScore = 90.0, EstimatedOutputBytes = 12_000_000, EstimatedEncodeSeconds = 10 },
+                new SmartAnalysisCandidate { RoleLabel = "Smaller", QualityScore = 88.0, EstimatedOutputBytes = 6_000_000, EstimatedEncodeSeconds = 10 }
+            };
+            var pruned = QualityOptimizer.PruneDominatedCandidates(candidates, PerceptualMetricMode.Vmaf, sourceFileSizeBytes: 20_000_000);
+            Assert.Equal(2, pruned.Count);
+            Assert.DoesNotContain(pruned, c => c.RoleLabel == "Dominated");
+        }
+
+        [Fact]
+        public void Phase5_SelectRecommendedWorkers_HandlesPlateauAndScaling()
+        {
+            // Plateau at 2 workers (3w gains <5% -> 2w is within 95% of peak)
+            var plateau = new[]
+            {
+                new WorkerBenchmarkPoint { Workers = 1, AggregateFps = 40.0, ElapsedSeconds = 1.5 },
+                new WorkerBenchmarkPoint { Workers = 2, AggregateFps = 75.0, ElapsedSeconds = 1.6 },
+                new WorkerBenchmarkPoint { Workers = 3, AggregateFps = 76.5, ElapsedSeconds = 2.3 }
+            };
+            Assert.Equal(2, QualityOptimizer.SelectRecommendedWorkers(plateau));
+
+            // Near-linear scaling up to 4 workers -> selects 4
+            var linear = new[]
+            {
+                new WorkerBenchmarkPoint { Workers = 1, AggregateFps = 30.0, ElapsedSeconds = 2.0 },
+                new WorkerBenchmarkPoint { Workers = 2, AggregateFps = 58.0, ElapsedSeconds = 2.1 },
+                new WorkerBenchmarkPoint { Workers = 3, AggregateFps = 84.0, ElapsedSeconds = 2.1 },
+                new WorkerBenchmarkPoint { Workers = 4, AggregateFps = 108.0, ElapsedSeconds = 2.2 }
+            };
+            Assert.Equal(4, QualityOptimizer.SelectRecommendedWorkers(linear));
+
+            // Single worker saturating memory/CPU -> selects 1
+            var flat = new[]
+            {
+                new WorkerBenchmarkPoint { Workers = 1, AggregateFps = 80.0, ElapsedSeconds = 1.0 },
+                new WorkerBenchmarkPoint { Workers = 2, AggregateFps = 81.0, ElapsedSeconds = 2.0 }
+            };
+            Assert.Equal(1, QualityOptimizer.SelectRecommendedWorkers(flat));
         }
     }
 }

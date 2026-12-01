@@ -24,7 +24,9 @@ namespace AliHaFFMPEG.Core
             "h264_nvenc", "hevc_nvenc", "av1_nvenc",
             "h264_qsv", "hevc_qsv", "av1_qsv",
             "h264_amf", "hevc_amf", "av1_amf",
-            "h264_mf", "hevc_mf", "av1_mf"
+            "h264_mf", "hevc_mf", "av1_mf",
+            "h264_vulkan", "hevc_vulkan", "av1_vulkan",
+            "h264_d3d12va", "hevc_d3d12va", "av1_d3d12va"
         };
 
         public static bool IsAudioOnlyFormat(string format)
@@ -96,6 +98,10 @@ namespace AliHaFFMPEG.Core
                    codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
                    codec.Equals("hevc_amf", StringComparison.OrdinalIgnoreCase) ||
                    codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase) ||
+                   codec.Equals("hevc_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                   codec.Equals("av1_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                   codec.Equals("hevc_d3d12va", StringComparison.OrdinalIgnoreCase) ||
+                   codec.Equals("av1_d3d12va", StringComparison.OrdinalIgnoreCase) ||
                    codec.Equals("prores", StringComparison.OrdinalIgnoreCase) ||
                    codec.Equals("ffv1", StringComparison.OrdinalIgnoreCase);
         }
@@ -228,6 +234,8 @@ namespace AliHaFFMPEG.Core
                 codec.Equals("h264_nvenc", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("h264_qsv", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("h264_amf", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("h264_d3d12va", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("h264_mf", StringComparison.OrdinalIgnoreCase))
             {
                 return "18-24";
@@ -259,6 +267,8 @@ namespace AliHaFFMPEG.Core
                 codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_d3d12va", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_mf", StringComparison.OrdinalIgnoreCase))
             {
                 return 30;
@@ -381,7 +391,9 @@ namespace AliHaFFMPEG.Core
                 return pixFormat;
             }
 
-            if (codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
+            if (codec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase) ||
+                codec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                codec.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
             {
                 if (pixFormat.Equals("yuv420p", StringComparison.OrdinalIgnoreCase))
                 {
@@ -406,7 +418,7 @@ namespace AliHaFFMPEG.Core
         {
             return codec != null && new[]
             {
-                "libx265", "hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_mf"
+                "libx265", "hevc_nvenc", "hevc_qsv", "hevc_amf", "hevc_vulkan", "hevc_d3d12va", "hevc_mf"
             }.Contains(codec, StringComparer.OrdinalIgnoreCase);
         }
 
@@ -534,8 +546,17 @@ namespace AliHaFFMPEG.Core
             return stderr.IndexOf("Failed setup for format cuda", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("Failed setup for format qsv", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("Failed setup for format d3d11", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("Failed setup for format d3d12", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("Failed setup for format vulkan", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("scale_cuda", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("scale_qsv", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("scale_vulkan", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("scale_d3d12", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("bwdif_cuda", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("yadif_cuda", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("bwdif_vulkan", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("deinterlace_d3d12", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("deinterlace_qsv", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("vpp_amf", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("Impossible to convert between the formats", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("hwaccel", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -544,6 +565,54 @@ namespace AliHaFFMPEG.Core
                    stderr.IndexOf("Cannot load nvcuda", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("Device creation failed", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    stderr.IndexOf("Function not implemented", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        /// <summary>Detects GPU HDR tone-mapping filter initialization failures eligible for CPU zscale/tonemap fallback.</summary>
+        public static bool IsGpuToneMapError(string stderr)
+        {
+            if (string.IsNullOrWhiteSpace(stderr))
+            {
+                return false;
+            }
+
+            return stderr.IndexOf("libplacebo", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("vpp_qsv", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("Cannot load libvulkan", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("Failed to create Vulkan", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("vkCreate", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (stderr.IndexOf("tonemap", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    (stderr.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     stderr.IndexOf("Failed", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     stderr.IndexOf("vulkan", StringComparison.OrdinalIgnoreCase) >= 0));
+        }
+
+        public static bool IsSlowCpuVideoCodec(string codec)
+        {
+            return codec != null &&
+                   (codec.Equals("libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                    codec.Equals("libx265", StringComparison.OrdinalIgnoreCase) ||
+                    codec.Equals("libvvenc", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>Detects NVENC or GPU driver rejections of optional advanced tuning flags (UHQ, temporal filtering, split-encode).</summary>
+        public static bool IsGpuAdvancedFlagError(string stderr)
+        {
+            if (string.IsNullOrWhiteSpace(stderr))
+            {
+                return false;
+            }
+
+            return stderr.IndexOf("Temporal filtering needs", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("split_encode_mode", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("tf_level", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("lookahead_level", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   stderr.IndexOf("highbitdepth", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (stderr.IndexOf("uhq", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    (stderr.IndexOf("nvenc", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     stderr.IndexOf("Invalid", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     stderr.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     stderr.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0)) ||
+                   stderr.IndexOf("InitializeEncoder failed", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         /// <summary>
@@ -594,7 +663,11 @@ namespace AliHaFFMPEG.Core
             bool isStillImage = false,
             EncoderCapabilities capabilities = null,
             MediaInfo sourceInfo = null,
-            LoudnormStats loudnormStats = null)
+            LoudnormStats loudnormStats = null,
+            int concurrentWorkers = 1,
+            int? logicalCores = null,
+            bool forceCpuToneMap = false,
+            bool forceConservativeGpuFlags = false)
         {
             if (s == null)
             {
@@ -612,11 +685,49 @@ namespace AliHaFFMPEG.Core
             var isCopyVideo = string.Equals(videoCodec, "copy", StringComparison.OrdinalIgnoreCase);
             var isCopyAudio = string.Equals(audioCodec, "copy", StringComparison.OrdinalIgnoreCase);
             var reEncodingVideo = !isAudioOnly && !isGif && !string.IsNullOrEmpty(videoCodec) && !isCopyVideo;
+            var effectiveWorkers = Math.Max(1, concurrentWorkers);
+            var effectiveCores = Math.Max(1, logicalCores ?? Environment.ProcessorCount);
 
             var extraTokens = FfmpegArgValidator.TokenizeExtraArgs(s.ExtraArgs);
             if (reEncodingVideo && string.Equals(videoCodec, "libsvtav1", StringComparison.OrdinalIgnoreCase))
             {
-                MergeSvtAv1Params(extraTokens);
+                var svtDefaults = new List<(string Key, string Value)>();
+                if (!isStillImage)
+                {
+                    svtDefaults.Add(("tune", "0"));
+                    svtDefaults.Add(("enable-variance-boost", "1"));
+                    if (s.Av1FastDecode)
+                    {
+                        svtDefaults.Add(("fast-decode", "2"));
+                    }
+                    if (effectiveWorkers > 1)
+                    {
+                        var lp = (effectiveWorkers >= 4 || effectiveCores <= 8) ? "1" : "2";
+                        svtDefaults.Add(("lp", lp));
+                    }
+                }
+                MergeColonParams(extraTokens, "-svtav1-params", svtDefaults.Count > 0 ? svtDefaults : null);
+            }
+            else if (reEncodingVideo && string.Equals(videoCodec, "libx265", StringComparison.OrdinalIgnoreCase))
+            {
+                var x265Defaults = new List<(string Key, string Value)>();
+                if (!isStillImage)
+                {
+                    if (s.PerceptualHevc)
+                    {
+                        x265Defaults.Add(("aq-mode", "3"));
+                        var effectiveCrf = s.Crf ?? 28;
+                        x265Defaults.Add(effectiveCrf <= 22 ? ("no-sao", "1") : ("limit-sao", "1"));
+                    }
+                    if (effectiveWorkers > 1)
+                    {
+                        var pools = Math.Max(2, effectiveCores / effectiveWorkers).ToString(CultureInfo.InvariantCulture);
+                        var frameThreads = effectiveWorkers >= 4 ? "1" : "2";
+                        x265Defaults.Add(("pools", pools));
+                        x265Defaults.Add(("frame-threads", frameThreads));
+                    }
+                }
+                MergeColonParams(extraTokens, "-x265-params", x265Defaults.Count > 0 ? x265Defaults : null);
             }
             var hasExtraMovflags = extraTokens.Any(t =>
                 string.Equals(t, "-movflags", StringComparison.OrdinalIgnoreCase) ||
@@ -660,23 +771,55 @@ namespace AliHaFFMPEG.Core
                                   HasExtraFlag(extraTokens, "-hwaccel_output_format");
 
             var needsHdrToneMap = reEncodingVideo && !isStillImage && NeedsHdrToSdrToneMap(s, videoCodec, sourceInfo, extraTokens);
-            var toneMapFilter = needsHdrToneMap ? ResolveToneMapFilter(capabilities) : null;
             var preserveHdr = reEncodingVideo && !isStillImage && sourceInfo != null && sourceInfo.IsHdr &&
-                              !needsHdrToneMap && string.IsNullOrEmpty(toneMapFilter) && SupportsTenBit(videoCodec);
+                              !needsHdrToneMap && SupportsTenBit(videoCodec);
+            var defaultTenBitSdr = reEncodingVideo && !isStillImage &&
+                                   (string.Equals(videoCodec, "libsvtav1", StringComparison.OrdinalIgnoreCase) ||
+                                    (s.PerceptualHevc && string.Equals(videoCodec, "libx265", StringComparison.OrdinalIgnoreCase)));
             var effectivePixFmt = !string.IsNullOrEmpty(s.PixFormat)
                 ? s.PixFormat
-                : preserveHdr
+                : (preserveHdr || defaultTenBitSdr)
                     ? "yuv420p10le"
                     : null;
 
             var gpuPipeline = ResolveGpuZeroCopyPipeline(
                 s, videoCodec, reEncodingVideo, isStillImage, pass, extraInputs.Count > 0,
-                hasExtraVideoFilter, hasExtraHwAccel, !string.IsNullOrEmpty(toneMapFilter), effectivePixFmt, capabilities);
+                hasExtraVideoFilter, hasExtraHwAccel, needsHdrToneMap, forceCpuToneMap,
+                effectivePixFmt, capabilities, sourceInfo);
 
-            // Merge user -vf/-filter:v into the builder's -vf chain (scale, GIF palette, or tone-map)
+            var toneMapFilter = needsHdrToneMap && !gpuPipeline.HandlesToneMap
+                ? ResolveToneMapFilter(capabilities, forceCpuToneMap)
+                : null;
+            var hasEffectiveToneMap = gpuPipeline.HandlesToneMap || !string.IsNullOrEmpty(toneMapFilter);
+            if (needsHdrToneMap && !hasEffectiveToneMap)
+            {
+                preserveHdr = reEncodingVideo && !isStillImage && sourceInfo != null && sourceInfo.IsHdr && SupportsTenBit(videoCodec);
+            }
+
+            // Hybrid HW decode offloads 1440p/4K decode to GPU RAM -> CPU RAM for slow software encoders.
+            var hybridHwAccel = ResolveHybridHwDecode(
+                s, videoCodec, reEncodingVideo, isStillImage, pass, hasExtraHwAccel, gpuPipeline, capabilities, sourceInfo);
+
+            // Vulkan/D3D12 encoders require explicit hardware surface upload when zero-copy GPU decode is not active.
+            var hasExtraFilterComplex = HasExtraFlag(extraTokens, "-filter_complex");
+            var needsHwUploadDevice = !gpuPipeline.Active && reEncodingVideo && !isCopyVideo &&
+                                      !hasExtraFilterComplex &&
+                                      !HasExtraFlag(extraTokens, "-init_hw_device") &&
+                                      (videoCodec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                                       videoCodec.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase));
+            var needsCpuDeinterlace = !gpuPipeline.Active && reEncodingVideo && !isStillImage && !isCopyVideo &&
+                                      s.GpuDeinterlace && !hasExtraVideoFilter;
+
+            // Merge user -vf/-filter:v into the builder's -vf chain (scale, GIF palette, tone-map, deinterlace, or hwupload)
             // because ffmpeg silently drops earlier -vf flags when multiple are specified.
             var extraVideoFilters = new List<string>();
-            var builderOwnsVf = !isAudioOnly && (isGif || (!isCopyVideo && (!string.IsNullOrEmpty(s.ScaleHeight) || !string.IsNullOrEmpty(toneMapFilter))));
+            var builderOwnsVf = !isAudioOnly &&
+                                (isGif ||
+                                 (!isCopyVideo &&
+                                  (!string.IsNullOrEmpty(s.ScaleHeight) ||
+                                   !string.IsNullOrEmpty(toneMapFilter) ||
+                                   needsCpuDeinterlace ||
+                                   needsHwUploadDevice)));
             if (builderOwnsVf && !gpuPipeline.Active)
             {
                 var remaining = new List<string>(extraTokens.Count);
@@ -700,12 +843,47 @@ namespace AliHaFFMPEG.Core
                 extraTokens = remaining;
             }
 
+            if ((effectiveWorkers > 1 || gpuPipeline.Active) &&
+                !isAudioOnly &&
+                !HasExtraFlag(extraTokens, "-filter_threads"))
+            {
+                args.Add("-filter_threads");
+                args.Add(Math.Clamp(effectiveCores / effectiveWorkers, 2, 4).ToString(CultureInfo.InvariantCulture));
+            }
+
             if (gpuPipeline.Active)
             {
                 args.Add("-hwaccel");
                 args.Add(gpuPipeline.HwAccel);
                 args.Add("-hwaccel_output_format");
                 args.Add(gpuPipeline.OutputFormat);
+                if (!HasExtraFlag(extraTokens, "-extra_hw_frames"))
+                {
+                    args.Add("-extra_hw_frames");
+                    args.Add("24");
+                }
+            }
+            else if (needsHwUploadDevice)
+            {
+                if (videoCodec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
+                {
+                    args.Add("-init_hw_device");
+                    args.Add("vulkan=vk:0");
+                    args.Add("-filter_hw_device");
+                    args.Add("vk");
+                }
+                else
+                {
+                    args.Add("-init_hw_device");
+                    args.Add("d3d12va=d3d:0");
+                    args.Add("-filter_hw_device");
+                    args.Add("d3d");
+                }
+            }
+            else if (!string.IsNullOrEmpty(hybridHwAccel))
+            {
+                args.Add("-hwaccel");
+                args.Add(hybridHwAccel);
             }
 
             // trim: -ss before -i for fast seek; start+end uses -t because input -ss resets timestamps to 0
@@ -833,6 +1011,17 @@ namespace AliHaFFMPEG.Core
                         args.Add(NormalizeEncoderPreset(videoCodec, s.EncoderPreset));
                     }
 
+                    if (reEncodingVideo && !isStillImage && effectiveWorkers > 1 &&
+                        !HasExtraFlag(extraTokens, "-threads") &&
+                        (string.Equals(videoCodec, "libx264", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(videoCodec, "libvpx-vp9", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(videoCodec, "libaom-av1", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(videoCodec, "libvvenc", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        args.Add("-threads");
+                        args.Add(Math.Clamp(effectiveCores / effectiveWorkers, 2, 16).ToString(CultureInfo.InvariantCulture));
+                    }
+
                     if (string.Equals(videoCodec, "libvpx-vp9", StringComparison.OrdinalIgnoreCase))
                     {
                         if (!HasExtraFlag(extraTokens, "-deadline"))
@@ -877,6 +1066,62 @@ namespace AliHaFFMPEG.Core
                             args.Add("-rc-lookahead");
                             args.Add("32");
                         }
+                        if (!isStillImage && !forceConservativeGpuFlags &&
+                            (string.Equals(videoCodec, "hevc_nvenc", StringComparison.OrdinalIgnoreCase) ||
+                             string.Equals(videoCodec, "av1_nvenc", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            if (s.GpuQuality == GpuQualityProfile.UltraHighQuality ||
+                                s.GpuQuality == GpuQualityProfile.UltraHighQualityTemporal)
+                            {
+                                if (!HasExtraFlag(extraTokens, "-tune"))
+                                {
+                                    args.Add("-tune");
+                                    args.Add("uhq");
+                                }
+                                if (!HasExtraFlag(extraTokens, "-b_ref_mode"))
+                                {
+                                    args.Add("-b_ref_mode");
+                                    args.Add("middle");
+                                }
+                                if (!HasExtraFlag(extraTokens, "-lookahead_level"))
+                                {
+                                    args.Add("-lookahead_level");
+                                    args.Add("2");
+                                }
+                            }
+                            if (s.GpuQuality == GpuQualityProfile.UltraHighQualityTemporal)
+                            {
+                                if (!HasExtraFlag(extraTokens, "-tf_level"))
+                                {
+                                    args.Add("-tf_level");
+                                    args.Add("4");
+                                }
+                                if (!HasExtraFlag(extraTokens, "-bf"))
+                                {
+                                    args.Add("-bf");
+                                    args.Add("4");
+                                }
+                            }
+                            if (s.GpuSplitEncode &&
+                                !HasExtraFlag(extraTokens, "-split_encode_mode") &&
+                                !HasExtraFlag(extraTokens, "-weighted_pred"))
+                            {
+                                args.Add("-split_encode_mode");
+                                args.Add("forced");
+                            }
+                            var wantsTenBit = !string.IsNullOrEmpty(effectivePixFmt) &&
+                                              (effectivePixFmt.Equals("yuv420p10le", StringComparison.OrdinalIgnoreCase) ||
+                                               effectivePixFmt.Equals("p010le", StringComparison.OrdinalIgnoreCase));
+                            var sourceAlreadyHighBitDepth = !string.IsNullOrEmpty(sourceInfo?.PixelFormat) &&
+                                                            (sourceInfo.PixelFormat.Contains("10", StringComparison.OrdinalIgnoreCase) ||
+                                                             sourceInfo.PixelFormat.Contains("12", StringComparison.OrdinalIgnoreCase));
+                            if (wantsTenBit && !gpuPipeline.Active && !sourceAlreadyHighBitDepth &&
+                                !HasExtraFlag(extraTokens, "-highbitdepth"))
+                            {
+                                args.Add("-highbitdepth");
+                                args.Add("1");
+                            }
+                        }
                     }
                     else if (videoCodec.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase) && !isStillImage)
                     {
@@ -909,6 +1154,14 @@ namespace AliHaFFMPEG.Core
                         }
                     }
 
+                    else if ((videoCodec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                              videoCodec.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase)) &&
+                             !isStillImage &&
+                             !HasExtraFlag(extraTokens, "-async_depth"))
+                    {
+                        args.Add("-async_depth");
+                        args.Add("4");
+                    }
                     else if (videoCodec.EndsWith("_mf", StringComparison.OrdinalIgnoreCase))
                     {
                         if ((s.QualityMode == QualityMode.Bitrate || s.QualityMode == QualityMode.TargetSizeMb) &&
@@ -936,13 +1189,13 @@ namespace AliHaFFMPEG.Core
                     var gpuFilter = gpuPipeline.Active
                         ? BuildGpuVideoFilter(gpuPipeline, videoCodec, s, sourceInfo, effectivePixFmt)
                         : null;
-                    if (!string.IsNullOrEmpty(effectivePixFmt) && !gpuPipeline.Active && string.IsNullOrEmpty(toneMapFilter))
+                    if (!string.IsNullOrEmpty(effectivePixFmt) && !gpuPipeline.Active && !hasEffectiveToneMap && !needsHwUploadDevice)
                     {
                         args.Add("-pix_fmt");
                         args.Add(NormalizePixelFormat(videoCodec, effectivePixFmt));
                     }
 
-                    if (!string.IsNullOrEmpty(toneMapFilter))
+                    if (hasEffectiveToneMap)
                     {
                         if (!HasExtraFlag(extraTokens, "-color_primaries"))
                         {
@@ -1009,9 +1262,17 @@ namespace AliHaFFMPEG.Core
 
                 if (!isCopyVideo)
                 {
-                    if (!gpuPipeline.Active && (!string.IsNullOrEmpty(s.ScaleHeight) || !string.IsNullOrEmpty(toneMapFilter)))
+                    if (!gpuPipeline.Active &&
+                        (!string.IsNullOrEmpty(s.ScaleHeight) ||
+                         !string.IsNullOrEmpty(toneMapFilter) ||
+                         needsCpuDeinterlace ||
+                         needsHwUploadDevice))
                     {
-                        // Run user filters (e.g. yadif deinterlace) before scaling and HDR tone-mapping.
+                        // Run deinterlace / user filters before scaling, HDR tone-mapping, and optional hwupload.
+                        if (needsCpuDeinterlace)
+                        {
+                            extraVideoFilters.Insert(0, "bwdif");
+                        }
                         if (!string.IsNullOrEmpty(s.ScaleHeight))
                         {
                             var h = s.ScaleHeight.Trim();
@@ -1022,6 +1283,13 @@ namespace AliHaFFMPEG.Core
                         if (!string.IsNullOrEmpty(toneMapFilter))
                         {
                             extraVideoFilters.Add(toneMapFilter);
+                        }
+                        if (needsHwUploadDevice)
+                        {
+                            var uploadFmt = !string.IsNullOrEmpty(effectivePixFmt)
+                                ? NormalizePixelFormat(videoCodec, effectivePixFmt)
+                                : "nv12";
+                            extraVideoFilters.Add($"format={uploadFmt},hwupload");
                         }
                         args.Add("-vf");
                         args.Add(string.Join(",", extraVideoFilters));
@@ -1099,6 +1367,11 @@ namespace AliHaFFMPEG.Core
                 {
                     args.Add("-af");
                     args.Add(BuildTwoPassLoudnormFilter(loudnormStats));
+                    if (!HasExtraFlag(extraTokens, "-ar"))
+                    {
+                        args.Add("-ar");
+                        args.Add(ResolveLoudnormSampleRate(sourceInfo?.AudioSampleRate).ToString(CultureInfo.InvariantCulture));
+                    }
                 }
             }
 
@@ -1120,8 +1393,14 @@ namespace AliHaFFMPEG.Core
                  string.Equals(format, "mov", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(format, "m4a", StringComparison.OrdinalIgnoreCase)))
             {
-                args.Add("-movflags");
-                args.Add("+faststart");
+                AppendMp4FinalizationFlags(args, s.Mp4FastStart, extraTokens,
+                    GetEffectiveDurationSeconds(s, totalDurationSeconds), keepSubtitles);
+            }
+
+            if (gpuPipeline.Active && !HasExtraFlag(extraTokens, "-thread_queue_size"))
+            {
+                args.Add("-thread_queue_size");
+                args.Add("256");
             }
 
             if (extraTokens.Count > 0)
@@ -1150,12 +1429,18 @@ namespace AliHaFFMPEG.Core
             bool isStillImage = false,
             EncoderCapabilities capabilities = null,
             MediaInfo sourceInfo = null,
-            LoudnormStats loudnormStats = null)
+            LoudnormStats loudnormStats = null,
+            int concurrentWorkers = 1,
+            int? logicalCores = null,
+            bool forceCpuToneMap = false,
+            bool forceConservativeGpuFlags = false)
         {
             var args = BuildArguments(
                 s, inputPath, outputPath, totalDurationSeconds, sourceAudioKbps,
                 isStillImage: isStillImage, capabilities: capabilities, sourceInfo: sourceInfo,
-                loudnormStats: loudnormStats);
+                loudnormStats: loudnormStats, concurrentWorkers: concurrentWorkers,
+                logicalCores: logicalCores, forceCpuToneMap: forceCpuToneMap,
+                forceConservativeGpuFlags: forceConservativeGpuFlags);
             return FormatCommandLine(args, inputPath, outputPath);
         }
 
@@ -1242,6 +1527,55 @@ namespace AliHaFFMPEG.Core
             public string HwAccel { get; init; }
             public string OutputFormat { get; init; }
             public string ScaleFilter { get; init; }
+            public string DeinterlaceFilter { get; init; }
+            public bool UseQsvToneMap { get; init; }
+            public bool UseVulkanToneMap { get; init; }
+            public bool HandlesToneMap => UseQsvToneMap || UseVulkanToneMap;
+        }
+
+        private static string ResolveHybridHwDecode(
+            ConversionSettings s,
+            string videoCodec,
+            bool reEncodingVideo,
+            bool isStillImage,
+            int? pass,
+            bool hasExtraHwAccel,
+            GpuZeroCopyPlan gpuPipeline,
+            EncoderCapabilities capabilities,
+            MediaInfo sourceInfo)
+        {
+            if (gpuPipeline.Active ||
+                capabilities == null ||
+                sourceInfo == null ||
+                !reEncodingVideo ||
+                isStillImage ||
+                pass == 1 ||
+                hasExtraHwAccel ||
+                s.HardwarePipeline == HardwarePipelineMode.ForceCpu ||
+                !IsSlowCpuVideoCodec(videoCodec))
+            {
+                return null;
+            }
+
+            var isHighRes = (sourceInfo.Height ?? 0) >= 1440 || (sourceInfo.Width ?? 0) >= 2560;
+            if (!isHighRes)
+            {
+                return null;
+            }
+
+            if (capabilities.AvailableHwAccels.Contains("d3d11va"))
+            {
+                return "d3d11va";
+            }
+            if (capabilities.AvailableHwAccels.Contains("cuda"))
+            {
+                return "cuda";
+            }
+            if (capabilities.AvailableHwAccels.Contains("qsv"))
+            {
+                return "qsv";
+            }
+            return null;
         }
 
         private static GpuZeroCopyPlan ResolveGpuZeroCopyPipeline(
@@ -1253,9 +1587,11 @@ namespace AliHaFFMPEG.Core
             bool hasExtraInputs,
             bool hasExtraVideoFilter,
             bool hasExtraHwAccel,
-            bool hasToneMapFilter,
+            bool needsHdrToneMap,
+            bool forceCpuToneMap,
             string effectivePixFmt,
-            EncoderCapabilities capabilities)
+            EncoderCapabilities capabilities,
+            MediaInfo sourceInfo)
         {
             if (capabilities == null ||
                 !reEncodingVideo ||
@@ -1265,7 +1601,6 @@ namespace AliHaFFMPEG.Core
                 hasExtraInputs ||
                 hasExtraVideoFilter ||
                 hasExtraHwAccel ||
-                hasToneMapFilter ||
                 s.HardwarePipeline == HardwarePipelineMode.ForceCpu ||
                 !IsHardwareEncoder(videoCodec) ||
                 videoCodec.EndsWith("_mf", StringComparison.OrdinalIgnoreCase))
@@ -1276,7 +1611,7 @@ namespace AliHaFFMPEG.Core
             var needsScaleOrPixFmt = !string.IsNullOrEmpty(s.ScaleHeight) || !string.IsNullOrEmpty(effectivePixFmt);
             if (videoCodec.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
             {
-                if (!capabilities.AvailableHwAccels.Contains("cuda"))
+                if (needsHdrToneMap || !capabilities.AvailableHwAccels.Contains("cuda"))
                 {
                     return default;
                 }
@@ -1284,12 +1619,29 @@ namespace AliHaFFMPEG.Core
                 {
                     return default;
                 }
+                string deint = null;
+                if (s.GpuDeinterlace)
+                {
+                    if (capabilities.AvailableFilters.Contains("bwdif_cuda"))
+                    {
+                        deint = "bwdif_cuda";
+                    }
+                    else if (capabilities.AvailableFilters.Contains("yadif_cuda"))
+                    {
+                        deint = "yadif_cuda";
+                    }
+                    else
+                    {
+                        return default;
+                    }
+                }
                 return new GpuZeroCopyPlan
                 {
                     Active = true,
                     HwAccel = "cuda",
                     OutputFormat = "cuda",
-                    ScaleFilter = "scale_cuda"
+                    ScaleFilter = "scale_cuda",
+                    DeinterlaceFilter = deint
                 };
             }
 
@@ -1299,22 +1651,50 @@ namespace AliHaFFMPEG.Core
                 {
                     return default;
                 }
-                if (needsScaleOrPixFmt && !capabilities.AvailableFilters.Contains("scale_qsv"))
+                var useQsvToneMap = needsHdrToneMap &&
+                                    !forceCpuToneMap &&
+                                    !capabilities.SupportsLibPlacebo &&
+                                    capabilities.AvailableFilters.Contains("vpp_qsv") &&
+                                    sourceInfo != null &&
+                                    sourceInfo.HasHdrMasteringMetadata;
+                if (needsHdrToneMap && !useQsvToneMap)
                 {
                     return default;
+                }
+                if (needsScaleOrPixFmt && !capabilities.AvailableFilters.Contains("scale_qsv") && !useQsvToneMap)
+                {
+                    return default;
+                }
+                string deint = null;
+                if (s.GpuDeinterlace)
+                {
+                    if (capabilities.AvailableFilters.Contains("vpp_qsv"))
+                    {
+                        deint = "vpp_qsv=deinterlace=2";
+                    }
+                    else if (capabilities.AvailableFilters.Contains("deinterlace_qsv"))
+                    {
+                        deint = "deinterlace_qsv";
+                    }
+                    else
+                    {
+                        return default;
+                    }
                 }
                 return new GpuZeroCopyPlan
                 {
                     Active = true,
                     HwAccel = "qsv",
                     OutputFormat = "qsv",
-                    ScaleFilter = "scale_qsv"
+                    ScaleFilter = "scale_qsv",
+                    DeinterlaceFilter = deint,
+                    UseQsvToneMap = useQsvToneMap
                 };
             }
 
             if (videoCodec.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
             {
-                if (!capabilities.AvailableHwAccels.Contains("d3d11va"))
+                if (needsHdrToneMap || s.GpuDeinterlace || !capabilities.AvailableHwAccels.Contains("d3d11va"))
                 {
                     return default;
                 }
@@ -1331,6 +1711,76 @@ namespace AliHaFFMPEG.Core
                 };
             }
 
+            if (videoCodec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!capabilities.AvailableHwAccels.Contains("vulkan"))
+                {
+                    return default;
+                }
+                var useVulkanToneMap = needsHdrToneMap && !forceCpuToneMap && capabilities.SupportsLibPlacebo;
+                if (needsHdrToneMap && !useVulkanToneMap)
+                {
+                    return default;
+                }
+                if (needsScaleOrPixFmt && !useVulkanToneMap && !capabilities.AvailableFilters.Contains("scale_vulkan"))
+                {
+                    return default;
+                }
+                string deint = null;
+                if (s.GpuDeinterlace)
+                {
+                    if (capabilities.AvailableFilters.Contains("bwdif_vulkan"))
+                    {
+                        deint = "bwdif_vulkan";
+                    }
+                    else
+                    {
+                        return default;
+                    }
+                }
+                return new GpuZeroCopyPlan
+                {
+                    Active = true,
+                    HwAccel = "vulkan",
+                    OutputFormat = "vulkan",
+                    ScaleFilter = "scale_vulkan",
+                    DeinterlaceFilter = deint,
+                    UseVulkanToneMap = useVulkanToneMap
+                };
+            }
+
+            if (videoCodec.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
+            {
+                if (needsHdrToneMap || !capabilities.AvailableHwAccels.Contains("d3d12va"))
+                {
+                    return default;
+                }
+                if (needsScaleOrPixFmt && !capabilities.AvailableFilters.Contains("scale_d3d12"))
+                {
+                    return default;
+                }
+                string deint = null;
+                if (s.GpuDeinterlace)
+                {
+                    if (capabilities.AvailableFilters.Contains("deinterlace_d3d12"))
+                    {
+                        deint = "deinterlace_d3d12";
+                    }
+                    else
+                    {
+                        return default;
+                    }
+                }
+                return new GpuZeroCopyPlan
+                {
+                    Active = true,
+                    HwAccel = "d3d12va",
+                    OutputFormat = "d3d12",
+                    ScaleFilter = "scale_d3d12",
+                    DeinterlaceFilter = deint
+                };
+            }
+
             return default;
         }
 
@@ -1341,77 +1791,144 @@ namespace AliHaFFMPEG.Core
             MediaInfo sourceInfo,
             string effectivePixFmt)
         {
-            var hasScale = !string.IsNullOrEmpty(s.ScaleHeight);
-            var hasPixFmt = !string.IsNullOrEmpty(effectivePixFmt);
-            if (!hasScale && !hasPixFmt)
+            var chain = new List<string>(3);
+            if (!string.IsNullOrEmpty(plan.DeinterlaceFilter))
             {
-                return null;
+                chain.Add(plan.DeinterlaceFilter);
             }
 
-            var parts = new List<string>(5);
-            if (hasScale)
+            if (plan.UseVulkanToneMap)
             {
-                var h = s.ScaleHeight.Trim();
-                var skipForNoUpscale = s.PreventUpscale &&
-                                       sourceInfo?.Height > 0 &&
-                                       int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var targetH) &&
-                                       sourceInfo.Height.Value <= targetH;
-                if (!skipForNoUpscale)
+                var lpParts = new List<string>
                 {
-                    var hExpr = s.PreventUpscale ? $"'min({h},ih)'" : h;
-                    if (string.Equals(plan.ScaleFilter, "scale_cuda", StringComparison.Ordinal))
+                    "tonemapping=bt.2390",
+                    "peak_detect=true",
+                    "gamut_mode=perceptual",
+                    "colorspace=bt709",
+                    "color_primaries=bt709",
+                    "color_trc=bt709",
+                    "format=nv12"
+                };
+                if (!string.IsNullOrEmpty(s.ScaleHeight))
+                {
+                    var h = s.ScaleHeight.Trim();
+                    var skipForNoUpscale = s.PreventUpscale &&
+                                           sourceInfo?.Height > 0 &&
+                                           int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var targetH) &&
+                                           sourceInfo.Height.Value <= targetH;
+                    if (!skipForNoUpscale)
                     {
-                        parts.Add("w=-2");
-                        parts.Add("h=" + hExpr);
-                        parts.Add("interp_algo=lanczos");
+                        lpParts.Insert(0, "w=-2");
+                        lpParts.Insert(1, "h=" + (s.PreventUpscale ? $"'min({h},ih)'" : h));
                     }
-                    else if (string.Equals(plan.ScaleFilter, "scale_qsv", StringComparison.Ordinal))
+                }
+                chain.Add("libplacebo=" + string.Join(":", lpParts));
+                return string.Join(",", chain);
+            }
+
+            if (plan.UseQsvToneMap)
+            {
+                var qsvParts = new List<string> { "tonemap=1", "format=nv12" };
+                if (!string.IsNullOrEmpty(s.ScaleHeight))
+                {
+                    var h = s.ScaleHeight.Trim();
+                    var skipForNoUpscale = s.PreventUpscale &&
+                                           sourceInfo?.Height > 0 &&
+                                           int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var targetH) &&
+                                           sourceInfo.Height.Value <= targetH;
+                    if (!skipForNoUpscale)
                     {
-                        parts.Add("w=-1");
-                        parts.Add("h=" + hExpr);
-                        parts.Add("mode=hq");
+                        qsvParts.Insert(0, "w=-1");
+                        qsvParts.Insert(1, "h=" + (s.PreventUpscale ? $"'min({h},ih)'" : h));
                     }
-                    else if (string.Equals(plan.ScaleFilter, "vpp_amf", StringComparison.Ordinal))
+                }
+                chain.Add("vpp_qsv=" + string.Join(":", qsvParts));
+                return string.Join(",", chain);
+            }
+
+            var hasScale = !string.IsNullOrEmpty(s.ScaleHeight);
+            var hasPixFmt = !string.IsNullOrEmpty(effectivePixFmt);
+            if (hasScale || hasPixFmt)
+            {
+                var parts = new List<string>(5);
+                if (hasScale)
+                {
+                    var h = s.ScaleHeight.Trim();
+                    var skipForNoUpscale = s.PreventUpscale &&
+                                           sourceInfo?.Height > 0 &&
+                                           int.TryParse(h, NumberStyles.Integer, CultureInfo.InvariantCulture, out var targetH) &&
+                                           sourceInfo.Height.Value <= targetH;
+                    if (!skipForNoUpscale)
                     {
-                        parts.Add("w=-2");
-                        parts.Add("h=" + hExpr);
-                        parts.Add("scale_type=bicubic");
-                        if (s.PreventUpscale)
+                        var hExpr = s.PreventUpscale ? $"'min({h},ih)'" : h;
+                        if (string.Equals(plan.ScaleFilter, "scale_cuda", StringComparison.Ordinal))
                         {
-                            parts.Add("force_original_aspect_ratio=decrease");
-                            parts.Add("force_divisible_by=2");
+                            parts.Add("w=-2");
+                            parts.Add("h=" + hExpr);
+                            parts.Add("interp_algo=lanczos");
+                        }
+                        else if (string.Equals(plan.ScaleFilter, "scale_qsv", StringComparison.Ordinal))
+                        {
+                            parts.Add("w=-1");
+                            parts.Add("h=" + hExpr);
+                            parts.Add("mode=hq");
+                        }
+                        else if (string.Equals(plan.ScaleFilter, "vpp_amf", StringComparison.Ordinal))
+                        {
+                            parts.Add("w=-2");
+                            parts.Add("h=" + hExpr);
+                            parts.Add("scale_type=bicubic");
+                            if (s.PreventUpscale)
+                            {
+                                parts.Add("force_original_aspect_ratio=decrease");
+                                parts.Add("force_divisible_by=2");
+                            }
+                        }
+                        else if (string.Equals(plan.ScaleFilter, "scale_vulkan", StringComparison.Ordinal) ||
+                                 string.Equals(plan.ScaleFilter, "scale_d3d12", StringComparison.Ordinal))
+                        {
+                            parts.Add("w=-2");
+                            parts.Add("h=" + hExpr);
                         }
                     }
                 }
+
+                if (hasPixFmt)
+                {
+                    parts.Add("format=" + NormalizePixelFormat(videoCodec, effectivePixFmt));
+                }
+
+                if (parts.Count > 0)
+                {
+                    chain.Add(plan.ScaleFilter + "=" + string.Join(":", parts));
+                }
             }
 
-            if (hasPixFmt)
-            {
-                parts.Add("format=" + NormalizePixelFormat(videoCodec, effectivePixFmt));
-            }
-
-            return parts.Count > 0 ? plan.ScaleFilter + "=" + string.Join(":", parts) : null;
+            return chain.Count > 0 ? string.Join(",", chain) : null;
         }
 
-        private static string ResolveToneMapFilter(EncoderCapabilities capabilities)
+        private static string ResolveToneMapFilter(EncoderCapabilities capabilities, bool forceCpuToneMap = false)
         {
+            if (!forceCpuToneMap && capabilities != null && capabilities.SupportsLibPlacebo)
+            {
+                return "libplacebo=tonemapping=bt.2390:peak_detect=true:gamut_mode=perceptual:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p";
+            }
+
             if (capabilities == null ||
                 (capabilities.AvailableFilters.Contains("zscale") && capabilities.AvailableFilters.Contains("tonemap")))
             {
                 return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
             }
 
-            if (capabilities.AvailableFilters.Contains("libplacebo"))
-            {
-                return "libplacebo=tonemapping=hable:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=yuv420p";
-            }
-
             return null;
         }
 
-        private static void MergeSvtAv1Params(List<string> extraTokens)
+        private static void MergeColonParams(
+            List<string> extraTokens,
+            string flagName,
+            IReadOnlyList<(string Key, string Value)> defaultEntries = null)
         {
-            if (extraTokens == null || extraTokens.Count == 0)
+            if (extraTokens == null)
             {
                 return;
             }
@@ -1448,22 +1965,39 @@ namespace AliHaFFMPEG.Core
                 }
             }
 
+            var inlinePrefix = flagName + "=";
             for (var i = 0; i < extraTokens.Count; i++)
             {
                 var tok = extraTokens[i];
-                if (string.Equals(tok, "-svtav1-params", StringComparison.OrdinalIgnoreCase) && i + 1 < extraTokens.Count)
+                if (string.Equals(tok, flagName, StringComparison.OrdinalIgnoreCase) && i + 1 < extraTokens.Count)
                 {
                     sawAny = true;
                     Absorb(extraTokens[++i]);
                 }
-                else if (tok.StartsWith("-svtav1-params=", StringComparison.OrdinalIgnoreCase))
+                else if (tok.StartsWith(inlinePrefix, StringComparison.OrdinalIgnoreCase))
                 {
                     sawAny = true;
-                    Absorb(tok.Substring("-svtav1-params=".Length));
+                    Absorb(tok.Substring(inlinePrefix.Length));
                 }
                 else
                 {
                     kept.Add(tok);
+                }
+            }
+
+            if (defaultEntries != null)
+            {
+                foreach (var def in defaultEntries)
+                {
+                    if (string.IsNullOrEmpty(def.Key))
+                    {
+                        continue;
+                    }
+                    if (!merged.Any(p => string.Equals(p.Key, def.Key, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        merged.Add(def);
+                        sawAny = true;
+                    }
                 }
             }
 
@@ -1474,7 +2008,7 @@ namespace AliHaFFMPEG.Core
 
             extraTokens.Clear();
             extraTokens.AddRange(kept);
-            extraTokens.Add("-svtav1-params");
+            extraTokens.Add(flagName);
             extraTokens.Add(string.Join(":", merged.Select(p => p.Value == null ? p.Key : p.Key + "=" + p.Value)));
         }
 
@@ -1524,12 +2058,61 @@ namespace AliHaFFMPEG.Core
             args.Add("0:a:0");
             args.Add("-vn");
             args.Add("-sn");
+            args.Add("-dn");
             args.Add("-af");
             args.Add("loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json");
             args.Add("-f");
             args.Add("null");
             args.Add(OperatingSystem.IsWindows() ? "NUL" : "/dev/null");
             return args;
+        }
+
+        /// <summary>
+        /// Prevents FFmpeg's loudnorm internal 192 kHz upsampling from leaking into the output audio stream.
+        /// Preserves 44.1 kHz when the source is 44.1 kHz; defaults to 48 kHz otherwise.
+        /// </summary>
+        public static int ResolveLoudnormSampleRate(int? sourceSampleRate)
+        {
+            return sourceSampleRate == 44100 ? 44100 : 48000;
+        }
+
+        /// <summary>Computes a bounded -moov_size reservation (64 KB..16 MB) for single-pass faststart MP4/MOV muxing.</summary>
+        public static int ComputeReservedMoovBytes(double? durationSeconds, bool hasSubtitles = false)
+        {
+            var seconds = durationSeconds.HasValue && double.IsFinite(durationSeconds.Value) && durationSeconds.Value > 0
+                ? durationSeconds.Value
+                : 600.0;
+            var estimated = 65536L + (long)Math.Ceiling(seconds * 64.0) + (hasSubtitles ? 131072L : 0L);
+            return (int)Math.Clamp(estimated, 65536L, 16L * 1024L * 1024L);
+        }
+
+        private static void AppendMp4FinalizationFlags(
+            List<string> args,
+            Mp4FastStartMode mode,
+            IReadOnlyList<string> extraTokens,
+            double? durationSeconds,
+            bool hasSubtitles)
+        {
+            switch (mode)
+            {
+                case Mp4FastStartMode.PreReservedFastStart:
+                    if (!HasExtraFlag(extraTokens, "-moov_size"))
+                    {
+                        args.Add("-moov_size");
+                        args.Add(ComputeReservedMoovBytes(durationSeconds, hasSubtitles).ToString(CultureInfo.InvariantCulture));
+                    }
+                    break;
+                case Mp4FastStartMode.Fragmented:
+                    args.Add("-movflags");
+                    args.Add("+frag_keyframe+empty_moov+default_base_moof");
+                    break;
+                case Mp4FastStartMode.LocalStandard:
+                    break;
+                default:
+                    args.Add("-movflags");
+                    args.Add("+faststart");
+                    break;
+            }
         }
 
         public static string BuildTwoPassLoudnormFilter(LoudnormStats stats)
@@ -1801,6 +2384,38 @@ namespace AliHaFFMPEG.Core
                 if (!HasExtraFlag(extraTokens, "-qp_p"))
                 {
                     args.Add("-qp_p");
+                    args.Add(qp.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            else if (videoCodec.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
+            {
+                var qp = string.Equals(videoCodec, "av1_vulkan", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Clamp(crf * 4, 0, 255)
+                    : Math.Clamp(crf, 0, 51);
+                if (!HasExtraFlag(extraTokens, "-rc_mode"))
+                {
+                    args.Add("-rc_mode");
+                    args.Add("cqp");
+                }
+                if (!HasExtraFlag(extraTokens, "-qp"))
+                {
+                    args.Add("-qp");
+                    args.Add(qp.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            else if (videoCodec.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
+            {
+                var qp = string.Equals(videoCodec, "av1_d3d12va", StringComparison.OrdinalIgnoreCase)
+                    ? Math.Clamp(crf * 4, 0, 255)
+                    : Math.Clamp(crf, 0, 51);
+                if (!HasExtraFlag(extraTokens, "-rc_mode"))
+                {
+                    args.Add("-rc_mode");
+                    args.Add("CQP");
+                }
+                if (!HasExtraFlag(extraTokens, "-qp"))
+                {
+                    args.Add("-qp");
                     args.Add(qp.ToString(CultureInfo.InvariantCulture));
                 }
             }
@@ -2437,6 +3052,296 @@ namespace AliHaFFMPEG.Core
             return splits;
         }
 
+        private static readonly HashSet<string> DirectSeekContainers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "mp4", "mov", "m4v", "m4a", "3gp", "3g2", "mj2",
+            "matroska", "mkv", "webm", "avi", "flv", "asf", "wmv"
+        };
+
+        /// <summary>
+        /// Returns true when the source container supports accurate fast keyframe seeking without
+        /// writing full-file lossless temporary segment copies to disk.
+        /// </summary>
+        public static bool SupportsDirectSeekChunking(string inputPath, MediaInfo sourceInfo)
+        {
+            if (string.IsNullOrWhiteSpace(inputPath))
+            {
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(sourceInfo?.ContainerFormatName))
+            {
+                var formats = sourceInfo.ContainerFormatName.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                return formats.Any(f => DirectSeekContainers.Contains(f.Trim()));
+            }
+
+            var ext = Path.GetExtension(inputPath).TrimStart('.');
+            return !string.IsNullOrEmpty(ext) && DirectSeekContainers.Contains(ext);
+        }
+
+        /// <summary>Converts monotonic interior split timestamps into contiguous [start, duration) chunk spans.</summary>
+        public static IReadOnlyList<ChunkTimeSpan> BuildChunkSpans(
+            IReadOnlyList<double> splitTimes, double totalDurationSeconds)
+        {
+            var spans = new List<ChunkTimeSpan>();
+            if (!double.IsFinite(totalDurationSeconds) || totalDurationSeconds <= 0)
+            {
+                return spans;
+            }
+
+            var boundaries = new List<double> { 0.0 };
+            if (splitTimes != null)
+            {
+                foreach (var t in splitTimes.Where(v => double.IsFinite(v) && v > 0.05 && v < totalDurationSeconds - 0.05)
+                                            .OrderBy(v => v))
+                {
+                    if (t > boundaries[boundaries.Count - 1] + 0.05)
+                    {
+                        boundaries.Add(t);
+                    }
+                }
+            }
+            boundaries.Add(totalDurationSeconds);
+
+            for (var i = 0; i < boundaries.Count - 1; i++)
+            {
+                var start = boundaries[i];
+                var dur = boundaries[i + 1] - start;
+                if (dur > 0.01)
+                {
+                    spans.Add(new ChunkTimeSpan
+                    {
+                        Index = spans.Count,
+                        StartSeconds = start,
+                        DurationSeconds = dur
+                    });
+                }
+            }
+
+            return spans;
+        }
+
+        /// <summary>Orders chunk spans Longest-Processing-Time-First (LPT) to prevent tail worker stragglers.</summary>
+        public static IReadOnlyList<ChunkTimeSpan> OrderChunksLongestFirst(IReadOnlyList<ChunkTimeSpan> spans)
+        {
+            if (spans == null || spans.Count <= 1)
+            {
+                return spans ?? Array.Empty<ChunkTimeSpan>();
+            }
+
+            return spans
+                .OrderByDescending(s => s.DurationSeconds)
+                .ThenBy(s => s.Index)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Aligns visual scene-cut timestamps to nearest interior keyframes while enforcing min/max chunk lengths.
+        /// Splits overly long continuous scenes across available keyframes so parallel workers stay balanced.
+        /// </summary>
+        public static IReadOnlyList<double> AlignSceneCutsToKeyframes(
+            IReadOnlyList<double> sceneCuts,
+            IReadOnlyList<double> keyframes,
+            double totalDurationSeconds,
+            double minChunkSeconds = 8.0,
+            double maxChunkSeconds = 60.0)
+        {
+            if (!double.IsFinite(totalDurationSeconds) || totalDurationSeconds <= minChunkSeconds * 2.0 ||
+                keyframes == null || keyframes.Count == 0)
+            {
+                return Array.Empty<double>();
+            }
+
+            var minLen = double.IsFinite(minChunkSeconds) && minChunkSeconds > 0.5 ? minChunkSeconds : 8.0;
+            var maxLen = double.IsFinite(maxChunkSeconds) && maxChunkSeconds > minLen * 1.5 ? maxChunkSeconds : Math.Max(minLen * 2.0, 60.0);
+
+            var sortedKfs = keyframes
+                .Where(t => double.IsFinite(t) && t > 0.05 && t < totalDurationSeconds - 0.05)
+                .OrderBy(t => t)
+                .ToList();
+            var kfs = new List<double>(sortedKfs.Count);
+            foreach (var kf in sortedKfs)
+            {
+                if (kfs.Count == 0 || kf > kfs[kfs.Count - 1] + 0.05)
+                {
+                    kfs.Add(kf);
+                }
+            }
+            if (kfs.Count == 0)
+            {
+                return Array.Empty<double>();
+            }
+
+            double? FindNearestKeyframeInRange(double target, double lowBound, double highBound)
+            {
+                double? best = null;
+                var bestDist = double.MaxValue;
+                foreach (var kf in kfs)
+                {
+                    if (kf < lowBound - 0.001)
+                    {
+                        continue;
+                    }
+                    if (kf > highBound + 0.001)
+                    {
+                        break;
+                    }
+                    var d = Math.Abs(kf - target);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        best = kf;
+                    }
+                }
+                return best;
+            }
+
+            var splits = new List<double>();
+            if (sceneCuts != null)
+            {
+                foreach (var sc in sceneCuts.Where(t => double.IsFinite(t) && t > 0.05 && t < totalDurationSeconds - 0.05)
+                                            .OrderBy(t => t))
+                {
+                    var prev = splits.Count > 0 ? splits[splits.Count - 1] : 0.0;
+                    var lowBound = prev + minLen;
+                    var highBound = totalDurationSeconds - minLen;
+                    if (lowBound > highBound)
+                    {
+                        break;
+                    }
+
+                    var nearest = FindNearestKeyframeInRange(sc, lowBound, highBound);
+                    if (nearest.HasValue && Math.Abs(nearest.Value - sc) <= Math.Max(4.0, maxLen * 0.25))
+                    {
+                        splits.Add(nearest.Value);
+                    }
+                }
+            }
+
+            // Break long single-scene spans (> maxLen) at intermediate keyframes.
+            var augmented = new List<double>();
+            var cursor = 0.0;
+            var targets = new List<double>(splits) { totalDurationSeconds };
+            foreach (var nextBoundary in targets)
+            {
+                while (nextBoundary - cursor > maxLen + 1.0)
+                {
+                    var spanLen = nextBoundary - cursor;
+                    var pieces = Math.Max(2.0, Math.Ceiling(spanLen / maxLen));
+                    var desired = cursor + (spanLen / pieces);
+                    var lowBound = cursor + minLen;
+                    var highBound = Math.Min(nextBoundary - minLen, totalDurationSeconds - minLen);
+                    if (lowBound > highBound)
+                    {
+                        break;
+                    }
+
+                    var midKf = FindNearestKeyframeInRange(desired, lowBound, highBound);
+                    if (!midKf.HasValue || midKf.Value <= cursor + 0.05)
+                    {
+                        break;
+                    }
+
+                    augmented.Add(midKf.Value);
+                    cursor = midKf.Value;
+                }
+
+                if (nextBoundary < totalDurationSeconds - 0.05)
+                {
+                    augmented.Add(nextBoundary);
+                    cursor = nextBoundary;
+                }
+            }
+
+            return augmented;
+        }
+
+        /// <summary>Builds zero-disk direct-seek video-only chunk encoding arguments reading directly from the original input.</summary>
+        public static List<string> BuildDirectSeekChunkEncodeArguments(
+            ConversionSettings s,
+            string originalInputPath,
+            string segmentOutputPath,
+            double startSeconds,
+            double durationSeconds,
+            int concurrentWorkers = 1,
+            int? logicalCores = null,
+            EncoderCapabilities capabilities = null,
+            MediaInfo sourceInfo = null)
+        {
+            if (s == null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+            if (string.IsNullOrEmpty(originalInputPath))
+            {
+                throw new ArgumentException("Original input path is required.", nameof(originalInputPath));
+            }
+            if (!double.IsFinite(startSeconds) || startSeconds < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(startSeconds));
+            }
+            if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(durationSeconds));
+            }
+
+            var chunkSettings = s.Clone();
+            chunkSettings.Format = "mkv";
+            chunkSettings.AudioCodec = null;
+            chunkSettings.AudioBitrate = null;
+            chunkSettings.Subtitles = "drop";
+            chunkSettings.TwoPass = false;
+            chunkSettings.TwoPassLoudnorm = false;
+            chunkSettings.ChunkingMode = ChunkingMode.Off;
+            chunkSettings.TrimStartSeconds = startSeconds > 0 ? startSeconds : (double?)null;
+            chunkSettings.TrimEndSeconds = startSeconds + durationSeconds;
+            if (chunkSettings.QualityMode == QualityMode.AutoOptimal)
+            {
+                chunkSettings.QualityMode = QualityMode.Crf;
+            }
+
+            var extraTokens = string.IsNullOrWhiteSpace(s.ExtraArgs)
+                ? new List<string>()
+                : FfmpegArgValidator.TokenizeExtraArgs(s.ExtraArgs);
+            var videoOnlyExtra = new List<string>();
+            for (var i = 0; i < extraTokens.Count; i++)
+            {
+                var tok = extraTokens[i];
+                if (string.Equals(tok, "-an", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (IsAudioFlagInline(tok))
+                {
+                    continue;
+                }
+                if (IsAudioFlagWithValue(tok) && i + 1 < extraTokens.Count)
+                {
+                    i++;
+                    continue;
+                }
+                videoOnlyExtra.Add(tok);
+            }
+            videoOnlyExtra.Add("-an");
+            chunkSettings.ExtraArgs = string.Join(" ", videoOnlyExtra.Select(t => FormatDisplayArg(t, alwaysQuote: false)));
+
+            var fullDurationForValidation = sourceInfo?.DurationSeconds.HasValue == true
+                ? Math.Max(sourceInfo.DurationSeconds.Value, startSeconds + durationSeconds)
+                : startSeconds + durationSeconds;
+
+            return BuildArguments(
+                chunkSettings,
+                originalInputPath,
+                segmentOutputPath,
+                fullDurationForValidation,
+                sourceAudioKbps: 0,
+                isStillImage: false,
+                capabilities: capabilities,
+                sourceInfo: sourceInfo,
+                concurrentWorkers: concurrentWorkers,
+                logicalCores: logicalCores);
+        }
+
         /// <summary>Builds lossless keyframe-aligned video segment splitting arguments (video only).</summary>
         public static List<string> BuildChunkSplitArguments(
             string inputPath,
@@ -2488,7 +3393,9 @@ namespace AliHaFFMPEG.Core
             string segmentOutputPath,
             double? segmentDurationSeconds = null,
             EncoderCapabilities capabilities = null,
-            MediaInfo sourceInfo = null)
+            MediaInfo sourceInfo = null,
+            int concurrentWorkers = 1,
+            int? logicalCores = null)
         {
             if (s == null)
             {
@@ -2546,7 +3453,9 @@ namespace AliHaFFMPEG.Core
                 sourceAudioKbps: 0,
                 isStillImage: false,
                 capabilities: capabilities,
-                sourceInfo: sourceInfo);
+                sourceInfo: sourceInfo,
+                concurrentWorkers: concurrentWorkers,
+                logicalCores: logicalCores);
         }
 
         /// <summary>Builds final lossless video concat + audio/subtitle remux arguments.</summary>
@@ -2554,7 +3463,8 @@ namespace AliHaFFMPEG.Core
             ConversionSettings s,
             string concatListPath,
             string originalInputPath,
-            string outputPath)
+            string outputPath,
+            double? totalDurationSeconds = null)
         {
             if (s == null)
             {
@@ -2650,8 +3560,7 @@ namespace AliHaFFMPEG.Core
                 (string.Equals(format, "mp4", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(format, "mov", StringComparison.OrdinalIgnoreCase)))
             {
-                args.Add("-movflags");
-                args.Add("+faststart");
+                AppendMp4FinalizationFlags(args, s.Mp4FastStart, extraTokens, durationSeconds: totalDurationSeconds, hasSubtitles: keepSubtitles);
             }
 
             // Preserve audio and container muxing flags from ExtraArgs while omitting video-encode flags.
@@ -2750,6 +3659,8 @@ namespace AliHaFFMPEG.Core
                 codec.Equals("av1_nvenc", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_qsv", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_amf", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_vulkan", StringComparison.OrdinalIgnoreCase) ||
+                codec.Equals("av1_d3d12va", StringComparison.OrdinalIgnoreCase) ||
                 codec.Equals("av1_mf", StringComparison.OrdinalIgnoreCase))
             {
                 return 30;

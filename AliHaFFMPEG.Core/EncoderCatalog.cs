@@ -25,7 +25,8 @@ namespace AliHaFFMPEG.Core
             IEnumerable<string> availableFilters = null,
             IEnumerable<string> availableHwAccels = null,
             IEnumerable<string> workingHardwareEncoders = null,
-            bool supportsVmafThreads = false)
+            bool supportsVmafThreads = false,
+            IReadOnlyDictionary<RigayaVendor, string> detectedRigayaTools = null)
         {
             AvailableEncoders = availableEncoders != null
                 ? new HashSet<string>(availableEncoders, StringComparer.OrdinalIgnoreCase)
@@ -40,6 +41,9 @@ namespace AliHaFFMPEG.Core
                 ? workingHardwareEncoders.Where(x => !string.IsNullOrEmpty(x)).ToList()
                 : new List<string>();
             SupportsVmafThreads = supportsVmafThreads;
+            DetectedRigayaTools = detectedRigayaTools != null
+                ? new Dictionary<RigayaVendor, string>(detectedRigayaTools)
+                : new Dictionary<RigayaVendor, string>();
         }
 
         public HashSet<string> AvailableEncoders { get; }
@@ -47,6 +51,10 @@ namespace AliHaFFMPEG.Core
         public HashSet<string> AvailableHwAccels { get; }
         public IReadOnlyList<string> WorkingHardwareEncoders { get; }
         public bool SupportsVmafThreads { get; }
+        public IReadOnlyDictionary<RigayaVendor, string> DetectedRigayaTools { get; }
+        public bool SupportsXpsnr => AvailableFilters.Contains("xpsnr");
+        public bool SupportsLibPlacebo => AvailableFilters.Contains("libplacebo");
+        public bool SupportsScdetVulkan => AvailableFilters.Contains("scdet_vulkan");
     }
 
     /// <summary>Preferred encoders with friendly labels, filtered by what the installed ffmpeg actually supports.</summary>
@@ -336,15 +344,45 @@ namespace AliHaFFMPEG.Core
 
             var probeTasks = candidates.Select(async encoder =>
             {
-                var probeArgs = new[]
+                string[] probeArgs;
+                if (encoder.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
                 {
-                    "-hide_banner", "-loglevel", "error",
-                    "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
-                    "-pix_fmt", "nv12",
-                    "-frames:v", "1",
-                    "-c:v", encoder,
-                    "-f", "null", "-"
-                };
+                    probeArgs = new[]
+                    {
+                        "-hide_banner", "-loglevel", "error",
+                        "-init_hw_device", "vulkan=vk:0", "-filter_hw_device", "vk",
+                        "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
+                        "-vf", "format=nv12,hwupload",
+                        "-frames:v", "1",
+                        "-c:v", encoder,
+                        "-f", "null", "-"
+                    };
+                }
+                else if (encoder.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
+                {
+                    probeArgs = new[]
+                    {
+                        "-hide_banner", "-loglevel", "error",
+                        "-init_hw_device", "d3d12va=d3d:0", "-filter_hw_device", "d3d",
+                        "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
+                        "-vf", "format=nv12,hwupload",
+                        "-frames:v", "1",
+                        "-c:v", encoder,
+                        "-f", "null", "-"
+                    };
+                }
+                else
+                {
+                    probeArgs = new[]
+                    {
+                        "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "color=c=black:s=256x256:r=1",
+                        "-pix_fmt", "nv12",
+                        "-frames:v", "1",
+                        "-c:v", encoder,
+                        "-f", "null", "-"
+                    };
+                }
                 var capture = await ProcessRunner.CaptureAsync(ffmpegPath, probeArgs, 5000, ct).ConfigureAwait(false);
                 return (encoder, ok: capture != null && !capture.TimedOut && !capture.Canceled && capture.ExitCode == 0);
             }).ToArray();
@@ -403,6 +441,16 @@ namespace AliHaFFMPEG.Core
             if (name.EndsWith("_mf", StringComparison.OrdinalIgnoreCase))
             {
                 return name + " - Windows Media Foundation hardware encoder (fast)";
+            }
+
+            if (name.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
+            {
+                return name + " - Vulkan Video hardware encoder (zero-copy GPU)";
+            }
+
+            if (name.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
+            {
+                return name + " - Direct3D 12 hardware encoder (universal Windows GPU)";
             }
 
             return name;

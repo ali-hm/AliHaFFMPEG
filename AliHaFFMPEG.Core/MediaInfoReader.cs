@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,6 +18,7 @@ namespace AliHaFFMPEG.Core
         public string AudioCodec { get; set; }
         public double? AudioBitrateKbps { get; set; }
         public int? AudioChannels { get; set; }
+        public int? AudioSampleRate { get; set; }
         public int SubtitleCount { get; set; }
         public double? DurationSeconds { get; set; }
         public string Bitrate { get; set; }
@@ -28,6 +30,8 @@ namespace AliHaFFMPEG.Core
         public string ColorPrimaries { get; set; }
         public string ColorSpace { get; set; }
         public bool IsHdr { get; set; }
+        public bool HasHdrMasteringMetadata { get; set; }
+        public string ContainerFormatName { get; set; }
         public bool HasVideoStream { get; set; }
         public bool IsStillImage { get; set; }
     }
@@ -36,6 +40,8 @@ namespace AliHaFFMPEG.Core
     public static class MediaInfoReader
     {
         private const double MaxReasonableDurationSeconds = 1_000_000_000.0;
+        private static readonly Regex SceneCutTimeRegex =
+            new Regex(@"scd\.time:\s*([0-9]+(?:\.[0-9]+)?)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static double? ParseDurationOutput(string output)
         {
@@ -79,6 +85,59 @@ namespace AliHaFFMPEG.Core
             return timestamps;
         }
 
+        public static IReadOnlyList<double> ParsePacketKeyframeTimestamps(string csvOutput)
+        {
+            var raw = new List<double>();
+            if (string.IsNullOrWhiteSpace(csvOutput))
+            {
+                return raw;
+            }
+
+            foreach (var rawLine in csvOutput.Split('\n'))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                var comma = line.IndexOf(',', StringComparison.Ordinal);
+                if (comma <= 0 || comma + 1 >= line.Length)
+                {
+                    continue;
+                }
+
+                var flags = line.Substring(comma + 1);
+                if (flags.IndexOf('K', StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                var ptsToken = line.Substring(0, comma).Trim();
+                if (double.TryParse(ptsToken, NumberStyles.Float, CultureInfo.InvariantCulture, out var pts) &&
+                    double.IsFinite(pts) && pts >= 0 && pts <= MaxReasonableDurationSeconds)
+                {
+                    raw.Add(pts);
+                }
+            }
+
+            if (raw.Count <= 1)
+            {
+                return raw;
+            }
+
+            raw.Sort();
+            var timestamps = new List<double>(raw.Count);
+            foreach (var pts in raw)
+            {
+                if (timestamps.Count == 0 || pts > timestamps[timestamps.Count - 1] + 0.0001)
+                {
+                    timestamps.Add(pts);
+                }
+            }
+            return timestamps;
+        }
+
         public static async Task<IReadOnlyList<double>> GetKeyframeTimestampsAsync(
             string ffprobePath, string inputFile, CancellationToken cancellationToken = default)
         {
@@ -88,24 +147,138 @@ namespace AliHaFFMPEG.Core
                 return Array.Empty<double>();
             }
 
-            var args = new[]
+            var fullPath = Path.GetFullPath(inputFile);
+
+            // Fast packet-header scan avoids decoding video frames while locating every keyframe PTS.
+            var packetArgs = new[]
+            {
+                "-v", "error",
+                "-select_streams", "v:0",
+                "-show_entries", "packet=pts_time,flags",
+                "-of", "csv=p=0",
+                "-i", fullPath
+            };
+
+            var packetResult = await ProcessRunner.CaptureAsync(ffprobePath, packetArgs, 20000, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (packetResult != null && !packetResult.TimedOut && !packetResult.Canceled && packetResult.ExitCode == 0)
+            {
+                var packetKeyframes = ParsePacketKeyframeTimestamps(packetResult.Stdout);
+                if (packetKeyframes.Count >= 2)
+                {
+                    return packetKeyframes;
+                }
+            }
+
+            // Fallback to keyframe-only frame scan for streams whose packet PTS headers are absent.
+            var frameArgs = new[]
             {
                 "-v", "error",
                 "-select_streams", "v:0",
                 "-skip_frame", "nokey",
                 "-show_entries", "frame=pts_time",
                 "-of", "csv=p=0",
-                "-i", Path.GetFullPath(inputFile)
+                "-i", fullPath
             };
 
-            var result = await ProcessRunner.CaptureAsync(ffprobePath, args, 20000, cancellationToken).ConfigureAwait(false);
+            var frameResult = await ProcessRunner.CaptureAsync(ffprobePath, frameArgs, 20000, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (result == null || result.TimedOut || result.Canceled || result.ExitCode != 0)
+            if (frameResult == null || frameResult.TimedOut || frameResult.Canceled || frameResult.ExitCode != 0)
             {
                 return Array.Empty<double>();
             }
 
-            return ParseKeyframeTimestamps(result.Stdout);
+            return ParseKeyframeTimestamps(frameResult.Stdout);
+        }
+
+        public static IReadOnlyList<double> ParseSceneCutTimestamps(string ffmpegOutput)
+        {
+            var raw = new List<double>();
+            if (string.IsNullOrWhiteSpace(ffmpegOutput))
+            {
+                return raw;
+            }
+
+            foreach (Match match in SceneCutTimeRegex.Matches(ffmpegOutput))
+            {
+                if (double.TryParse(match.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var t) &&
+                    double.IsFinite(t) && t > 0 && t <= MaxReasonableDurationSeconds)
+                {
+                    raw.Add(t);
+                }
+            }
+
+            if (raw.Count <= 1)
+            {
+                return raw;
+            }
+
+            raw.Sort();
+            var deduped = new List<double>(raw.Count);
+            foreach (var t in raw)
+            {
+                if (deduped.Count == 0 || t > deduped[deduped.Count - 1] + 0.001)
+                {
+                    deduped.Add(t);
+                }
+            }
+            return deduped;
+        }
+
+        public static async Task<IReadOnlyList<double>> DetectSceneCutsAsync(
+            string ffmpegPath,
+            string inputFile,
+            bool useVulkanScdet,
+            double threshold = 12.0,
+            CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(ffmpegPath) || string.IsNullOrEmpty(inputFile) || !File.Exists(inputFile))
+            {
+                return Array.Empty<double>();
+            }
+
+            var fullPath = Path.GetFullPath(inputFile);
+            var safeThreshold = double.IsFinite(threshold) ? Math.Clamp(threshold, 5.0, 60.0) : 12.0;
+            var thresholdStr = safeThreshold.ToString("0.#", CultureInfo.InvariantCulture);
+
+            if (useVulkanScdet)
+            {
+                var vkArgs = new[]
+                {
+                    "-hide_banner", "-nostats", "-loglevel", "info",
+                    "-hwaccel", "vulkan", "-hwaccel_output_format", "vulkan",
+                    "-i", fullPath,
+                    "-vf", $"scdet_vulkan=t={thresholdStr}",
+                    "-an", "-sn", "-dn",
+                    "-f", "null", "NUL"
+                };
+
+                var vkRes = await ProcessRunner.CaptureAsync(ffmpegPath, vkArgs, 120000, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                if (vkRes != null && !vkRes.TimedOut && !vkRes.Canceled && vkRes.ExitCode == 0)
+                {
+                    return ParseSceneCutTimestamps((vkRes.Stderr ?? string.Empty) + "\n" + (vkRes.Stdout ?? string.Empty));
+                }
+            }
+
+            var cpuArgs = new[]
+            {
+                "-hide_banner", "-nostats", "-loglevel", "info",
+                "-i", fullPath,
+                "-vf", $"scale='min(640,iw)':-2:flags=fast_bilinear,scdet=t={thresholdStr}",
+                "-an", "-sn", "-dn",
+                "-f", "null", "NUL"
+            };
+
+            var cpuRes = await ProcessRunner.CaptureAsync(ffmpegPath, cpuArgs, 120000, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (cpuRes == null || cpuRes.TimedOut || cpuRes.Canceled || cpuRes.ExitCode != 0)
+            {
+                return Array.Empty<double>();
+            }
+
+            return ParseSceneCutTimestamps((cpuRes.Stderr ?? string.Empty) + "\n" + (cpuRes.Stdout ?? string.Empty));
         }
 
         public static async Task<MediaInfo> GetMediaInfoAsync(
@@ -121,7 +294,7 @@ namespace AliHaFFMPEG.Core
             var args = new[]
             {
                 "-v", "error",
-                "-show_entries", "format=format_name,duration,bit_rate,size:stream=codec_type,codec_name,width,height,bit_rate,duration,nb_frames,r_frame_rate,avg_frame_rate,pix_fmt,color_transfer,color_primaries,color_space,channels:stream_disposition=attached_pic",
+                "-show_entries", "format=format_name,duration,bit_rate,size:stream=codec_type,codec_name,width,height,bit_rate,duration,nb_frames,r_frame_rate,avg_frame_rate,pix_fmt,color_transfer,color_primaries,color_space,channels,sample_rate:stream_disposition=attached_pic:stream_side_data=side_data_type",
                 "-of", "json",
                 "-i", fullPath
             };
@@ -165,6 +338,7 @@ namespace AliHaFFMPEG.Core
                 if (root.TryGetProperty("format", out var format) && format.ValueKind == JsonValueKind.Object)
                 {
                     var fmtName = GetString(format, "format_name");
+                    info.ContainerFormatName = fmtName;
                     if (!string.IsNullOrEmpty(fmtName))
                     {
                         isImageFormat = fmtName.Split(',').Any(f =>
@@ -206,6 +380,7 @@ namespace AliHaFFMPEG.Core
                                 info.ColorPrimaries = GetString(stream, "color_primaries");
                                 info.ColorSpace = GetString(stream, "color_space");
                                 info.IsHdr = IsHdrTransfer(info.ColorTransfer);
+                                info.HasHdrMasteringMetadata = HasHdrMasteringSideData(stream);
                                 info.Fps = ParseRationalFps(GetString(stream, "avg_frame_rate"))
                                            ?? ParseRationalFps(GetString(stream, "r_frame_rate"));
                                 var vbr = GetPositiveLong(stream, "bit_rate");
@@ -226,6 +401,7 @@ namespace AliHaFFMPEG.Core
                         {
                             info.AudioCodec = GetString(stream, "codec_name");
                             info.AudioChannels = GetPositiveInt(stream, "channels");
+                            info.AudioSampleRate = GetPositiveInt(stream, "sample_rate");
                             var abr = GetPositiveLong(stream, "bit_rate");
                             if (abr.HasValue)
                             {
@@ -383,6 +559,30 @@ namespace AliHaFFMPEG.Core
         {
             return string.Equals(transfer, "smpte2084", StringComparison.OrdinalIgnoreCase) ||
                    string.Equals(transfer, "arib-std-b67", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool HasHdrMasteringSideData(JsonElement stream)
+        {
+            if (!stream.TryGetProperty("side_data_list", out var sideData) || sideData.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            foreach (var entry in sideData.EnumerateArray())
+            {
+                if (entry.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+                var sdType = GetString(entry, "side_data_type");
+                if (!string.IsNullOrEmpty(sdType) &&
+                    (sdType.IndexOf("Mastering display", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     sdType.IndexOf("Content light level", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool IsAttachedPic(JsonElement stream)

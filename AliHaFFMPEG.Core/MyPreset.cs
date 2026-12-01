@@ -37,5 +37,13 @@ namespace AliHaFFMPEG.Core
         public string HdrMode { get; set; }
         public bool? TwoPassLoudnorm { get; set; }
         public bool? ChunkedParallel { get; set; }
+        public string GpuQuality { get; set; }
+        public bool? GpuSplitEncode { get; set; }
+        public bool? GpuDeinterlace { get; set; }
+        public bool? PerceptualHevc { get; set; }
+        public bool? Av1FastDecode { get; set; }
+        public string Mp4FastStart { get; set; }
+        public string ChunkingMode { get; set; }
+        public string PerceptualMetric { get; set; }
     }
 }

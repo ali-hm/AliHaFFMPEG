@@ -166,7 +166,7 @@ namespace AliHaFFMPEG.Core
 
             if (container == "webm")
             {
-                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf", "av1_mf"))
+                if (hasVideo && !In(video, "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "av1_nvenc", "av1_qsv", "av1_amf", "av1_vulkan", "av1_d3d12va", "av1_mf"))
                 {
                     warnings.Add("WebM only supports VP8/VP9/AV1 video - use libvpx-vp9 or libvpx, otherwise encoding will fail.");
                 }
@@ -355,11 +355,56 @@ namespace AliHaFFMPEG.Core
                         gpuMissing = !capabilities.AvailableHwAccels.Contains("d3d11va") ||
                                      (needsGpuFilter && !capabilities.AvailableFilters.Contains("vpp_amf"));
                     }
+                    else if (video.EndsWith("_vulkan", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gpuMissing = !capabilities.AvailableHwAccels.Contains("vulkan") ||
+                                     (needsGpuFilter && !capabilities.AvailableFilters.Contains("scale_vulkan"));
+                    }
+                    else if (video.EndsWith("_d3d12va", StringComparison.OrdinalIgnoreCase))
+                    {
+                        gpuMissing = !capabilities.AvailableHwAccels.Contains("d3d12va") ||
+                                     (needsGpuFilter && !capabilities.AvailableFilters.Contains("scale_d3d12"));
+                    }
 
                     if (gpuMissing)
                     {
                         hints.Add("Zero-copy GPU decode/scale filter is unavailable in this ffmpeg build; CPU decode/scale will be used.");
                     }
+                }
+            }
+
+            if (settings.TurboGpuBackend == TurboGpuBackendMode.AutoWhenInstalled &&
+                hasVideo &&
+                CommandBuilder.IsHardwareEncoder(video))
+            {
+                string detectedExe = null;
+                if (capabilities?.DetectedRigayaTools != null && !string.IsNullOrEmpty(video))
+                {
+                    if (video.EndsWith("_nvenc", StringComparison.OrdinalIgnoreCase))
+                    {
+                        capabilities.DetectedRigayaTools.TryGetValue(RigayaVendor.NvEncC, out detectedExe);
+                    }
+                    else if (video.EndsWith("_qsv", StringComparison.OrdinalIgnoreCase))
+                    {
+                        capabilities.DetectedRigayaTools.TryGetValue(RigayaVendor.QsvEncC, out detectedExe);
+                    }
+                    else if (video.EndsWith("_amf", StringComparison.OrdinalIgnoreCase))
+                    {
+                        capabilities.DetectedRigayaTools.TryGetValue(RigayaVendor.VCEEncC, out detectedExe);
+                    }
+                }
+
+                var plan = NativeGpuBackend.TryBuildConversionPlan(
+                    settings,
+                    "input.mkv",
+                    "output." + container,
+                    mediaInfo,
+                    capabilities,
+                    configuredExePath: detectedExe,
+                    presetsDir: null);
+                if (!plan.CanUse)
+                {
+                    hints.Add("Turbo GPU note: " + plan.BypassReason + " FFmpeg will be used.");
                 }
             }
 

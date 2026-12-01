@@ -762,10 +762,14 @@ namespace AliHaFFMPEG.UiTests
             WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
 
             SelectBuiltInPreset(win, "Remux (copy");
+            var txtFile = WaitById(win, "txtFilePath").AsTextBox();
+            var btnQueue = WaitById(win, "btnQueueFile");
             foreach (var clip in clips)
             {
-                WaitById(win, "txtFilePath").AsTextBox().Text = clip;
-                InvokeButtonAsync(WaitById(win, "btnQueueFile"));
+                txtFile.Text = clip;
+                Wait.UntilInputIsProcessed();
+                InvokeButtonAsync(btnQueue);
+                Wait.UntilInputIsProcessed();
             }
 
             WaitForCondition(() => ReadText(WaitById(win, "lblQueueCount")) == "4 items",
@@ -1295,7 +1299,7 @@ namespace AliHaFFMPEG.UiTests
                     Assert.Equal("CPU decode only", ReadText(cmbHw2));
                     AssertControlsContained(WaitById(win2, "tabs"), "HwPipeline General",
                         "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
-                        "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
+                        "cmbWorkerConcurrency", "btnBenchmarkWorkers", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "cmbChunkingMode");
                 }
 
                 _output.WriteLine("PASS: cmbHwPipeline persistence + General tab layout containment verified");
@@ -1343,13 +1347,21 @@ namespace AliHaFFMPEG.UiTests
                 WaitForCondition(() => ReadText(WaitById(win, "lblMediaInfo")).Contains("HDR", StringComparison.OrdinalIgnoreCase),
                     TimeSpan.FromSeconds(10), () => "HDR media info not detected: " + ReadText(WaitById(win, "lblMediaInfo")));
 
-                // 1) Convert HDR10 -> 8-bit SDR H.264 MP4 (tone-mapped to bt709)
+                // 1) Convert HDR10 -> 8-bit SDR H.264 MP4 (tone-mapped to bt709; prefers GPU libplacebo when installed)
                 SelectTab(win, "General");
                 Assert.True(WaitById(win, "chkHdrToneMap").AsCheckBox().IsChecked == true);
                 SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
                 SelectTab(win, "Video");
                 SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
                 SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "ultrafast");
+
+                var filters = await EncoderCatalog.DetectFiltersAsync(ffmpeg);
+                if (filters.Contains("libplacebo"))
+                {
+                    SelectTab(win, "Command & Log");
+                    WaitForCondition(() => ReadText(WaitById(win, "txtCommandLine")).Contains("libplacebo=tonemapping=bt.2390", StringComparison.Ordinal),
+                        TimeSpan.FromSeconds(5), () => "Expected GPU libplacebo bt.2390 in command preview: " + ReadText(WaitById(win, "txtCommandLine")));
+                }
 
                 InvokeButtonAsync(WaitById(win, "btnConvert"));
                 WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
@@ -1530,7 +1542,7 @@ namespace AliHaFFMPEG.UiTests
                     Directory.GetDirectories(Path.GetTempPath(), "aliha_chunks_*"),
                     StringComparer.OrdinalIgnoreCase);
 
-                // 1) Enable chkChunkedParallel, verify persistence + General containment, and run live 62s chunked x265 encode
+                // 1) Enable Fast Keyframe chunking via cmbChunkingMode, verify persistence + General containment, and run live 62s chunked x265 encode
                 using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
                 {
                     var win = session.MainWindow;
@@ -1541,11 +1553,11 @@ namespace AliHaFFMPEG.UiTests
                     AssertInteractiveControlsNamed(win, "General Phase4");
                     AssertControlsContained(WaitById(win, "tabs"), "General Phase4",
                         "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
-                        "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
+                        "cmbWorkerConcurrency", "btnBenchmarkWorkers", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "cmbChunkingMode");
 
-                    var chkChunked = WaitById(win, "chkChunkedParallel").AsCheckBox();
-                    Assert.False(chkChunked.IsChecked == true);
-                    chkChunked.Toggle();
+                    var cmbChunk = WaitById(win, "cmbChunkingMode").AsComboBox();
+                    Assert.Equal("Off", ReadText(cmbChunk));
+                    SelectComboItemContaining(session, cmbChunk, "Fast Keyframe");
                     SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
 
                     WaitById(win, "txtFilePath").AsTextBox().Text = longClip;
@@ -1584,6 +1596,7 @@ namespace AliHaFFMPEG.UiTests
                     SelectTab(win, "Command & Log");
                     var logText = ReadText(WaitById(win, "txtLog"));
                     Assert.Contains("[Chunked]", logText, StringComparison.Ordinal);
+                    Assert.Contains("Direct-seek LPT split", logText, StringComparison.Ordinal);
                 }
 
                 // Verify zero leftover aliha_chunks_* dirs and silent queue-state.json cleanup after finished batch
@@ -1653,6 +1666,457 @@ namespace AliHaFFMPEG.UiTests
             finally
             {
                 try { Directory.Delete(fakeChunkDir, true); } catch { }
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void ClickThrough_Phase1_BackgroundMode_And_GpuTuning_PersistenceAndLayout()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Phase 1 UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_009_p1_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            Directory.CreateDirectory(dataDir);
+            try
+            {
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware encoder probe did not finish.");
+
+                    SelectTab(win, "General");
+                    AssertInteractiveControlsNamed(win, "General 009-P1");
+                    AssertControlsContained(WaitById(win, "tabs"), "General 009-P1",
+                        "cmbChunkingMode", "chkBackgroundMode");
+
+                    var chkBg = WaitById(win, "chkBackgroundMode").AsCheckBox();
+                    Assert.False(chkBg.IsChecked == true);
+                    chkBg.Toggle();
+
+                    SelectTab(win, "Video");
+                    AssertInteractiveControlsNamed(win, "Video 009-P1");
+                    AssertControlsContained(WaitById(win, "tabs"), "Video 009-P1",
+                        "cmbGpuQuality", "chkGpuSplitEncode", "chkGpuDeinterlace");
+
+                    // Disabled for CPU codecs
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+                    Assert.False(WaitById(win, "cmbGpuQuality").IsEnabled);
+                    Assert.False(WaitById(win, "chkGpuSplitEncode").IsEnabled);
+                    var chkDeint = WaitById(win, "chkGpuDeinterlace").AsCheckBox();
+                    Assert.True(chkDeint.IsEnabled);
+                    chkDeint.Toggle();
+                    Wait.UntilInputIsProcessed();
+                }
+
+                var settingsJson = File.ReadAllText(Path.Combine(dataDir, "settings.json"));
+                Assert.Contains("\"BackgroundMode\": true", settingsJson, StringComparison.Ordinal);
+                Assert.Contains("\"GpuDeinterlace\": true", settingsJson, StringComparison.Ordinal);
+
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    SelectTab(win2, "General");
+                    Assert.True(WaitById(win2, "chkBackgroundMode").AsCheckBox().IsChecked == true);
+                    SelectTab(win2, "Video");
+                    Assert.True(WaitById(win2, "chkGpuDeinterlace").AsCheckBox().IsChecked == true);
+                }
+
+                _output.WriteLine("PASS: Phase 1 BackgroundMode and GPU tuning UI controls, gating, layout, and persistence verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public async Task ClickThrough_Phase4_PerceptualMetrics_SameContainer_Loudnorm_AndControlsPersistence()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Phase 4 UI tests.");
+            var ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+            Assert.True(File.Exists(ffprobe), "ffprobe.exe is required for Phase 4 UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_009_p4_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var mp4Clip = Path.Combine(tempRoot, "sample_48k.mp4");
+                var genResult = await Core.ProcessRunner.CaptureAsync(
+                    ffmpeg,
+                    new[]
+                    {
+                        "-y", "-hide_banner", "-loglevel", "error",
+                        "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=1.2",
+                        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1.2",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p",
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+                        mp4Clip
+                    },
+                    30000);
+                Assert.True(genResult != null && genResult.ExitCode == 0, "Failed creating 48 kHz test MP4 clip.");
+
+                using (var session = AppSession.Launch(
+                    _output,
+                    Path.GetDirectoryName(ffmpeg),
+                    customDataDir: dataDir,
+                    args: new[] { mp4Clip }))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware probe did not finish.");
+
+                    // 1) MainForm Phase 4 controls: gating + persistence
+                    SelectTab(win, "General");
+                    AssertControlsContained(WaitById(win, "tabs"), "General 009-P4",
+                        "cmbMp4FastStart", "cmbPerceptualMetric");
+                    SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mkv");
+                    Assert.False(WaitById(win, "cmbMp4FastStart").IsEnabled);
+                    SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
+                    Assert.True(WaitById(win, "cmbMp4FastStart").IsEnabled);
+                    SelectComboItemContaining(session, WaitById(win, "cmbMp4FastStart").AsComboBox(), "Pre-reserved");
+                    SelectComboItemContaining(session, WaitById(win, "cmbPerceptualMetric").AsComboBox(), "XPSNR");
+
+                    SelectTab(win, "Video");
+                    AssertControlsContained(WaitById(win, "tabs"), "Video 009-P4",
+                        "chkPerceptualHevc", "chkAv1FastDecode");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx265");
+                    Assert.True(WaitById(win, "chkPerceptualHevc").IsEnabled);
+                    Assert.False(WaitById(win, "chkAv1FastDecode").IsEnabled);
+                    var chkHevc = WaitById(win, "chkPerceptualHevc").AsCheckBox();
+                    chkHevc.Toggle();
+
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libsvtav1");
+                    Assert.False(WaitById(win, "chkPerceptualHevc").IsEnabled);
+                    Assert.True(WaitById(win, "chkAv1FastDecode").IsEnabled);
+                    var chkAv1Fast = WaitById(win, "chkAv1FastDecode").AsCheckBox();
+                    chkAv1Fast.Toggle();
+
+                    // 2) Smart Analysis: Quick XPSNR + Keep same container on MP4
+                    InvokeButtonAsync(WaitById(win, "btnSmartAnalyze"));
+                    var smartDialog = WaitForDialog(session, "Smart Analyze");
+                    AssertInteractiveControlsNamed(smartDialog, "SmartAnalyze 009-P4");
+                    AssertControlsContained(smartDialog, "SmartAnalyze 009-P4",
+                        "cmbDepth", "cmbPerceptualMetric", "chkSameContainer", "btnStartAnalyze");
+                    AssertNoOverlap(WaitById(smartDialog, "cmbDepth"), WaitById(smartDialog, "chkSameContainer"),
+                        "SmartAnalyze cmbDepth vs chkSameContainer");
+
+                    SelectComboItemContaining(session, WaitById(smartDialog, "cmbDepth").AsComboBox(), "Quick");
+                    var chkSame = WaitById(smartDialog, "chkSameContainer").AsCheckBox();
+                    if (chkSame.IsChecked != true)
+                    {
+                        chkSame.Toggle();
+                    }
+
+                    InvokeButtonAsync(WaitById(smartDialog, "btnStartAnalyze"));
+                    WaitForCondition(() => WaitById(smartDialog, "btnApplyPerFile").IsEnabled,
+                        TimeSpan.FromSeconds(45),
+                        () => "Smart Analyze Quick XPSNR did not finish: " + ReadText(WaitById(smartDialog, "lblAnalysisStatus")));
+
+                    var statusTxt = ReadText(WaitById(smartDialog, "lblAnalysisStatus"));
+                    Assert.Contains("XPSNR", statusTxt, StringComparison.OrdinalIgnoreCase);
+
+                    var lvOptions = WaitById(smartDialog, "lvOptions");
+                    var optTexts = lvOptions.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        .Select(ReadText)
+                        .Where(t => !string.IsNullOrWhiteSpace(t))
+                        .ToList();
+                    Assert.Contains(optTexts, t => t.Contains("dB", StringComparison.Ordinal));
+                    Assert.Contains(optTexts, t => t.Contains("MP4", StringComparison.OrdinalIgnoreCase));
+                    Assert.DoesNotContain(optTexts, t => t.Contains("MKV", StringComparison.OrdinalIgnoreCase));
+
+                    SendEscapeToDialog(smartDialog);
+                    WaitUntilNoDialogs(session);
+
+                    // 3) Convert with 2-pass loudnorm and verify 48000 Hz output sample rate
+                    SelectTab(win, "General");
+                    SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
+                    SelectTab(win, "Video");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+                    SelectTab(win, "Audio");
+                    SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+                    var chkLoud = WaitById(win, "chkTwoPassLoudnorm").AsCheckBox();
+                    if (chkLoud.IsChecked != true)
+                    {
+                        chkLoud.Toggle();
+                    }
+
+                    WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+                    InvokeButtonAsync(WaitById(win, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(45),
+                        () => "2-pass loudnorm conversion did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                    var outFiles = Directory.GetFiles(outDir, "*.mp4");
+                    Assert.Single(outFiles);
+                    var outProbe = await Core.MediaInfoReader.GetMediaInfoAsync(ffprobe, outFiles[0]);
+                    Assert.NotNull(outProbe);
+                    Assert.Equal(48000, outProbe.AudioSampleRate);
+                }
+
+                // 4) Persistence across relaunch
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    SelectTab(win2, "General");
+                    Assert.Contains("Pre-reserved", ReadText(WaitById(win2, "cmbMp4FastStart")), StringComparison.OrdinalIgnoreCase);
+                    Assert.Contains("XPSNR", ReadText(WaitById(win2, "cmbPerceptualMetric")), StringComparison.OrdinalIgnoreCase);
+                    SelectTab(win2, "Video");
+                    Assert.True(WaitById(win2, "chkPerceptualHevc").AsCheckBox().IsChecked == true);
+                    Assert.True(WaitById(win2, "chkAv1FastDecode").AsCheckBox().IsChecked == true);
+                }
+
+                _output.WriteLine("PASS: Phase 4 perceptual metrics (XPSNR), Keep same container, 2-pass loudnorm 48kHz, and Phase 4 UI persistence verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public async Task ClickThrough_Phase5_SceneCutTargetQuality_AndWorkerBenchmark()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Phase 5 UI tests.");
+            var ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+            Assert.True(File.Exists(ffprobe), "ffprobe.exe is required for Phase 5 UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_009_p5_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                // Build a 64s clip with 4 distinct visual scenes (0-16, 16-32, 32-48, 48-64) so scdet detects sharp scene cuts
+                var multiSceneClip = Path.Combine(tempRoot, "multiscene_64.mp4");
+                var genRes = await ProcessRunner.CaptureAsync(ffmpeg, new[]
+                {
+                    "-y", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "color=c=red:s=160x90:d=16:r=12",
+                    "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=12:duration=16",
+                    "-f", "lavfi", "-i", "color=c=blue:s=160x90:d=16:r=12",
+                    "-f", "lavfi", "-i", "testsrc=size=160x90:rate=12:duration=16",
+                    "-f", "lavfi", "-i", "sine=frequency=440:duration=64",
+                    "-filter_complex", "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0[v]",
+                    "-map", "[v]", "-map", "4:a",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-g", "24", "-keyint_min", "24",
+                    "-c:a", "aac", "-shortest", multiSceneClip
+                }, 60000);
+                Assert.True(genRes != null && genRes.ExitCode == 0 && File.Exists(multiSceneClip),
+                    "Failed generating multi-scene test clip: " + (genRes?.Stderr ?? "null"));
+
+                // Seed legacy ChunkedParallel=true without ChunkingMode to verify automatic backward migration to FastKeyframe
+                File.WriteAllText(
+                    Path.Combine(dataDir, "settings.json"),
+                    "{\n  \"ChunkedParallel\": true\n}");
+
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir, args: new[] { multiSceneClip }))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware probe did not finish.");
+
+                    SelectTab(win, "General");
+                    AssertControlsContained(WaitById(win, "tabs"), "General 009-P5",
+                        "cmbWorkerConcurrency", "btnBenchmarkWorkers", "cmbChunkingMode");
+                    Assert.Contains("Fast Keyframe", ReadText(WaitById(win, "cmbChunkingMode")), StringComparison.OrdinalIgnoreCase);
+
+                    // 1) Run empirical Worker Benchmark and accept recommendation
+                    SelectTab(win, "Video");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx265");
+                    SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "ultrafast");
+
+                    SelectTab(win, "General");
+                    InvokeButtonAsync(WaitById(win, "btnBenchmarkWorkers"));
+                    var benchDialog = WaitForDialog(session, "Worker Benchmark Results", timeoutSeconds: 45);
+                    var benchTexts = benchDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
+                        .Select(ReadText)
+                        .ToList();
+                    Assert.Contains(benchTexts, t => t.Contains("Recommended:", StringComparison.OrdinalIgnoreCase));
+                    CloseModalButton(benchDialog, "Yes");
+                    WaitUntilNoDialogs(session);
+                    var chosenWorker = ReadText(WaitById(win, "cmbWorkerConcurrency")).Trim();
+                    Assert.True(int.TryParse(chosenWorker, out var wNum) && wNum >= 1 && wNum <= 4,
+                        $"Expected numeric worker recommendation 1..4, got '{chosenWorker}'.");
+
+                    // 2) Select Scene-Cut + Target Quality and encode multi-scene 64s clip
+                    SelectComboItemContaining(session, WaitById(win, "cmbChunkingMode").AsComboBox(), "Scene-Cut + Target Quality");
+                    SelectComboItemExact(session, WaitById(win, "cmbOutputFormat").AsComboBox(), "mp4");
+                    SelectTab(win, "Audio");
+                    SelectComboItemExact(session, WaitById(win, "cmbAudioCodec").AsComboBox(), "aac");
+
+                    WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+                    InvokeButtonAsync(WaitById(win, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(75),
+                        () => "Scene-Cut + Target Quality encode did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                    var outFiles = Directory.GetFiles(outDir, "multiscene_64_conv*.mp4");
+                    Assert.Single(outFiles);
+                    var probeRes = await ProcessRunner.CaptureAsync(ffprobe, new[]
+                    {
+                        "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "json", outFiles[0]
+                    }, 10000);
+                    Assert.Equal(0, probeRes.ExitCode);
+                    using var doc = System.Text.Json.JsonDocument.Parse(probeRes.Stdout);
+                    double? vDur = null, aDur = null;
+                    foreach (var s in doc.RootElement.GetProperty("streams").EnumerateArray())
+                    {
+                        var ct = s.GetProperty("codec_type").GetString();
+                        var d = double.Parse(s.GetProperty("duration").GetString()!, System.Globalization.CultureInfo.InvariantCulture);
+                        if (ct == "video") vDur = d;
+                        if (ct == "audio") aDur = d;
+                    }
+                    Assert.True(vDur.HasValue && aDur.HasValue, "Missing video or audio stream.");
+                    Assert.True(Math.Abs(vDur.Value - aDur.Value) < 0.05,
+                        $"A/V desync exceeded 50ms: video={vDur:0.###}s audio={aDur:0.###}s");
+
+                    SelectTab(win, "Command & Log");
+                    var logText = ReadText(WaitById(win, "txtLog"));
+                    Assert.Contains("[Scene-Cut]", logText, StringComparison.Ordinal);
+                    Assert.Contains("Per-scene target-quality CRFs:", logText, StringComparison.Ordinal);
+                }
+
+                // 3) Verify SceneCutTargetQuality persisted cleanly
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    SelectTab(win2, "General");
+                    Assert.Contains("Scene-Cut + Target Quality", ReadText(WaitById(win2, "cmbChunkingMode")), StringComparison.OrdinalIgnoreCase);
+                }
+
+                _output.WriteLine("PASS: Phase 5 Scene-Cut + Target Quality multi-scene encode (<50ms A/V sync), legacy migration, and Worker Benchmark verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public async Task ClickThrough_Phase6_RigayaTurboGpu_HardwareGating_Persistence_AndFallback()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Phase 6 UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_009_p6_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "out");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+            try
+            {
+                var sampleClip = Path.Combine(tempRoot, "sample_p6.mp4");
+                CreateSampleClip(ffmpeg, sampleClip, durationSeconds: 0.8, size: "320x180");
+
+                string hwHintText;
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir, args: new[] { sampleClip }))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware probe did not finish.");
+                    hwHintText = ReadText(WaitById(win, "lblHwHint"));
+
+                    // 1) Default Turbo GPU controls on General tab: Off & multi-GPU disabled until enabled
+                    SelectTab(win, "General");
+                    AssertInteractiveControlsNamed(win, "General 009-P6");
+                    AssertControlsContained(WaitById(win, "tabs"), "General 009-P6",
+                        "cmbTurboGpuBackend", "btnTurboGpuSetup", "chkMultiGpuVendor");
+
+                    var cmbTurbo = WaitById(win, "cmbTurboGpuBackend").AsComboBox();
+                    var chkMultiGpu = WaitById(win, "chkMultiGpuVendor").AsCheckBox();
+                    Assert.Contains("Off", ReadText(cmbTurbo), StringComparison.OrdinalIgnoreCase);
+                    Assert.False(chkMultiGpu.IsChecked == true);
+                    Assert.False(chkMultiGpu.IsEnabled);
+
+                    // 2) Open Rigaya setup in AboutForm via Setup... button and verify hardware gating & UIA names
+                    InvokeButtonAsync(WaitById(win, "btnTurboGpuSetup"));
+                    var about = WaitForDialog(session, "AliHa");
+                    AssertInteractiveControlsNamed(about, "About 009-P6");
+                    AssertControlsContained(about, "About 009-P6",
+                        "lblRigayaHeader",
+                        "lblRigayaNvEncStatus", "btnBrowseNvEnc", "btnClearNvEnc", "btnDownloadNvEnc",
+                        "lblRigayaQsvEncStatus", "btnBrowseQsvEnc", "btnClearQsvEnc", "btnDownloadQsvEnc",
+                        "lblRigayaVceEncStatus", "btnBrowseVceEnc", "btnClearVceEnc", "btnDownloadVceEnc");
+
+                    Assert.Equal(
+                        hwHintText.Contains("_nvenc", StringComparison.OrdinalIgnoreCase),
+                        WaitById(about, "btnDownloadNvEnc").IsEnabled);
+                    Assert.Equal(
+                        hwHintText.Contains("_qsv", StringComparison.OrdinalIgnoreCase),
+                        WaitById(about, "btnDownloadQsvEnc").IsEnabled);
+                    Assert.Equal(
+                        hwHintText.Contains("_amf", StringComparison.OrdinalIgnoreCase),
+                        WaitById(about, "btnDownloadVceEnc").IsEnabled);
+
+                    SendEscapeToDialog(about);
+                    WaitUntilNoDialogs(session);
+
+                    // 3) Enable AutoWhenInstalled + Multi-GPU toggle and convert via transparent FFmpeg fallback
+                    SelectComboItemContaining(session, cmbTurbo, "Auto when installed");
+                    WaitForCondition(() => chkMultiGpu.IsEnabled, TimeSpan.FromSeconds(3),
+                        "chkMultiGpuVendor did not enable when Turbo GPU backend switched to Auto.");
+                    chkMultiGpu.Toggle();
+                    Assert.True(chkMultiGpu.IsChecked == true);
+
+                    SelectTab(win, "Video");
+                    SelectComboItemExact(session, WaitById(win, "cmbVideoCodec").AsComboBox(), "libx264");
+                    SelectComboItemExact(session, WaitById(win, "cmbPreset").AsComboBox(), "ultrafast");
+
+                    WaitById(win, "txtDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+                    InvokeButtonAsync(WaitById(win, "btnConvert"));
+                    WaitForCondition(() => ReadText(WaitById(win, "lblProgress")).Contains("1/1 converted", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(30),
+                        () => "Phase 6 FFmpeg fallback conversion did not finish: " + ReadText(WaitById(win, "lblProgress")));
+
+                    var outputs = Directory.GetFiles(outDir);
+                    Assert.Single(outputs);
+                    Assert.True(new FileInfo(outputs[0]).Length > 0);
+
+                    SelectTab(win, "Command & Log");
+                    var logText = ReadText(WaitById(win, "txtLog"));
+                    Assert.Contains("[Turbo GPU] Bypassed", logText, StringComparison.Ordinal);
+                    Assert.Contains("Falling back to FFmpeg", logText, StringComparison.Ordinal);
+                }
+
+                // 4) Inject an unsafe relative NvEncCPath and confirm settings persistence + unsafe path rejection on relaunch
+                var settingsPath = Path.Combine(dataDir, "settings.json");
+                var rawSettings = File.ReadAllText(settingsPath);
+                Assert.Contains("\"TurboGpuBackend\": \"AutoWhenInstalled\"", rawSettings, StringComparison.Ordinal);
+                Assert.Contains("\"UseMultiGpuVendorFeature\": true", rawSettings, StringComparison.Ordinal);
+
+                var injected = rawSettings.Replace("\"NvEncCPath\": null", "\"NvEncCPath\": \"relative\\\\NVEncC64.exe\"", StringComparison.Ordinal);
+                await File.WriteAllTextAsync(settingsPath, injected);
+
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    SelectTab(win2, "General");
+                    Assert.Contains("Auto when installed", ReadText(WaitById(win2, "cmbTurboGpuBackend")), StringComparison.OrdinalIgnoreCase);
+                    Assert.True(WaitById(win2, "chkMultiGpuVendor").AsCheckBox().IsChecked == true);
+
+                    InvokeButtonAsync(WaitById(win2, "btnTurboGpuSetup"));
+                    var about2 = WaitForDialog(session2, "AliHa");
+                    Assert.False(WaitById(about2, "btnClearNvEnc").IsEnabled);
+                    SendEscapeToDialog(about2);
+                    WaitUntilNoDialogs(session2);
+                }
+
+                _output.WriteLine("PASS: Phase 6 Turbo GPU UI controls, hardware gating, persistence, unsafe path rejection, and FFmpeg fallback verified");
+            }
+            finally
+            {
                 try { Directory.Delete(tempRoot, true); } catch { }
             }
         }
@@ -1810,7 +2274,8 @@ namespace AliHaFFMPEG.UiTests
         {
             var res = Retry.WhileNull(
                 () => root.FindFirstDescendant(cf => cf.ByAutomationId(automationId)),
-                TimeSpan.FromSeconds(timeoutSeconds));
+                TimeSpan.FromSeconds(timeoutSeconds),
+                ignoreException: true);
             Assert.True(res.Success && res.Result != null, $"Control '{automationId}' not found within {timeoutSeconds}s.");
             return res.Result;
         }
@@ -2046,14 +2511,17 @@ namespace AliHaFFMPEG.UiTests
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} General",
                 "cmbOutputFormat", "cmbOutputName", "txtTrimStart", "txtTrimEnd",
-                "cmbWorkerConcurrency", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger", "chkChunkedParallel");
+                "cmbWorkerConcurrency", "btnBenchmarkWorkers", "cmbHwPipeline", "chkHdrToneMap", "chkKeepOriginalIfLarger",
+                "cmbChunkingMode", "chkBackgroundMode", "cmbMp4FastStart", "cmbPerceptualMetric",
+                "cmbTurboGpuBackend", "btnTurboGpuSetup", "chkMultiGpuVendor");
 
             SelectTab(win, "Video");
             Wait.UntilInputIsProcessed();
             AssertControlsContained(tabs, $"{sizeLabel} Video",
                 "cmbVideoCodec", "cmbQualityMode", "cmbCrf", "txtVideoBitrate", "txtTargetSizeMB", "cmbTargetQuality",
                 "cmbPreset", "cmbScale", "cmbFps", "cmbPixFormat", "cmbProfile", "cmbLevel", "cmbTune",
-                "chkPreventUpscale", "chkTwoPass");
+                "chkPreventUpscale", "chkTwoPass", "cmbGpuQuality", "chkGpuSplitEncode", "chkGpuDeinterlace",
+                "chkPerceptualHevc", "chkAv1FastDecode");
 
             SelectTab(win, "Audio");
             Wait.UntilInputIsProcessed();

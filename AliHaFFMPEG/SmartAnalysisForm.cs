@@ -30,6 +30,7 @@ namespace AliHaFFMPEG
         private readonly IReadOnlyCollection<string> _workingHardwareEncoders;
         private readonly bool _useVmaf;
         private readonly bool _supportsVmafThreads;
+        private readonly EncoderCapabilities _capabilities;
 
         private CancellationTokenSource _cts;
         private Task _activeTask;
@@ -68,15 +69,31 @@ namespace AliHaFFMPEG
             IReadOnlyCollection<string> workingHardwareEncoders,
             bool useVmaf,
             bool supportsVmafThreads)
+            : this(ffmpegPath, ffprobePath, targetItems, baseSettings,
+                new EncoderCapabilities(
+                    availableEncoders: availableEncoders,
+                    availableFilters: useVmaf ? new[] { "libvmaf", "ssim" } : new[] { "ssim" },
+                    workingHardwareEncoders: workingHardwareEncoders,
+                    supportsVmafThreads: supportsVmafThreads))
+        {
+        }
+
+        public SmartAnalysisForm(
+            string ffmpegPath,
+            string ffprobePath,
+            IReadOnlyList<QueueItem> targetItems,
+            ConversionSettings baseSettings,
+            EncoderCapabilities capabilities)
         {
             _ffmpegPath = ffmpegPath;
             _ffprobePath = ffprobePath;
             _targetItems = targetItems ?? Array.Empty<QueueItem>();
             _baseSettings = baseSettings?.Clone() ?? new ConversionSettings();
-            _availableEncoders = availableEncoders;
-            _workingHardwareEncoders = workingHardwareEncoders;
-            _useVmaf = useVmaf;
-            _supportsVmafThreads = supportsVmafThreads;
+            _capabilities = capabilities ?? new EncoderCapabilities();
+            _availableEncoders = _capabilities.AvailableEncoders;
+            _workingHardwareEncoders = _capabilities.WorkingHardwareEncoders;
+            _useVmaf = _capabilities.AvailableFilters.Contains("libvmaf");
+            _supportsVmafThreads = _capabilities.SupportsVmafThreads;
 
             InitializeComponent();
             AppIcon.Apply(this);
@@ -86,6 +103,14 @@ namespace AliHaFFMPEG
             lvOptions.AutoFitColumnIndex = 1;
 
             cmbDepth.SelectedIndex = 1;
+            cmbPerceptualMetric.SelectedIndex = _baseSettings.PerceptualMetric switch
+            {
+                PerceptualMetricMode.Xpsnr => 1,
+                PerceptualMetricMode.Vmaf => 2,
+                PerceptualMetricMode.Ssim => 3,
+                _ => 0
+            };
+            chkSameContainer.Checked = false;
             if (_targetItems.Count > 5)
             {
                 cmbBatchStrategy.Items.Add("Sample 3 representative files (shared setting)");
@@ -137,6 +162,7 @@ namespace AliHaFFMPEG
             pnlOptionsCard.BackColor = hc ? SystemColors.Control : WorkbenchTheme.CardBg;
 
             lblDepth.ForeColor = hc ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
+            lblMetric.ForeColor = hc ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
             lblBatchStrategy.ForeColor = hc ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
             lblFilesTitle.ForeColor = hc ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
             lblOptionsTitle.ForeColor = hc ? SystemColors.ControlText : WorkbenchTheme.TextPrimary;
@@ -188,7 +214,7 @@ namespace AliHaFFMPEG
             colInputSize.Width = ScalePx(80);
             colSelectedOption.Width = ScalePx(198);
             colEstOutput.Width = ScalePx(136);
-            colQuality.Width = ScalePx(92);
+            colQuality.Width = ScalePx(114);
             colEstTime.Width = ScalePx(74);
             colStatus.Width = ScalePx(122);
             colFile.Width = ScalePx(220);
@@ -196,7 +222,7 @@ namespace AliHaFFMPEG
             colOptRole.Width = ScalePx(188);
             colOptOutput.Width = ScalePx(136);
             colOptRatio.Width = ScalePx(68);
-            colOptQuality.Width = ScalePx(98);
+            colOptQuality.Width = ScalePx(118);
             colOptTime.Width = ScalePx(78);
             colOptSettings.Width = ScalePx(360);
         }
@@ -291,6 +317,14 @@ namespace AliHaFFMPEG
                 2 => AnalysisDepth.Thorough,
                 _ => AnalysisDepth.Balanced
             };
+            var requestedMetric = cmbPerceptualMetric.SelectedIndex switch
+            {
+                1 => PerceptualMetricMode.Xpsnr,
+                2 => PerceptualMetricMode.Vmaf,
+                3 => PerceptualMetricMode.Ssim,
+                _ => PerceptualMetricMode.Auto
+            };
+            var keepSameContainer = chkSameContainer.Checked;
             var mode = _targetItems.Count > 5 && cmbBatchStrategy.SelectedIndex == 0
                 ? SmartBatchMode.SampleRepresentative
                 : SmartBatchMode.AnalyzeAll;
@@ -303,6 +337,8 @@ namespace AliHaFFMPEG
             _cts = new CancellationTokenSource();
 
             cmbDepth.Enabled = false;
+            cmbPerceptualMetric.Enabled = false;
+            chkSameContainer.Enabled = false;
             cmbBatchStrategy.Enabled = false;
             btnApplyPerFile.Enabled = false;
             btnApplyShared.Enabled = false;
@@ -346,10 +382,9 @@ namespace AliHaFFMPEG
                     _baseSettings,
                     depth,
                     mode,
-                    _availableEncoders,
-                    _workingHardwareEncoders,
-                    _useVmaf,
-                    _supportsVmafThreads,
+                    _capabilities,
+                    requestedMetric,
+                    keepSameContainer,
                     progress,
                     logProgress: null,
                     _cts.Token);
@@ -384,6 +419,8 @@ namespace AliHaFFMPEG
             }
 
             cmbDepth.Enabled = true;
+            cmbPerceptualMetric.Enabled = true;
+            chkSameContainer.Enabled = true;
             cmbBatchStrategy.Enabled = _targetItems.Count > 5;
             btnStartAnalyze.Enabled = true;
             btnStartAnalyze.Text = "&Re-analyze";
@@ -919,6 +956,10 @@ namespace AliHaFFMPEG
             if (string.Equals(opt.MetricName, "VMAF", StringComparison.OrdinalIgnoreCase))
             {
                 return string.Create(CultureInfo.InvariantCulture, $"VMAF {opt.QualityScore:0.0}");
+            }
+            if (string.Equals(opt.MetricName, "XPSNR", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"XPSNR {opt.QualityScore:0.0} dB");
             }
             return string.Create(CultureInfo.InvariantCulture, $"SSIM {opt.QualityScore:0.000}");
         }
