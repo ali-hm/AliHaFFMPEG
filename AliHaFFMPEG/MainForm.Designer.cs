@@ -127,7 +127,12 @@ namespace AliHaFFMPEG
             btnRemoveSelected = new ModernButton();
             btnRetryFailed = new ModernButton();
             btnOpenOutput = new ModernButton();
+            btnRepairMedia = new ModernButton();
             btnAbout = new ModernButton();
+            pnlRepairAlert = new System.Windows.Forms.Panel();
+            tlpRepairAlert = new System.Windows.Forms.TableLayoutPanel();
+            lblRepairAlert = new System.Windows.Forms.Label();
+            btnRepairBroken = new ModernButton();
             btnCopyCommand = new ModernButton();
             btnOpenLastLog = new ModernButton();
             btnFlagFaststart = new ModernButton();
@@ -214,6 +219,8 @@ namespace AliHaFFMPEG
             tlpIoBar.SuspendLayout();
             pnlQueueCard.SuspendLayout();
             tlpQueueCard.SuspendLayout();
+            pnlRepairAlert.SuspendLayout();
+            tlpRepairAlert.SuspendLayout();
             tlpQueueHeader.SuspendLayout();
             pnlQueueHost.SuspendLayout();
             pnlMediaFooter.SuspendLayout();
@@ -362,7 +369,7 @@ namespace AliHaFFMPEG
             // btnAddFiles
             // 
             btnAddFiles.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            btnAddFiles.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            btnAddFiles.Margin = new System.Windows.Forms.Padding(0, 0, 4, 0);
             btnAddFiles.Name = "btnAddFiles";
             btnAddFiles.Size = new System.Drawing.Size(94, 28);
             btnAddFiles.TabIndex = 0;
@@ -372,7 +379,7 @@ namespace AliHaFFMPEG
             // btnRemoveSelected
             // 
             btnRemoveSelected.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            btnRemoveSelected.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            btnRemoveSelected.Margin = new System.Windows.Forms.Padding(0, 0, 4, 0);
             btnRemoveSelected.Name = "btnRemoveSelected";
             btnRemoveSelected.Size = new System.Drawing.Size(124, 28);
             btnRemoveSelected.TabIndex = 1;
@@ -382,7 +389,7 @@ namespace AliHaFFMPEG
             // btnRetryFailed
             // 
             btnRetryFailed.Anchor = System.Windows.Forms.AnchorStyles.Left;
-            btnRetryFailed.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            btnRetryFailed.Margin = new System.Windows.Forms.Padding(0, 0, 4, 0);
             btnRetryFailed.Name = "btnRetryFailed";
             btnRetryFailed.Size = new System.Drawing.Size(98, 28);
             btnRetryFailed.TabIndex = 2;
@@ -399,13 +406,24 @@ namespace AliHaFFMPEG
             btnClearQueue.Text = "Clear &Queue";
             btnClearQueue.UseVisualStyleBackColor = true;
             // 
+            // btnRepairMedia
+            // 
+            btnRepairMedia.AccessibleName = "Repair corrupted media";
+            btnRepairMedia.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnRepairMedia.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
+            btnRepairMedia.Name = "btnRepairMedia";
+            btnRepairMedia.Size = new System.Drawing.Size(76, 28);
+            btnRepairMedia.TabIndex = 4;
+            btnRepairMedia.Text = "&Repair...";
+            btnRepairMedia.UseVisualStyleBackColor = true;
+            // 
             // btnAbout
             // 
             btnAbout.Anchor = System.Windows.Forms.AnchorStyles.Right;
-            btnAbout.Margin = new System.Windows.Forms.Padding(0, 0, 8, 0);
+            btnAbout.Margin = new System.Windows.Forms.Padding(0, 0, 6, 0);
             btnAbout.Name = "btnAbout";
             btnAbout.Size = new System.Drawing.Size(76, 28);
-            btnAbout.TabIndex = 4;
+            btnAbout.TabIndex = 5;
             btnAbout.Text = "&About";
             btnAbout.UseVisualStyleBackColor = true;
             // 
@@ -416,7 +434,7 @@ namespace AliHaFFMPEG
             btnConvert.Margin = new System.Windows.Forms.Padding(0);
             btnConvert.Name = "btnConvert";
             btnConvert.Size = new System.Drawing.Size(118, 30);
-            btnConvert.TabIndex = 5;
+            btnConvert.TabIndex = 6;
             btnConvert.Text = "&Convert";
             btnConvert.UseVisualStyleBackColor = true;
             // 
@@ -1692,6 +1710,8 @@ namespace AliHaFFMPEG
             btnRemoveSelected.Click += btnRemoveSelected_Click;
             btnRetryFailed.Click += btnRetryFailed_Click;
             btnClearQueue.Click += btnClearQueue_Click;
+            btnRepairMedia.Click += btnRepairMedia_Click;
+            btnRepairBroken.Click += btnRepairBroken_Click;
             btnAbout.Click += btnAbout_Click;
             btnConvert.Click += btnConvert_Click;
             txtFilePath.TextChanged += txtFilePath_TextChanged;
@@ -1838,7 +1858,7 @@ namespace AliHaFFMPEG
             // 
             tlpToolbar.AutoSize = true;
             tlpToolbar.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
-            tlpToolbar.ColumnCount = 7;
+            tlpToolbar.ColumnCount = 8;
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
@@ -1846,12 +1866,14 @@ namespace AliHaFFMPEG
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpToolbar.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
             tlpToolbar.Controls.Add(btnAddFiles, 0, 0);
             tlpToolbar.Controls.Add(btnRemoveSelected, 1, 0);
             tlpToolbar.Controls.Add(btnRetryFailed, 2, 0);
             tlpToolbar.Controls.Add(btnClearQueue, 3, 0);
-            tlpToolbar.Controls.Add(btnAbout, 5, 0);
-            tlpToolbar.Controls.Add(btnConvert, 6, 0);
+            tlpToolbar.Controls.Add(btnRepairMedia, 5, 0);
+            tlpToolbar.Controls.Add(btnAbout, 6, 0);
+            tlpToolbar.Controls.Add(btnConvert, 7, 0);
             tlpToolbar.Dock = System.Windows.Forms.DockStyle.Fill;
             tlpToolbar.Name = "tlpToolbar";
             tlpToolbar.RowCount = 1;
@@ -1947,6 +1969,53 @@ namespace AliHaFFMPEG
             pnlMediaFooter.Padding = new System.Windows.Forms.Padding(8, 4, 8, 4);
             pnlMediaFooter.TabIndex = 2;
             // 
+            // lblRepairAlert
+            // 
+            lblRepairAlert.Anchor = System.Windows.Forms.AnchorStyles.Left;
+            lblRepairAlert.AutoSize = true;
+            lblRepairAlert.Font = new System.Drawing.Font("Segoe UI", 8.5F, System.Drawing.FontStyle.Bold);
+            lblRepairAlert.Margin = new System.Windows.Forms.Padding(0, 2, 8, 2);
+            lblRepairAlert.Name = "lblRepairAlert";
+            lblRepairAlert.TabIndex = 0;
+            lblRepairAlert.Text = "";
+            // 
+            // btnRepairBroken
+            // 
+            btnRepairBroken.AccessibleName = "Repair corrupted queued files";
+            btnRepairBroken.Anchor = System.Windows.Forms.AnchorStyles.Right;
+            btnRepairBroken.Margin = new System.Windows.Forms.Padding(0);
+            btnRepairBroken.Name = "btnRepairBroken";
+            btnRepairBroken.Size = new System.Drawing.Size(124, 24);
+            btnRepairBroken.TabIndex = 1;
+            btnRepairBroken.Text = "Repair &Broken...";
+            btnRepairBroken.UseVisualStyleBackColor = true;
+            // 
+            // tlpRepairAlert
+            // 
+            tlpRepairAlert.AutoSize = true;
+            tlpRepairAlert.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            tlpRepairAlert.ColumnCount = 2;
+            tlpRepairAlert.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpRepairAlert.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            tlpRepairAlert.Controls.Add(lblRepairAlert, 0, 0);
+            tlpRepairAlert.Controls.Add(btnRepairBroken, 1, 0);
+            tlpRepairAlert.Dock = System.Windows.Forms.DockStyle.Fill;
+            tlpRepairAlert.Name = "tlpRepairAlert";
+            tlpRepairAlert.RowCount = 1;
+            tlpRepairAlert.RowStyles.Add(new System.Windows.Forms.RowStyle());
+            // 
+            // pnlRepairAlert
+            // 
+            pnlRepairAlert.AutoSize = true;
+            pnlRepairAlert.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            pnlRepairAlert.Controls.Add(tlpRepairAlert);
+            pnlRepairAlert.Dock = System.Windows.Forms.DockStyle.Fill;
+            pnlRepairAlert.Margin = new System.Windows.Forms.Padding(0);
+            pnlRepairAlert.Name = "pnlRepairAlert";
+            pnlRepairAlert.Padding = new System.Windows.Forms.Padding(8, 4, 8, 4);
+            pnlRepairAlert.TabIndex = 3;
+            pnlRepairAlert.Visible = false;
+            // 
             // tlpQueueCard
             // 
             tlpQueueCard.ColumnCount = 1;
@@ -1954,11 +2023,13 @@ namespace AliHaFFMPEG
             tlpQueueCard.Controls.Add(tlpQueueHeader, 0, 0);
             tlpQueueCard.Controls.Add(pnlQueueHost, 0, 1);
             tlpQueueCard.Controls.Add(pnlMediaFooter, 0, 2);
+            tlpQueueCard.Controls.Add(pnlRepairAlert, 0, 3);
             tlpQueueCard.Dock = System.Windows.Forms.DockStyle.Fill;
             tlpQueueCard.Name = "tlpQueueCard";
-            tlpQueueCard.RowCount = 3;
+            tlpQueueCard.RowCount = 4;
             tlpQueueCard.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpQueueCard.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            tlpQueueCard.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpQueueCard.RowStyles.Add(new System.Windows.Forms.RowStyle());
             tlpQueueCard.TabIndex = 0;
             // 
@@ -2470,6 +2541,10 @@ namespace AliHaFFMPEG
             pnlInspectorCard.PerformLayout();
             pnlMediaFooter.ResumeLayout(false);
             pnlMediaFooter.PerformLayout();
+            tlpRepairAlert.ResumeLayout(false);
+            tlpRepairAlert.PerformLayout();
+            pnlRepairAlert.ResumeLayout(false);
+            pnlRepairAlert.PerformLayout();
             pnlQueueHost.ResumeLayout(false);
             tlpQueueHeader.ResumeLayout(false);
             tlpQueueHeader.PerformLayout();
@@ -2618,7 +2693,12 @@ namespace AliHaFFMPEG
         private ModernButton btnRemoveSelected;
         private ModernButton btnRetryFailed;
         private ModernButton btnOpenOutput;
+        private ModernButton btnRepairMedia;
         private ModernButton btnAbout;
+        private System.Windows.Forms.Panel pnlRepairAlert;
+        private System.Windows.Forms.TableLayoutPanel tlpRepairAlert;
+        private System.Windows.Forms.Label lblRepairAlert;
+        private ModernButton btnRepairBroken;
         private ModernButton btnCopyCommand;
         private ModernButton btnOpenLastLog;
         private ModernButton btnFlagFaststart;

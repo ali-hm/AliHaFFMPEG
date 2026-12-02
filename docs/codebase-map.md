@@ -26,6 +26,7 @@ AliHaFFMPEG/
 │   ├── PresetBrowserForm.cs / .Designer.cs
 │   ├── PresetNameForm.cs / .Designer.cs / .resx
 │   ├── SmartAnalysisForm.cs / .Designer.cs # Pre-convert sample analyzer modal dialog
+│   ├── RepairMediaForm.cs / .Designer.cs # Corrupted media diagnosis, multi-tier repair & missing-moov recovery dialog
 │   ├── AppIcon.cs                  # Embedded icon loader ("AliHaFFMPEG.app.ico")
 │   ├── ConversionItem.cs           # QueueItem DTO + QueueStatus enum
 │   ├── Assets/
@@ -52,6 +53,7 @@ AliHaFFMPEG/
 │   ├── FfmpegArgValidator.cs       # Option/bitrate/fps/CRF/ExtraArgs validation, tokenization & ToggleExtraArg
 │   ├── FfmpegLocator.cs            # App directory + qualified PATH tool discovery
 │   ├── MediaInfoReader.cs          # ffprobe invocation & stream/format JSON parsing
+│   ├── MediaRepair.cs              # Corrupted media diagnosis, multi-tier repair escalation & pure-.NET ISO BMFF carving
 │   ├── ProcessRunner.cs            # Async process capture with bounded pipes, timeout, cancellation
 │   ├── ProgressParser.cs           # ffmpeg -progress pipe:1 line parser
 │   ├── TimeParser.cs               # Trim timestamp parsing & duration formatting
@@ -59,8 +61,8 @@ AliHaFFMPEG/
 │   ├── Downloader.cs               # Shared HTTPS client, redirect checks, FfmpegManager zip install + rollback
 │   ├── NativeGpuBackend.cs         # Optional Rigaya NVEncC/QSVEncC/VCEEncC discovery, verified downloader, CLI routing & FFmpeg fallback
 │   └── AppUpdater.cs               # AppVersion, SHA256 verification, atomic writes, batch self-updater
-├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Test Project (net10.0, 370 tests)
-├── AliHaFFMPEG.UiTests/            # FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 19 tests)
+├── AliHaFFMPEG.Core.Tests/         # Headless xUnit Unit & Integration Test Project (net10.0, 385 tests)
+├── AliHaFFMPEG.UiTests/            # On-Demand FlaUI.UIA3 Live Desktop Test Project (net10.0-windows, 20 tests)
 ├── scripts/
 │   ├── Build-SparsePackage.ps1     # Build-time generator for AppxManifest.xml & AliHaFFMPEG.msix sidecars
 │   ├── release.ps1                 # Local / Remote release bump (auto SemVer or explicit -Version), test gate, tag, zip/checksum, gh release
@@ -72,7 +74,7 @@ AliHaFFMPEG/
 │   ├── codebase-map.md             # This repository navigation and impact guide
 │   ├── full-independent-software-audit.md
 │   ├── audit/                      # Audit phase artifacts (state, coverage, findings, fixes, tests, verdict)
-│   └── screenshots/                # README UI screenshots (general-tab, video-tab, audio-tab, subtitle-tab, advanced-tab, command-and-log, smart-analysis)
+│   └── screenshots/                # README UI screenshots (general-tab, video-tab, audio-tab, subtitle-tab, advanced-tab, command-and-log, smart-analysis, repair-media)
 ├── anti-slop/                      # Prior UI/code antislop audit ledger & report
 ├── AGENTS.md                       # Repository rules, antislop workflow, risk policy, completion criteria
 ├── DESIGN.md                       # WinForms visual system, dial, palette, WCAG AA ratios, accessibility
@@ -105,7 +107,8 @@ AliHaFFMPEG/
 | `FfmpegArgValidator.cs` | `FfmpegArgValidator` (`TokenizeExtraArgs`, `SanitizeExtraArgs`, `ToggleExtraArg`, `RequireSafe*`) | Guards option tokens, bitrates, FPS, scale height, CRF, and balanced `ExtraArgs` quoting | `CommandBuilder`, `CompatibilityChecker`, `MainForm` | `SecurityValidatorTests.cs` |
 | `FfmpegLocator.cs` | `FfmpegLocator.FindTool` | Resolves `ffmpeg.exe` / `ffprobe.exe` in app dir or fully qualified `PATH` entries | `MainForm`, `AboutForm` | `NetworkAndInstallRegressionTests.cs` |
 | `MediaInfoReader.cs` | `MediaInfo`, `MediaInfoReader` | Runs `ffprobe` (`-of json`), parses duration, streams, FPS, pixel format/HDR, audio channels, size, and compact size/ratio summaries (`FormatCompactSavings`) | `MainForm`, `CompatibilityChecker` | `ParserTests.cs` |
-| `ProcessRunner.cs` | `CaptureResult`, `ProcessRunner` (`CaptureAsync`, `CaptureStdoutAsync`) | Subprocess runner using `ArgumentList` and bounded pipe draining | `EncoderCatalog`, `MediaInfoReader`, `FfmpegManager` | `NetworkAndInstallRegressionTests.cs`, `ParserTests.cs` |
+| `ProcessRunner.cs` | `CaptureResult`, `ProcessRunner` (`CaptureAsync`, `CaptureStdoutAsync`) | Subprocess runner using `ArgumentList` and bounded pipe draining | `EncoderCatalog`, `MediaInfoReader`, `MediaRepair`, `FfmpegManager` | `NetworkAndInstallRegressionTests.cs`, `ParserTests.cs` |
+| `MediaRepair.cs` | `RepairFailureKind`, `RepairTier`, `RepairOutcomeStatus`, `RepairContainer`, `RepairDiagnosis`, `RepairOptions`, `RepairProgress`, `RepairVerificationResult`, `RepairResult`, `ReferenceStreamProfile`, `IsoBmffBoxSpan`, `IsoBmffScanResult`, `MediaRepair` | Corrupted media diagnosis, non-destructive multi-tier escalation (Tier 1 lossless remux, Tier 2 tolerant re-encode, Tier 3 track salvage/Annex-B re-wrap), playback verification, and pure-.NET ISO BMFF `mdat` H.264/HEVC + ADTS AAC carving for `moov`-less files | `MainForm`, `RepairMediaForm`, `ConversionItem` | `MediaRepairTests.cs` |
 | `ProgressParser.cs` | `ProgressLine`, `ProgressParser.Parse` | Parses `out_time_us`, `out_time_ms`, `out_time`, `speed` from `-progress pipe:1` | `MainForm` | `ParserTests.cs` |
 | `TimeParser.cs` | `TimeParser` (`ParseTimeString`, `FormatSeconds`, `FormatDuration`) | Parses `HH:MM:SS(.ms)` / seconds and formats invariant FFmpeg timestamps | `CommandBuilder`, `ProgressParser`, `MainForm` | `ParserTests.cs` |
 | `UpdateChecker.cs` | `UpdateInfo`, `UpdateChecker` | Queries GitHub latest release, validates `owner/repo`, filters prereleases/drafts, matches `SHA256SUMS.txt` | `MainForm`, `AboutForm`, `Downloader` | `CompatibilityAndUpdateTests.cs`, `NetworkAndInstallRegressionTests.cs` |
@@ -117,21 +120,22 @@ AliHaFFMPEG/
 |---|---|---|---|
 | `Program.cs` | `Program` | Entry point, `HighDpiMode.SystemAware`, profile-scoped single-instance pipe/mutex coordination, global exception dialog hooks | `MainForm`, `SingleInstanceChannel` |
 | `WorkbenchTheme.cs` | `WorkbenchTheme` | Dark Studio palette tokens, DWM dark titlebar, control styling dispatch, High Contrast fallback | All forms, `ModernControls` |
-| `ModernControls.cs` | `ModernTabControl`, `ModernButton`, `ModernComboBox`, `ModernTextBox`, `ModernRichTextBox`, `ModernListView`, `ModernListBox`, `ModernProgressBar`, `ModernCheckBox`, `ModernCardPanel` | Pure `.NET 10` custom-painted Dark Studio WinForms controls, `uxtheme` dark scrollbars, and High Contrast fallback | `WorkbenchTheme`, `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm` |
-| `MainForm.cs` / `.Designer.cs` | `MainForm`, `CRFItem`, `UiSettings` | Queue orchestration (`Est. / Output` estimates + background probes + proportional columns), whole-workbench drag-drop & `txtDestFolder` folder drop, CLI/IPC path intake, `Settings` bindings, `presets.json`/`settings.json`, conversion runner, High Contrast theming | All `Core` modules, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `AppIcon` |
+| `ModernControls.cs` | `ModernTabControl`, `ModernButton`, `ModernComboBox`, `ModernTextBox`, `ModernRichTextBox`, `ModernListView`, `ModernListBox`, `ModernProgressBar`, `ModernCheckBox`, `ModernCardPanel` | Pure `.NET 10` custom-painted Dark Studio WinForms controls, `uxtheme` dark scrollbars, and High Contrast fallback | `WorkbenchTheme`, `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `RepairMediaForm` |
+| `MainForm.cs` / `.Designer.cs` | `MainForm`, `CRFItem`, `UiSettings` | Queue orchestration (`Est. / Output` estimates, background probes + broken-media alert banner `pnlRepairAlert`), toolbar `Repair...` trigger, whole-workbench drag-drop & `txtDestFolder` folder drop, CLI/IPC path intake, `Settings` bindings, `presets.json`/`settings.json`, conversion runner, High Contrast theming | All `Core` modules, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `SmartAnalysisForm`, `RepairMediaForm`, `AppIcon` |
 | `AboutForm.cs` / `.Designer.cs` | `AboutForm` | Version/ffmpeg readout, update check/download/install trigger, FFmpeg downloader, opt-in Explorer context menu toggle | `AppVersion`, `UpdateChecker`, `Downloader`, `FfmpegManager`, `AppUpdater`, `FfmpegLocator`, `ExplorerContextMenu` |
 | `PresetBrowserForm.cs` / `.Designer.cs` | `PresetBrowserForm` | Modal searchable/browsable list of all `21` built-in presets | `BuiltInPresets`, `MainForm`, `AppIcon` |
 | `PresetNameForm.cs` / `.Designer.cs` | `PresetNameForm` | Modal dialog validating non-blank custom preset names | `MainForm`, `AppIcon` |
-| `ConversionItem.cs` | `QueueStatus`, `QueueItem` | Per-file queue status (`Pending`/`Converting`/`Done`/`Failed`/`Canceled`), media metadata, `OverrideSettings`/`OverrideLabel`/`OverrideSummaryTooltip`, `InputSizeBytes`/`OutputSizeBytes`/`ProbeAttempted`, error text | `MainForm`, `SmartAnalysisForm` |
+| `RepairMediaForm.cs` / `.Designer.cs` | `RepairMediaForm` | Modal dialog for diagnosing broken/missing-`moov` media, configuring escalation tier / target container / reference clip / destination folder, streaming repair progress/logs, and promoting non-destructive outputs | `MediaRepair`, `MainForm`, `WorkbenchTheme`, `ModernControls`, `AppIcon` |
+| `ConversionItem.cs` | `QueueStatus`, `QueueItem` | Per-file queue status (`Pending`/`Converting`/`Done`/`Failed`/`Canceled`), media metadata, `OverrideSettings`/`OverrideLabel`/`OverrideSummaryTooltip`, `RepairDiagnosis`, `InputSizeBytes`/`OutputSizeBytes`/`ProbeAttempted`, error text | `MainForm`, `SmartAnalysisForm` |
 | `AppIcon.cs` | `AppIcon` | Loads embedded `AliHaFFMPEG.app.ico` (with loose-file fallback) onto all forms | All forms |
 
 ### Tests & Automation
 
 | Project / Area | Files | Scope |
 |---|---|---|
-| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `NativeGpuBackendTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `370` headless unit/integration tests covering Core logic, concurrency & GPU pipeline args, HDR/10-bit/loudnorm/`libvvenc`/`*_mf`, chunked encoding & `queue-state.json` recovery, perceptual search & multi-setting smart batch analysis (`QualityOptimizer`), optional Rigaya Turbo GPU hardware gating, SHA-256/`tar.exe` archive validation, CLI mapping & progress parsing (`NativeGpuBackend`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
-| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `19` live `FlaUI.UIA3` desktop click-through suites exercising `AliHaFFMPEG.exe` (including parallel batch workers, HW pipeline, HDR tone-map/preservation, Keep-Original bloat guard, 2-pass loudnorm, chunked parallel encoding, queue Restore/Discard recovery, `SmartAnalysisForm`, and Rigaya Turbo GPU hardware gating/persistence/fallback) with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
-| CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation, SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
+| `AliHaFFMPEG.Core.Tests` | `CommandBuilderTests.cs`, `MoreCommandBuilderTests.cs`, `CompatibilityAndUpdateTests.cs`, `BuiltInPresetsTests.cs`, `CatalogTests.cs`, `ExplorerAndDragDropTests.cs`, `MediaRepairTests.cs`, `ParserTests.cs`, `QualityOptimizerTests.cs`, `NativeGpuBackendTests.cs`, `SecurityValidatorTests.cs`, `AppUpdaterScriptTests.cs`, `AppVersionTests.cs`, `FfmpegManagerTests.cs`, `NetworkAndInstallRegressionTests.cs` | `385` headless unit/integration tests covering Core logic, concurrency & GPU pipeline args, HDR/10-bit/loudnorm/`libvvenc`/`*_mf`, chunked encoding & `queue-state.json` recovery, perceptual search & multi-setting smart batch analysis (`QualityOptimizer`), corrupted media diagnosis/repair & pure-.NET ISO BMFF carving (`MediaRepair`), optional Rigaya Turbo GPU hardware gating, SHA-256/`tar.exe` archive validation, CLI mapping & progress parsing (`NativeGpuBackend`), locales (`sv-SE`/`de-DE`), mocked HTTP (`StubHttpHandler`), archive security, isolated registry/IPC, sparse-package `.msix`/COM selection, and `cmd.exe /c` batch abort |
+| `AliHaFFMPEG.UiTests` | `WinFormsClickThroughTests.cs` (`AppSession`, `WinFormsClickThroughTests`) | `20` on-demand live `FlaUI.UIA3` desktop click-through suites (run manually or via CI `workflow_dispatch`, excluded from automatic dev/`push` pipelines) exercising `AliHaFFMPEG.exe` (including parallel batch workers, HW pipeline, HDR tone-map/preservation, Keep-Original bloat guard, 2-pass loudnorm, chunked parallel encoding, queue Restore/Discard recovery, `SmartAnalysisForm`, `RepairMediaForm` Tier 1/2/missing-`moov` recovery & alert banner, and Rigaya Turbo GPU hardware gating/persistence/fallback) with `ALIHA_DATA_DIR` / `ALIHA_EXPLORER_REG_SUBKEY` isolation and real `ffmpeg.exe` |
+| CI & Release Scripts | `.github/workflows/build-and-test.yml`, `.github/workflows/release.yml`, `scripts/release.ps1`, `scripts/Get-NextVersion.ps1`, `scripts/Get-ReleaseNotes.ps1`, `scripts/capture-screenshots.ps1` | CI validation (Core tests automatic on `push`/`PR`; `UiTests` gated behind `workflow_dispatch`), SemVer auto-bump, single-file `win-x64` packaging, changelog generation, and GitHub Release publishing |
 
 ---
 
@@ -140,9 +144,9 @@ AliHaFFMPEG/
 | If modifying... | Also check... | Required validation |
 |---|---|---|
 | `CommandBuilder`, `CompatibilityChecker`, `FfmpegArgValidator`, catalogs, parsers | `MainForm.BuildParams`, `MainForm.ApplyCodecAndContainerLists`, `CompatibilityAndUpdateTests`, `MoreCommandBuilderTests` | `dotnet build AliHaFFMPEG.sln -c Release` + `dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build` |
-| `BuiltInPresets` or `ContainerCatalog` | `MainForm` preset dropdowns/descriptions, `PresetBrowserForm`, `WinFormsClickThroughTests` (expected preset counts/names), `README.md` | Build + `Core.Tests` + `UiTests` |
+| `BuiltInPresets` or `ContainerCatalog` | `MainForm` preset dropdowns/descriptions, `PresetBrowserForm`, `WinFormsClickThroughTests` (expected preset counts/names), `README.md` | Build + `Core.Tests` (+ `UiTests` on demand) |
 | `Downloader`, `AppUpdater`, `UpdateChecker`, `FfmpegLocator`, `ProcessRunner` | `AboutForm`, `MainForm` startup/update/shutdown hooks, `NetworkAndInstallRegressionTests`, `AppUpdaterScriptTests`, `AGENTS.md` High-risk rules | Build + `Core.Tests` + independent diff review |
-| `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `WorkbenchTheme`, `ModernControls`, `*.Designer.cs` | `DESIGN.md` palette/dials, `TabIndex`, `AccessibleName` / `AccessibleDescription`, `HighContrast` colors, `WinFormsClickThroughTests` AutomationIds | Build + `Core.Tests` + `UiTests` (`FlaUI.UIA3`) + `contrast-check.py` |
+| `MainForm`, `AboutForm`, `PresetBrowserForm`, `PresetNameForm`, `WorkbenchTheme`, `ModernControls`, `*.Designer.cs` | `DESIGN.md` palette/dials, `TabIndex`, `AccessibleName` / `AccessibleDescription`, `HighContrast` colors, `WinFormsClickThroughTests` AutomationIds | Build + `Core.Tests` + `contrast-check.py` (+ `UiTests` on demand) |
 | `AliHaFFMPEG.csproj` `<Version>` or `scripts/release.ps1` / `.github/workflows/release.yml` | `AppVersionTests`, `scripts/Get-ReleaseNotes.ps1`, `AliHaFFMPEG/publish commands.txt`, `README.md` | Build + `Core.Tests` + `./scripts/Get-ReleaseNotes.ps1` dry check |
 
 ### Call-Graph Hotspots (`codebase-memory-mcp`)

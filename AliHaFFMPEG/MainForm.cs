@@ -99,6 +99,9 @@ namespace AliHaFFMPEG
         private string _lastRunArgs;
         private string _lastLogFile;
         private string _lastOutputPath;
+        private string _lastRepairTier;
+        private string _lastRepairContainer;
+        private string _lastRepairReferencePath;
 
         private sealed class ItemRunOutcome
         {
@@ -208,8 +211,18 @@ namespace AliHaFFMPEG
 
             lblPresetModified.BackColor = highContrast ? SystemColors.Highlight : WorkbenchTheme.BadgeModifiedBg;
             lblPresetModified.ForeColor = highContrast ? SystemColors.HighlightText : WorkbenchTheme.BadgeModifiedFg;
+            if (pnlRepairAlert != null && !pnlRepairAlert.IsDisposed)
+            {
+                pnlRepairAlert.BackColor = highContrast ? SystemColors.Info : WorkbenchTheme.BadgeModifiedBg;
+            }
+            if (lblRepairAlert != null && !lblRepairAlert.IsDisposed)
+            {
+                lblRepairAlert.ForeColor = highContrast ? SystemColors.InfoText : WorkbenchTheme.BadgeModifiedFg;
+            }
 
             WorkbenchTheme.StylePrimaryButton(btnConvert, highContrast);
+            WorkbenchTheme.StyleSecondaryButton(btnRepairMedia, highContrast);
+            WorkbenchTheme.StyleSecondaryButton(btnRepairBroken, highContrast);
             WorkbenchTheme.ConfigureInspectorTabs(tabs, highContrast);
             RefreshQuickFlagChips();
 
@@ -217,9 +230,25 @@ namespace AliHaFFMPEG
             {
                 if (lvi.Tag is QueueItem item)
                 {
-                    lvi.ForeColor = GetQueueStatusColor(item.Status, highContrast);
+                    lvi.ForeColor = GetQueueItemColor(item, highContrast);
                 }
             }
+        }
+
+        private static Color GetQueueItemColor(QueueItem item, bool highContrast)
+        {
+            if (highContrast)
+            {
+                return SystemColors.WindowText;
+            }
+            if (item != null &&
+                item.Status == QueueStatus.Pending &&
+                item.RepairDiagnosis != null &&
+                item.RepairDiagnosis.FailureKind != RepairFailureKind.Healthy)
+            {
+                return WorkbenchTheme.StatusFailed;
+            }
+            return GetQueueStatusColor(item?.Status ?? QueueStatus.Pending, highContrast);
         }
 
         private static Color GetQueueStatusColor(QueueStatus status, bool highContrast)
@@ -641,6 +670,143 @@ namespace AliHaFFMPEG
         private void btnAbout_Click(object sender, EventArgs e)
         {
             ShowAboutDialog();
+        }
+
+        private void btnRepairMedia_Click(object sender, EventArgs e)
+        {
+            if (converting || _encoderDetecting)
+            {
+                return;
+            }
+
+            var seeds = new List<string>();
+            if (lstQueue.SelectedItems.Count > 0)
+            {
+                foreach (ListViewItem lvi in lstQueue.SelectedItems)
+                {
+                    if (lvi.Tag is QueueItem qi && !string.IsNullOrWhiteSpace(qi.InputPath))
+                    {
+                        seeds.Add(qi.InputPath);
+                    }
+                }
+            }
+            else if (_queue.Count > 0)
+            {
+                seeds.AddRange(_queue.Select(x => x.InputPath));
+            }
+            else if (!string.IsNullOrWhiteSpace(txtFilePath.Text) && File.Exists(txtFilePath.Text.Trim()))
+            {
+                seeds.Add(txtFilePath.Text.Trim());
+            }
+
+            OpenRepairDialog(seeds);
+        }
+
+        private void btnRepairBroken_Click(object sender, EventArgs e)
+        {
+            if (converting || _encoderDetecting)
+            {
+                return;
+            }
+
+            var broken = _queue
+                .Where(x => x.Status == QueueStatus.Pending &&
+                            x.RepairDiagnosis != null &&
+                            x.RepairDiagnosis.FailureKind != RepairFailureKind.Healthy)
+                .Select(x => x.InputPath)
+                .ToList();
+            OpenRepairDialog(broken);
+        }
+
+        private void OpenRepairDialog(IReadOnlyList<string> seedFiles)
+        {
+            var dest = !string.IsNullOrWhiteSpace(txtDestFolder.Text) &&
+                       Path.IsPathFullyQualified(txtDestFolder.Text.Trim()) &&
+                       Directory.Exists(txtDestFolder.Text.Trim())
+                ? txtDestFolder.Text.Trim()
+                : null;
+
+            using var dlg = new RepairMediaForm(
+                _ffmpegPath,
+                _ffprobePath,
+                seedFiles,
+                dest,
+                _lastRepairTier,
+                _lastRepairContainer,
+                _lastRepairReferencePath);
+
+            dlg.ShowDialog(this);
+
+            _lastRepairTier = dlg.SelectedTier.ToString();
+            _lastRepairContainer = dlg.SelectedContainer.ToString();
+            _lastRepairReferencePath = string.IsNullOrWhiteSpace(dlg.SelectedReferencePath)
+                ? null
+                : dlg.SelectedReferencePath;
+            SaveUiSettings();
+
+            var estimateSettings = GetEstimateSettings();
+            var anyUpdated = false;
+            foreach (var res in dlg.CompletedResults)
+            {
+                var succeeded = res.Status == RepairOutcomeStatus.RepairedLossless ||
+                                res.Status == RepairOutcomeStatus.RepairedReencoded ||
+                                res.Status == RepairOutcomeStatus.SalvagedPartial;
+                if (!succeeded || string.IsNullOrEmpty(res.OutputPath))
+                {
+                    continue;
+                }
+
+                _lastOutputPath = res.OutputPath;
+                var updatedMatches = _queue.Where(x =>
+                    x.Status != QueueStatus.Converting &&
+                    string.Equals(x.InputPath, res.InputPath, StringComparison.OrdinalIgnoreCase)).ToList();
+                foreach (var matchingItem in updatedMatches)
+                {
+                    matchingItem.RepairDiagnosis = null;
+                    matchingItem.Error = null;
+                    matchingItem.Status = QueueStatus.Done;
+                    matchingItem.OutputPath = res.OutputPath;
+                    matchingItem.OutputSizeBytes = res.Verification?.OutputSizeBytes;
+                    matchingItem.ResultSummary = res.Summary;
+                    RefreshQueueRow(matchingItem, estimateSettings);
+                    anyUpdated = true;
+                }
+            }
+
+            if (anyUpdated)
+            {
+                UpdateRepairAlertBanner();
+                SaveQueueState();
+                lblProgress.Text = $"Repair finished -> {Path.GetFileName(_lastOutputPath)}";
+            }
+        }
+
+        private void UpdateRepairAlertBanner()
+        {
+            if (pnlRepairAlert == null || pnlRepairAlert.IsDisposed ||
+                lblRepairAlert == null || lblRepairAlert.IsDisposed)
+            {
+                return;
+            }
+
+            var broken = _queue
+                .Where(x => x.Status == QueueStatus.Pending &&
+                            x.RepairDiagnosis != null &&
+                            x.RepairDiagnosis.FailureKind != RepairFailureKind.Healthy &&
+                            (x.RepairDiagnosis.IsRecoverable || x.RepairDiagnosis.RequiresReferenceClip))
+                .ToList();
+
+            if (converting || broken.Count == 0)
+            {
+                pnlRepairAlert.Visible = false;
+                return;
+            }
+
+            var missingMoovCount = broken.Count(x => x.RepairDiagnosis.RequiresReferenceClip);
+            lblRepairAlert.Text = missingMoovCount > 0
+                ? $"{broken.Count} broken file(s) detected ({missingMoovCount} missing moov index) - use Repair Broken to recover."
+                : $"{broken.Count} damaged file(s) detected in queue - use Repair Broken to recover.";
+            pnlRepairAlert.Visible = true;
         }
 
         private async Task CheckForUpdatesSilentlyAsync()
@@ -1861,6 +2027,15 @@ namespace AliHaFFMPEG
             {
                 btnClearOverrides.Enabled = !converting && _queue.Any(x => x.OverrideSettings != null);
             }
+            if (btnRepairMedia != null && !btnRepairMedia.IsDisposed)
+            {
+                btnRepairMedia.Enabled = !converting && !_encoderDetecting;
+            }
+            if (btnRepairBroken != null && !btnRepairBroken.IsDisposed)
+            {
+                btnRepairBroken.Enabled = !converting && !_encoderDetecting;
+            }
+            UpdateRepairAlertBanner();
         }
 
         #endregion
@@ -2265,7 +2440,8 @@ namespace AliHaFFMPEG
                 info = null;
             }
 
-            if (IsDisposed || Disposing || _closingConfirmed)
+            if (IsDisposed || Disposing || _closingConfirmed ||
+                item.Status != QueueStatus.Pending || !_queue.Contains(item))
             {
                 return;
             }
@@ -2273,6 +2449,7 @@ namespace AliHaFFMPEG
             item.ProbeAttempted = true;
             if (info != null)
             {
+                item.RepairDiagnosis = null;
                 item.SourceInfo = info;
                 item.TotalSeconds = info.DurationSeconds;
                 item.AudioBitrateKbps = info.AudioBitrateKbps;
@@ -2283,10 +2460,37 @@ namespace AliHaFFMPEG
                     item.InputSizeBytes = info.FileSizeBytes;
                 }
             }
+            else if (File.Exists(item.InputPath) && !_closingConfirmed && !_formCts.IsCancellationRequested)
+            {
+                try
+                {
+                    var diag = await MediaRepair.DiagnoseAsync(_ffprobePath, item.InputPath, _formCts.Token)
+                        .ConfigureAwait(true);
+                    if (IsDisposed || Disposing || _closingConfirmed ||
+                        item.Status != QueueStatus.Pending || !_queue.Contains(item))
+                    {
+                        return;
+                    }
 
-            if (_queue.Contains(item))
+                    if (diag != null && diag.FailureKind != RepairFailureKind.Healthy)
+                    {
+                        item.RepairDiagnosis = diag;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch
+                {
+                }
+            }
+
+            if (!IsDisposed && !Disposing && !_closingConfirmed &&
+                item.Status == QueueStatus.Pending && _queue.Contains(item))
             {
                 RefreshQueueRow(item, GetEstimateSettings());
+                UpdateRepairAlertBanner();
             }
         }
 
@@ -2367,9 +2571,13 @@ namespace AliHaFFMPEG
                     }
                 }
             }
-            else if (!string.IsNullOrEmpty(item.ResultSummary))
+            if (!string.IsNullOrEmpty(item.ResultSummary))
             {
                 tip += Environment.NewLine + item.ResultSummary;
+            }
+            if (item.RepairDiagnosis != null && !string.IsNullOrEmpty(item.RepairDiagnosis.UserSummary))
+            {
+                tip += Environment.NewLine + item.RepairDiagnosis.UserSummary;
             }
 
             if (!string.IsNullOrEmpty(item.Error))
@@ -2494,7 +2702,11 @@ namespace AliHaFFMPEG
                     QueueStatus.KeptOriginal => "Kept original",
                     QueueStatus.Failed => string.IsNullOrEmpty(item.Error) ? "Failed" : "Failed: " + item.Error,
                     QueueStatus.Canceled => "Canceled" + chunkSuffix,
-                    _ => "Pending" + chunkSuffix
+                    _ => item.RepairDiagnosis != null && item.RepairDiagnosis.FailureKind != RepairFailureKind.Healthy
+                        ? (item.RepairDiagnosis.RequiresReferenceClip
+                            ? "Missing moov (Repair?)"
+                            : (item.RepairDiagnosis.IsRecoverable ? "Damaged (Repair?)" : "Unrecoverable"))
+                        : "Pending" + chunkSuffix
                 };
                 var status = !string.IsNullOrEmpty(item.OverrideLabel)
                     ? $"{baseStatus} [{item.OverrideLabel}]"
@@ -2508,7 +2720,7 @@ namespace AliHaFFMPEG
                 {
                     lvi.SubItems[2].Text = status;
                 }
-                lvi.ForeColor = GetQueueStatusColor(item.Status, highContrast);
+                lvi.ForeColor = GetQueueItemColor(item, highContrast);
                 lvi.ToolTipText = BuildQueueRowToolTip(item, settings);
             }
         }
@@ -6463,6 +6675,9 @@ namespace AliHaFFMPEG
             public string NvEncCPath { get; set; }
             public string QsvEncCPath { get; set; }
             public string VceEncCPath { get; set; }
+            public string LastRepairTier { get; set; }
+            public string LastRepairContainer { get; set; }
+            public string LastRepairReferencePath { get; set; }
         }
 
         private void LoadUiSettings()
@@ -6591,6 +6806,26 @@ namespace AliHaFFMPEG
                 _vceEncCPath = NativeGpuBackend.IsSafeConfiguredExecutablePath(s.VceEncCPath)
                     ? Path.GetFullPath(s.VceEncCPath.Trim())
                     : null;
+                _lastRepairTier = s.LastRepairTier;
+                _lastRepairContainer = s.LastRepairContainer;
+                var refCandidate = s.LastRepairReferencePath?.Trim();
+                if (!string.IsNullOrWhiteSpace(refCandidate) &&
+                    refCandidate.IndexOf('\0') < 0 &&
+                    Path.IsPathFullyQualified(refCandidate))
+                {
+                    try
+                    {
+                        _lastRepairReferencePath = Path.GetFullPath(refCandidate);
+                    }
+                    catch
+                    {
+                        _lastRepairReferencePath = null;
+                    }
+                }
+                else
+                {
+                    _lastRepairReferencePath = null;
+                }
 
                 var repo = s.UpdateRepository?.Trim();
                 if (!string.IsNullOrEmpty(repo) &&
@@ -6678,7 +6913,10 @@ namespace AliHaFFMPEG
                     UseMultiGpuVendorFeature = chkMultiGpuVendor.Checked,
                     NvEncCPath = _nvEncCPath,
                     QsvEncCPath = _qsvEncCPath,
-                    VceEncCPath = _vceEncCPath
+                    VceEncCPath = _vceEncCPath,
+                    LastRepairTier = _lastRepairTier,
+                    LastRepairContainer = _lastRepairContainer,
+                    LastRepairReferencePath = _lastRepairReferencePath
                 };
                 AppUpdater.WriteFileAtomically(Path.Combine(PresetsDir, "settings.json"), JsonSerializer.Serialize(s, JsonWriteOptions));
             }

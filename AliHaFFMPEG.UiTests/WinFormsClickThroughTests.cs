@@ -1,12 +1,15 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using AliHaFFMPEG.Core;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
@@ -2121,6 +2124,200 @@ namespace AliHaFFMPEG.UiTests
             }
         }
 
+        [Fact]
+        public async Task ClickThrough_CorruptedMediaRepair_TierEscalation_AndMoovRecovery()
+        {
+            var ffmpeg = AppSession.LocateFfmpeg();
+            Assert.False(string.IsNullOrEmpty(ffmpeg), "ffmpeg.exe is required for Repair UI tests.");
+            var ffprobe = Path.Combine(Path.GetDirectoryName(ffmpeg), "ffprobe.exe");
+            Assert.True(File.Exists(ffprobe), "ffprobe.exe is required for Repair UI tests.");
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "aliha_010_repair_ui_" + Guid.NewGuid().ToString("N"));
+            var dataDir = Path.Combine(tempRoot, "data");
+            var outDir = Path.Combine(tempRoot, "repaired");
+            Directory.CreateDirectory(dataDir);
+            Directory.CreateDirectory(outDir);
+
+            try
+            {
+                // 1) Synthesize healthy reference MP4 + healthy MKV
+                var goodMp4 = Path.Combine(tempRoot, "good_ref.mp4");
+                CreateSampleClip(ffmpeg, goodMp4, durationSeconds: 1.0, size: "320x240");
+
+                var healthyMkv = Path.Combine(tempRoot, "healthy.mkv");
+                await ProcessRunner.CaptureAsync(ffmpeg, new[] { "-y", "-i", goodMp4, "-c", "copy", healthyMkv }, 15_000, CancellationToken.None);
+                Assert.True(File.Exists(healthyMkv));
+
+                // Create truncated MKV (Tier 1 lossless recovery target) and moov-stripped MP4 (Reference Recovery target)
+                var brokenMkv = Path.Combine(tempRoot, "broken_tail.mkv");
+                var mkvBytes = await File.ReadAllBytesAsync(healthyMkv);
+                var truncLen = Math.Max(4096, (int)(mkvBytes.Length * 0.65));
+                await File.WriteAllBytesAsync(brokenMkv, mkvBytes.Take(truncLen).ToArray());
+
+                var cutMp4 = Path.Combine(tempRoot, "cut_nomoov.mp4");
+                StripMoovToNewMp4(goodMp4, cutMp4);
+
+                var mkvHashBefore = ComputeSha256Hex(brokenMkv);
+                var mp4HashBefore = ComputeSha256Hex(cutMp4);
+
+                // 2) Verify Tier 2 tolerant re-encode directly with real ffmpeg as well
+                var t2Dir = Path.Combine(tempRoot, "tier2_out");
+                Directory.CreateDirectory(t2Dir);
+                var t2Res = await MediaRepair.RepairAsync(
+                    ffmpeg, ffprobe, brokenMkv,
+                    new RepairOptions
+                    {
+                        RequestedTier = RepairTier.Tier2TolerantReencode,
+                        TargetContainer = RepairContainer.Mkv,
+                        DestinationFolder = t2Dir
+                    });
+                Assert.Equal(RepairOutcomeStatus.RepairedReencoded, t2Res.Status);
+                Assert.True(File.Exists(t2Res.OutputPath));
+                Assert.True(t2Res.Verification != null && t2Res.Verification.IsPlayable);
+
+                // 3) Launch GUI and queue both broken files -> verify non-blocking Repair alert strip + queue status
+                using (var session = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir, args: new[] { brokenMkv, cutMp4 }))
+                {
+                    var win = session.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware probe did not finish.");
+
+                    var lstQueueEl = WaitById(win, "lstQueue");
+                    WaitForCondition(() =>
+                        {
+                            var rows = lstQueueEl.FindAllDescendants(cf =>
+                                cf.ByControlType(ControlType.ListItem).Or(cf.ByControlType(ControlType.DataItem)));
+                            var joined = string.Join(" | ", rows.SelectMany(r => r.FindAllChildren().Select(ReadText)));
+                            return joined.Contains("Missing moov", StringComparison.OrdinalIgnoreCase) &&
+                                   rows.Length >= 2;
+                        },
+                        TimeSpan.FromSeconds(20),
+                        "Queue intake diagnosis did not flag Missing moov item.");
+
+                    var repairAlertBtn = WaitById(win, "btnRepairBroken", timeoutSeconds: 8);
+                    WaitForCondition(() => !repairAlertBtn.IsOffscreen && repairAlertBtn.IsEnabled,
+                        TimeSpan.FromSeconds(8), "pnlRepairAlert Repair Broken button did not become visible.");
+
+                    // Click toolbar Repair... with nothing selected to seed all queued items (broken MKV + moov-stripped MP4)
+                    InvokeButtonAsync(WaitById(win, "btnRepairMedia"));
+                    var dlg = WaitForDialog(session, "Repair Corrupted Media");
+                    AssertInteractiveControlsNamed(dlg, "RepairMediaForm");
+                    AssertControlsContained(dlg, "RepairMediaForm",
+                        "cmbRepairTier", "cmbRepairContainer", "btnAddRepairFiles", "btnDiagnoseAll",
+                        "txtReferenceFile", "btnBrowseReference", "txtRepairDestFolder", "btnBrowseRepairDest",
+                        "lvRepairFiles", "txtRepairLog", "prgRepair", "lblRepairStatus",
+                        "btnStartRepair", "btnOpenRepairedFolder", "btnCloseRepair");
+
+                    // Verify layout containment and setup row fit at the dialog MinimumSize (840x520).
+                    var dlgHwnd = dlg.Properties.NativeWindowHandle.ValueOrDefault;
+                    Assert.NotEqual(IntPtr.Zero, dlgHwnd);
+                    SetWindowPos(dlgHwnd, IntPtr.Zero, 0, 0, 840, 520, SwpNomove | SwpNozorder | SwpNoactivate);
+                    WaitForCondition(() => Math.Abs(dlg.BoundingRectangle.Width - 840) <= 20 && Math.Abs(dlg.BoundingRectangle.Height - 520) <= 20,
+                        TimeSpan.FromSeconds(3), () => $"RepairMediaForm did not resize to 840x520 (Actual={dlg.BoundingRectangle}).");
+                    Wait.UntilInputIsProcessed(TimeSpan.FromMilliseconds(150));
+                    AssertControlsContained(dlg, "RepairMediaForm(Min 840x520)",
+                        "lblRepairMode", "cmbRepairTier", "lblRepairContainer", "cmbRepairContainer",
+                        "btnAddRepairFiles", "btnDiagnoseAll",
+                        "txtReferenceFile", "btnBrowseReference", "txtRepairDestFolder", "btnBrowseRepairDest",
+                        "btnStartRepair", "btnOpenRepairedFolder", "btnCloseRepair");
+                    AssertRowOrder(dlg, "RepairMediaForm(Min 840x520) setup row",
+                        "lblRepairMode", "cmbRepairTier", "lblRepairContainer", "cmbRepairContainer",
+                        "btnAddRepairFiles", "btnDiagnoseAll");
+
+                    WaitForCondition(() => ReadText(WaitById(dlg, "lblRepairStatus")).Contains("Diagnosis complete", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(20),
+                        () => "Repair diagnosis did not complete: " + ReadText(WaitById(dlg, "lblRepairStatus")));
+
+                    WaitById(dlg, "txtReferenceFile").AsTextBox().Text = goodMp4;
+                    WaitById(dlg, "txtRepairDestFolder").AsTextBox().Text = outDir;
+                    Wait.UntilInputIsProcessed();
+
+                    InvokeButtonAsync(WaitById(dlg, "btnStartRepair"));
+                    WaitForCondition(() => ReadText(WaitById(dlg, "lblRepairStatus")).Contains("Completed", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(45),
+                        () => "Live RepairMediaForm execution did not complete: " + ReadText(WaitById(dlg, "lblRepairStatus")) + "\nLog:\n" + ReadText(WaitById(dlg, "txtRepairLog")));
+
+                    var repairedMkv = Path.Combine(outDir, "broken_tail_repaired.mkv");
+                    var repairedCut = Path.Combine(outDir, "cut_nomoov_repaired.mkv");
+                    Assert.True(File.Exists(repairedMkv), "Expected broken_tail_repaired.mkv");
+                    Assert.True(File.Exists(repairedCut), "Expected cut_nomoov_repaired.mkv");
+
+                    var info1 = await MediaInfoReader.GetMediaInfoAsync(ffprobe, repairedMkv, CancellationToken.None);
+                    var info2 = await MediaInfoReader.GetMediaInfoAsync(ffprobe, repairedCut, CancellationToken.None);
+                    Assert.NotNull(info1);
+                    Assert.True(info1.HasVideoStream);
+                    Assert.NotNull(info2);
+                    Assert.True(info2.HasVideoStream);
+
+                    // Verify ffmpeg-only decode smoke verification succeeds when ffprobe is omitted (#7).
+                    var probeFreeVerify = await MediaRepair.VerifyPlayableAsync(ffmpeg, ffprobePath: null, candidatePath: repairedMkv, expectVideo: true, expectAudio: false);
+                    Assert.True(probeFreeVerify.IsPlayable, probeFreeVerify.FailureReason);
+
+                    Assert.Equal(mkvHashBefore, ComputeSha256Hex(brokenMkv));
+                    Assert.Equal(mp4HashBefore, ComputeSha256Hex(cutMp4));
+
+                    InvokeButtonAsync(WaitById(dlg, "btnCloseRepair"));
+                    WaitUntilNoDialogs(session);
+
+                    // Verify queue alert banner hides after broken items are repaired
+                    WaitForCondition(() =>
+                        {
+                            var btn = win.FindFirstDescendant(cf => cf.ByAutomationId("btnRepairBroken"));
+                            return btn == null || btn.IsOffscreen;
+                        },
+                        TimeSpan.FromSeconds(8), "Repair alert banner remained visible after repairing queued broken items.");
+                }
+
+                // 4) Relaunch and verify repair preferences persisted safely in settings.json + Escape close
+                using (var session2 = AppSession.Launch(_output, Path.GetDirectoryName(ffmpeg), customDataDir: dataDir))
+                {
+                    var win2 = session2.MainWindow;
+                    WaitForCondition(() => !ReadText(WaitById(win2, "lblHwHint")).Contains("Probing", StringComparison.OrdinalIgnoreCase),
+                        TimeSpan.FromSeconds(15), "Hardware probe did not finish on relaunch.");
+
+                    InvokeButtonAsync(WaitById(win2, "btnRepairMedia"));
+                    var dlg2 = WaitForDialog(session2, "Repair Corrupted Media");
+                    Assert.Equal(goodMp4, ReadText(WaitById(dlg2, "txtReferenceFile")));
+                    SendEscapeToDialog(dlg2);
+                    WaitUntilNoDialogs(session2);
+                }
+
+                _output.WriteLine("PASS: Corrupted Media Repair queue detection, Tier 1/2 escalation, missing-moov carving, non-destructive source preservation, and persistence verified");
+            }
+            finally
+            {
+                try { Directory.Delete(tempRoot, true); } catch { }
+            }
+        }
+
+        private static string ComputeSha256Hex(string filePath)
+        {
+            using var fs = File.OpenRead(filePath);
+            using var sha = SHA256.Create();
+            return Convert.ToHexString(sha.ComputeHash(fs));
+        }
+
+        private static void StripMoovToNewMp4(string sourceMp4Path, string outputNoMoovPath)
+        {
+            var srcBytes = File.ReadAllBytes(sourceMp4Path);
+            using var outFs = new FileStream(outputNoMoovPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            var pos = 0;
+            while (pos + 8 <= srcBytes.Length)
+            {
+                var size = (int)BinaryPrimitives.ReadUInt32BigEndian(srcBytes.AsSpan(pos, 4));
+                var type = Encoding.ASCII.GetString(srcBytes, pos + 4, 4);
+                if (size < 8 || pos + size > srcBytes.Length)
+                {
+                    break;
+                }
+                if (!string.Equals(type, "moov", StringComparison.Ordinal))
+                {
+                    outFs.Write(srcBytes, pos, size);
+                }
+                pos += size;
+            }
+        }
+
         private static System.Windows.Forms.Control FindControlByName(System.Windows.Forms.Control root, string name)
         {
             if (string.Equals(root.Name, name, StringComparison.Ordinal))
@@ -2480,9 +2677,9 @@ namespace AliHaFFMPEG.UiTests
             AssertRowOrder(win, $"{sizeLabel} Saved preset row", "cmbSavedPresets", "btnSavePreset", "btnDeletePreset");
 
             AssertControlsContained(win, $"{sizeLabel} TopToolbar",
-                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnAbout", "btnConvert");
+                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnRepairMedia", "btnAbout", "btnConvert");
             AssertRowOrder(win, $"{sizeLabel} TopToolbar row",
-                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnAbout", "btnConvert");
+                "btnAddFiles", "btnRemoveSelected", "btnRetryFailed", "btnClearQueue", "btnRepairMedia", "btnAbout", "btnConvert");
 
             AssertControlsContained(win, $"{sizeLabel} IOBar",
                 "label9", "txtFilePath", "btnSelectFile", "btnQueueFile",

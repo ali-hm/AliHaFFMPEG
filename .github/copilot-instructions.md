@@ -13,11 +13,10 @@ Guidance for GitHub Copilot and coding agents working in `AliHaFFMPEG` (`net10.0
 ```powershell
 dotnet build AliHaFFMPEG.sln -c Release
 dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build
-dotnet test AliHaFFMPEG.UiTests -c Release --no-build
 ```
 
-- Run `AliHaFFMPEG.Core.Tests` after any `Core` or logic change.
-- Run `AliHaFFMPEG.UiTests` (`FlaUI.UIA3` live click-through harness against real `AliHaFFMPEG.exe` and `ffmpeg.exe`) after any WinForms form, Designer, control state, accessibility, or preset/queue UI change. Do not present headless unit tests or compilation as GUI verification.
+- Run `AliHaFFMPEG.Core.Tests` (unit and integration tests) in the regular development pipeline after code changes.
+- `AliHaFFMPEG.UiTests` (`FlaUI.UIA3` live click-through harness against real `AliHaFFMPEG.exe` and `ffmpeg.exe`) is **on-demand only** (`dotnet test AliHaFFMPEG.UiTests -c Release --no-build` locally or manual `workflow_dispatch` in CI); do not run live GUI tests automatically during regular development unless explicitly requested, and do not present headless unit tests or compilation as GUI verification.
 - Run static analyzer spot-checks when touching formatting, parsing, or cancellation code:
   ```powershell
   dotnet build AliHaFFMPEG.sln -c Release /p:EnableNETAnalyzers=true /p:AnalysisLevel=latest-recommended

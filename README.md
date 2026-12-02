@@ -18,6 +18,7 @@ parameter, and watch real progress with ETA.
 - **Advanced tab & quick flags**: raw extra FFmpeg arguments with one-click toggle chips (`+faststart`, `-an`, `-vn`, `-map 0`, `yadif`, `Light Denoise`, `AV1 Film Grain`, `Stereo (2ch)`) and live synchronized command preview
 - **Zero-copy GPU pipeline, hardware detection & optional Rigaya Turbo GPU backends**: NVENC (multipass fullres, `GPU Quality` presets, split encode, spatial AQ, lookahead), QSV (`extbrc`, `look_ahead_depth`), AMF (`qvbr`, `preanalysis`), GPU deinterlacing (`GPU Deint`), Windows Media Foundation (`*_mf`), hardware decode/scale (`scale_cuda`/`scale_qsv`/`vpp_amf` with automatic CPU fallback and explicit `CPU decode only` override), optional Rigaya `NVEncC`/`QSVEncC`/`VCEEncC` backend routing (`Off` default / `Auto when installed` with hardware-gated verified GitHub download in **About** and automatic FFmpeg fallback), and `libvmaf`/`xpsnr`/`libplacebo`/`scdet_vulkan` filter detection at startup
 - **Pre-encode compatibility & optimization hints**: catches codec/container mismatches plus target bloat, low video bitrate budgets, and 10-bit HDR to 8-bit loss before encoding starts
+- **Corrupted media repair & missing-`moov` recovery**: dedicated **Repair...** workflow (and a non-blocking queue alert banner when intake probing flags damaged files) escalating non-destructively across Tier 1 lossless remux (`mkv`/`mp4`/`mov`), Tier 2 tolerant re-encode, Tier 3 stream salvage / raw Annex-B re-wrap, and pure-.NET reference-clip `mdat` H.264/HEVC + ADTS AAC carving for `moov`-less MP4/MOV recordings without modifying originals
 - **Command & Log tab**: inspect and copy the exact ffmpeg command, view live output log, and open per-job log files
 - **Self-updating & High Contrast support**: checks GitHub releases silently on startup, one-click download + install, optional ffmpeg build downloader, and automatic OS High Contrast adaptation
 - **Options**: notify when done, shut down PC when done, open output folder
@@ -36,9 +37,11 @@ parameter, and watch real progress with ETA.
 |---|---|
 | ![Advanced tab](docs/screenshots/advanced-tab.png) | ![Command and Log tab](docs/screenshots/command-and-log.png) |
 
-### Smart Batch Analysis
+### Smart Batch Analysis & Corrupted Media Repair
 
-![Smart Batch Analysis](docs/screenshots/smart-analysis.png)
+| Smart Batch Analysis | Corrupted Media Repair |
+|---|---|
+| ![Smart Batch Analysis](docs/screenshots/smart-analysis.png) | ![Corrupted Media Repair](docs/screenshots/repair-media.png) |
 
 > Screenshots were captured from a Release build on a 100% display-scaled
 > Windows 11 machine. Your layout may differ slightly with display scaling.
@@ -70,8 +73,8 @@ The solution contains four projects:
 |---|---|
 | `AliHaFFMPEG` | WinForms UI (thin view over Core) |
 | `AliHaFFMPEG.Core` | Command builder, presets, progress parser, media info, updaters (no UI) |
-| `AliHaFFMPEG.Core.Tests` | 370 xUnit tests for Core |
-| `AliHaFFMPEG.UiTests` | 19 live WinForms UI Automation (`FlaUI.UIA3`) click-through tests |
+| `AliHaFFMPEG.Core.Tests` | 385 headless xUnit unit and integration tests for Core |
+| `AliHaFFMPEG.UiTests` | 20 on-demand live WinForms UI Automation (`FlaUI.UIA3`) click-through tests |
 
 ### Make a release
 

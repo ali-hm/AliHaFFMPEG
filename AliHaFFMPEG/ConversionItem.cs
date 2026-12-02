@@ -26,6 +26,7 @@ namespace AliHaFFMPEG
         public bool? HasVideoStream { get; set; }
         public bool IsStillImage { get; set; }
         public Core.MediaInfo SourceInfo { get; set; }
+        public Core.RepairDiagnosis RepairDiagnosis { get; set; }
         public long? InputSizeBytes { get; set; }
         public long? OutputSizeBytes { get; set; }
         public bool ProbeAttempted { get; set; }

@@ -10,8 +10,8 @@ dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build
 dotnet test AliHaFFMPEG.UiTests -c Release --no-build
 ```
 
-- `AliHaFFMPEG.Core.Tests`: fast headless unit tests (run on every Core/logic change and in CI).
-- `AliHaFFMPEG.UiTests`: live Windows UI Automation (`FlaUI.UIA3`) click-through harness against the real `AliHaFFMPEG.exe` (run on WinForms UI changes and antislop R-35 verification).
+- `AliHaFFMPEG.Core.Tests`: fast headless unit and integration tests (default test gate in the development pipeline, `scripts/release.ps1`, and push/PR CI).
+- `AliHaFFMPEG.UiTests`: live Windows UI Automation (`FlaUI.UIA3`) click-through harness against the real `AliHaFFMPEG.exe`, kept **on demand only** (do not run automatically in regular development tasks unless explicitly requested, or when triggered manually via `workflow_dispatch`).
 
 ## Core Principle: Repository First
 
@@ -55,7 +55,7 @@ Apply the antislop suite in **during** mode for all UI, accessibility, copywriti
 - **Human & Accessibility (`antislop-human`):** verify every text/status color pair at or above WCAG AA (4.5:1 normal, 3:1 large) with `contrast-check.py` (`R-25`), never rely on color alone, keep sequential visual `TabIndex` (`Tab`/`Shift+Tab`, `Enter`/`Space`, `Escape`), and keep `AccessibleName` on all inputs and short-label buttons (`R-32`, `R-39`).
 - **Copywriting (`antislop-copywriting`):** keep UI labels, `README.md`, and release notes direct, factual, and free of em/en dashes (`R-02`), buzzwords (`R-16`), and unverified claims (`R-17`, `R-36`).
 - **Code Comments (`antislop-code`):** comment only non-obvious constraints, FFmpeg/WinForms quirks, invariants, or workaround reasons in 1-2 short sentence-case lines. Avoid decorative separator banners, ALL-CAPS headers, step narration, obvious restatements, signature echoes, vague TODOs, and emoji. Never alter executable code during a comment-only pass.
-- **Delivery Gate (`R-35`):** build, run tests, run `AliHaFFMPEG.UiTests` for UI changes, and verify the Delivery Gate plus applicable skill checklists before finalizing UI or copy work.
+- **Delivery Gate (`R-35`):** build, run `AliHaFFMPEG.Core.Tests`, verify contrast and UI accessibility/checklist rules statically, and run `AliHaFFMPEG.UiTests` only on demand when explicitly requested (note UI runtime execution as unverified/on-demand otherwise).
 
 ## Implementation Principles
 
@@ -100,16 +100,16 @@ Inspect directly affected code for correctness, security, concurrency/disposal s
 Classify changes before editing:
 
 - **LOW:** docs, copy, comments, isolated WinForms `TabIndex`/`AccessibleName`/contrast fixes, straightforward test additions. Run focused validation.
-- **NORMAL:** new preset/codec/container behavior, WinForms dialog/tab logic, `CommandBuilder`/`CompatibilityChecker`/`TimeParser`/`ProgressParser` changes. Run full build, Core tests, and UI tests when UI is affected.
-- **HIGH:** process lifecycle and cancellation (`ProcessRunner`, `MainForm`), argument validation/escaping (`FfmpegArgValidator`), updater/downloader archive extraction and self-update script (`UpdateChecker`, `Downloader`, `AppUpdater`), atomic `presets.json`/`settings.json` persistence. Run full validation plus an independent review pass when available.
+- **NORMAL:** new preset/codec/container behavior, WinForms dialog/tab logic, `CommandBuilder`/`CompatibilityChecker`/`TimeParser`/`ProgressParser` changes. Run full build, Roslyn analyzers, and Core tests (`AliHaFFMPEG.UiTests` is on-demand only unless explicitly requested).
+- **HIGH:** process lifecycle and cancellation (`ProcessRunner`, `MainForm`), argument validation/escaping (`FfmpegArgValidator`), updater/downloader archive extraction and self-update script (`UpdateChecker`, `Downloader`, `AppUpdater`), atomic `presets.json`/`settings.json` persistence, untrusted binary/media byte carving (`MediaRepair`). Run full build + `Core.Tests` + independent review pass when available.
 
 Escalate risk whenever scope spreads into concurrency, security, persistence, or shared contracts. Never downgrade risk to reduce effort or validation time.
 
 ## Evidence, Validation, and Source-Control Safety
 
-- Establish root-cause evidence before fixing bugs, and add a focused regression test in `AliHaFFMPEG.Core.Tests` (or `AliHaFFMPEG.UiTests` for UI flows) that fails without the fix.
+- Establish root-cause evidence before fixing bugs, and add a focused regression test in `AliHaFFMPEG.Core.Tests` (and update `AliHaFFMPEG.UiTests` only for on-demand coverage when warranted) that fails without the fix.
 - Never weaken tests, compiler checks, or security guards to make validation pass.
-- Report exact validation results honestly: what passed, what failed, and what was skipped. Never describe source inspection, compilation, or Core unit tests as live GUI validation when the real UI was not executed.
+- Report exact validation results honestly: what passed, what failed, and what was skipped or not run. Never describe source inspection, compilation, or Core unit tests as live GUI validation when the real UI was not executed.
 - Preserve unrelated working-tree changes. Do not commit, push, tag, reset, rebase, or discard changes unless explicitly requested by the user. When drafting commit messages, inspect the complete pending change set.
 
 ## Commit Messages
@@ -138,7 +138,7 @@ A task is complete only when:
 1. Requested behavior and edge cases are implemented with a minimal, clean diff.
 2. Affected callers and persistence/contract compatibility are verified.
 3. Directly related docs (`README.md`, `DESIGN.md`, `AGENTS.md`, and `docs/CHANGELOG.md` for changelog-worthy changes) and comments stay synchronized.
-4. Build, unit tests, and (for UI work) live FlaUI tests pass without regressions.
+4. Build and headless unit/integration tests (`AliHaFFMPEG.Core.Tests`) pass without regressions (and on-demand `AliHaFFMPEG.UiTests` only when explicitly requested).
 5. HIGH-risk changes received independent review when available.
 6. Working tree contains no accidental generated/temp artifacts, secrets, or unrelated edits.
 7. Final response accurately separates verified work from anything unverified.

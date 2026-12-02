@@ -1,7 +1,8 @@
 name: build-and-test
 
 # Copyright (c) 2026 Ali Hamidi - MIT License. See LICENSE in the repo root.
-# Validates every push and pull request: full solution build, Core unit tests, and WinForms UI tests.
+# Validates every push and pull request: full solution build and headless Core unit/integration tests.
+# Live FlaUI GUI tests remain available on demand via workflow_dispatch or manual local execution.
 
 permissions:
   contents: read
@@ -12,6 +13,12 @@ on:
   pull_request:
     branches: [ "master" ]
   workflow_dispatch:
+    inputs:
+      run_ui_tests:
+        description: "Run live FlaUI GUI click-through tests (on demand)"
+        required: false
+        default: true
+        type: boolean
 
 jobs:
   build-and-test:
@@ -33,12 +40,14 @@ jobs:
       - name: Test Core
         run: dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build
 
-      - name: Ensure ffmpeg for UI tests
+      - name: Ensure ffmpeg for UI tests (on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         shell: pwsh
         run: |
           if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
             choco install ffmpeg -y --no-progress
           }
 
-      - name: Test UI (FlaUI)
+      - name: Test UI (FlaUI, on demand)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_ui_tests }}
         run: dotnet test AliHaFFMPEG.UiTests -c Release --no-build

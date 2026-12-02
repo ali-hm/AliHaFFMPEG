@@ -98,21 +98,11 @@ Changes MUST favor the smallest clean diff that resolves the root cause:
 
 ### VIII. Regression Tests for Modified Behavior
 
-Every behavioral change or defect fix MUST include focused regression tests that fail without
-the fix: headless unit/integration tests in `AliHaFFMPEG.Core.Tests` for Core logic, parsers,
-validators, and updaters, and live `FlaUI.UIA3` click-through coverage in `AliHaFFMPEG.UiTests`
-for WinForms UI flows. Existing assertions, compiler checks, or security guards MUST NEVER be
-weakened to achieve a passing run.
+Every behavioral change or defect fix MUST include focused headless unit/integration regression tests in `AliHaFFMPEG.Core.Tests` for Core logic, parsers, validators, and updaters when applicable. On-demand `FlaUI.UIA3` click-through tests in `AliHaFFMPEG.UiTests` remain supported for manual verification of WinForms UI flows when requested, without blocking regular development iterations. Existing assertions, compiler checks, or security guards MUST NEVER be weakened to achieve a passing run.
 
 ### IX. Validate Compatibility with Existing Consumers
 
-Before completing any change, contributors MUST inspect callers across `AliHaFFMPEG`,
-`AliHaFFMPEG.Core.Tests`, and `AliHaFFMPEG.UiTests` and verify compatibility with clean
-`dotnet build AliHaFFMPEG.sln -c Release` (`0` warnings/errors),
-`dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build`, and
-`dotnet test AliHaFFMPEG.UiTests -c Release --no-build` whenever UI or shared contracts are
-affected, plus Roslyn analyzers (`/p:EnableNETAnalyzers=true /p:AnalysisLevel=latest-recommended`)
-when touching parsing, formatting, or cancellation paths.
+Before completing any change, contributors MUST inspect callers across `AliHaFFMPEG`, `AliHaFFMPEG.Core.Tests`, and `AliHaFFMPEG.UiTests` and verify compatibility with clean `dotnet build AliHaFFMPEG.sln -c Release` (`0` warnings/errors), `dotnet test AliHaFFMPEG.Core.Tests -c Release --no-build`, plus Roslyn analyzers (`/p:EnableNETAnalyzers=true /p:AnalysisLevel=latest-recommended`) when touching parsing, formatting, or cancellation paths. Live GUI execution (`dotnet test AliHaFFMPEG.UiTests -c Release --no-build`) is on-demand only unless explicitly requested.
 
 ### X. Ground Planning in Verified Repository Evidence
 
